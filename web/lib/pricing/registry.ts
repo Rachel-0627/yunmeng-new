@@ -23,6 +23,13 @@ const g = globalThis as unknown as { __modelCache?: Cache }
 /** 分组设置读不到时的兜底(不应发生,但不能让页面白屏) */
 const FALLBACK = { ratio: 0.8, status: 'pending' as const }
 
+/** 四项人民币售价都填了才算「直接定价」,缺一项就当没有,退回倍率算法 */
+function sellCnyOf(r: ModelRow): TokenPrices | undefined {
+  const { sellInputCny: i, sellOutputCny: o, sellCacheReadCny: cr, sellCacheWriteCny: cw } = r
+  if (i == null || o == null || cr == null || cw == null) return undefined
+  return { input: i, output: o, cacheRead: cr, cacheWrite: cw }
+}
+
 /**
  * 数据库行 → 计算层用的结构。
  * 倍率和上架状态从分组设置挂上来,这样 sellPrices() 不用再查一次。
@@ -43,6 +50,7 @@ export function rowToPricing(r: ModelRow, group?: GroupSettingRow): ModelPricing
       cacheRead: r.listCacheRead,
       cacheWrite: r.listCacheWrite,
     },
+    sellCny: sellCnyOf(r),
     listPriceTiers: (r.listPriceTiers ?? undefined) as PriceTier[] | undefined,
     upstreamCny: r.upstreamCny as Partial<Record<UpstreamGroup, TokenPrices>>,
     // 模型自己的倍率优先,没设才跟分组走

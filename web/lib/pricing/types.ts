@@ -69,6 +69,11 @@ export type ModelPricing = {
   legacy?: boolean
   /** 官方公开价(短上下文档) */
   listPrice: TokenPrices
+  /**
+   * 人民币直接售价(¥/百万 token),来自表格导入。
+   * 有它就按它收钱,listPrice × ratio 和长上下文分档都不再参与。
+   */
+  sellCny?: TokenPrices
   /** 官方的长上下文档位。按 minPromptTokens 升序,取最后一个满足的。 */
   listPriceTiers?: PriceTier[]
   /**

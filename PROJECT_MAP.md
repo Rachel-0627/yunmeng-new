@@ -80,6 +80,9 @@ ai-gateway/
 │   │   │       │                      门禁:账号 role=admin 才进,
 │   │   │       │                      授权只能命令行 ops:grant ——
 │   │   │       │                      网页提权入口本身就是漏洞温床
+│   │   │       ├── import/            表格导入:上传→预览→确认写库    ✅
+│   │   │       │                      (组件 components/ops/xlsx-import*.tsx,
+│   │   │       │                       action app/actions/ops-import.ts)
 │   │   │       ├── groups/            产品分组(自定义,新建=新开产品线) ✅
 │   │   │       │                      每条产品线挂到某个上游 + 自己的 key
 │   │   │       └── credentials/       密钥配置(加密存库,存完即生效) ✅
@@ -163,7 +166,17 @@ ai-gateway/
 │   │   │   ├── models/claude.ts       5 个 Claude               ✅
 │   │   │   ├── models/codex.ts        6 个 GPT(luna 故意不上架) ✅
 │   │   │   ├── models/index.ts        汇总                      ✅
-│   │   │   └── calculate.ts           按组倍率+按档位(唯一入口)  ✅
+│   │   │   ├── calculate.ts           按组倍率+按档位(唯一入口)  ✅
+│   │   │   │                          ⭐ 模型填了人民币售价(sell_*_cny 四列)
+│   │   │   │                             就按它收钱,倍率不再参与;余额仍是
+│   │   │   │                             美元,暂按 CNY_PER_USD 折算(仅此一处)
+│   │   │   └── xlsx-import/           ⭐ 表格批量导入价格               ✅
+│   │   │       ├── parse.ts               读 xlsx(表头 模型|输入|输出|缓存读取|缓存写入)
+│   │   │       │                          「—」/「无」/空 = 0 元;只读第一段文本模型
+│   │   │       ├── diff.ts                和库比对 → 新增/改价/不变/拦下 + 渠道检查
+│   │   │       │                          段落标题自动归组:Claude→claude GPT→codex
+│   │   │       │                          Gemini→gemini 国产→cn;分组不存在就拦下
+│   │   │       └── apply.ts               一个事务写库(全成或全不改)
 │   │   ├── site.ts                站点配置(品牌/域名)          ✅
 │   │   ├── auth.ts                认证配置                    [阶段3]
 │   │   ├── money.ts               金额换算(micro USD)          ✅
@@ -172,6 +185,7 @@ ai-gateway/
 │   │   └── logger.ts              日志(自动脱敏密钥)            ✅
 │   │
 │   ├── ops/                       本地校验脚本(需读 app 代码,故放 web 内)
+│   │   ├── verify-xlsx-import.ts  表格导入离线校验 npm run verify:import -- <xlsx> ✅
 │   │   ├── check-pricing.ts       价格漂移校验    npm run check:pricing  ✅
 │   │   ├── verify-idempotency.ts  幂等入账验证    npm run verify:idem    ✅
 │   │   ├── verify-auth.ts         认证逻辑验证    npm run verify:auth    ✅
@@ -267,6 +281,7 @@ ai-gateway/
 | `npm run verify:idem` | 并发重复回调只加一次钱 |
 | `npm run verify:auth` | 密码哈希 / 会话签名 / 注册约束 |
 | `npm run verify:newapi` | 对真实 new-api 实例联调 |
+| `npm run verify:import -- <xlsx>` | 价格表能读对、比对规则、非法输入被拦(离线,不连库) |
 | `npm run verify:gateway` | 网关 12 项(鉴权/降级/流式/计费精度/key 生命周期) |
 
 ### ⬜ 还没做 / 被外部条件卡住

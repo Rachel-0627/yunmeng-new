@@ -25,7 +25,8 @@
     "creem:setup": "tsx --env-file=.env.local ops/creem-setup.ts",
     "verify:creem": "tsx --env-file=.env.local ops/verify-creem.ts",
     "ops:backfill-groups": "tsx --env-file=.env.local ops/backfill-group-columns.ts",
-    "ops:backfill-upstreams": "tsx --env-file=.env.local ops/backfill-upstreams.ts"
+    "ops:backfill-upstreams": "tsx --env-file=.env.local ops/backfill-upstreams.ts",
+    "verify:import": "tsx ops/verify-xlsx-import.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",
@@ -34,6 +35,7 @@
     "postgres": "^3.4.9",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "read-excel-file": "9.3.20",
     "server-only": "^0.0.1",
     "zod": "^4.4.3"
   },

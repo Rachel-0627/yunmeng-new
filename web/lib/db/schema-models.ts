@@ -42,6 +42,13 @@ export const models = pgTable(
     listCacheWrite: rate('list_cache_write'),
 
     /** 长上下文档位,如 GPT 系列 272K 翻倍。结构见 PriceTier */
+    // ── 人民币直接售价(¥ / 百万 token),表格导入写这里 ──
+    // 四项都有值时按它收钱,「官方价 × 倍率」不再参与;任一项为空就退回旧算法。
+    sellInputCny: doublePrecision('sell_input_cny'),
+    sellOutputCny: doublePrecision('sell_output_cny'),
+    sellCacheReadCny: doublePrecision('sell_cache_read_cny'),
+    sellCacheWriteCny: doublePrecision('sell_cache_write_cny'),
+
     listPriceTiers: jsonb('list_price_tiers').$type<PriceTier[]>(),
     /** 各上游分组进货价(CNY/百万 token),键是 UpstreamGroup */
     upstreamCny: jsonb('upstream_cny').$type<Partial<Record<UpstreamGroup, TokenPrices>>>().notNull(),

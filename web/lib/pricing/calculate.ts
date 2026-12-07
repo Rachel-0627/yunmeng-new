@@ -32,10 +32,17 @@ export function listPriceFor(m: ModelPricing, promptTokens = 0): TokenPrices {
 }
 
 /**
- * 售价 = 该档 list price × 倍率。
+ * 售价 = 人民币直接售价(有的话);否则 = 该档 list price × 倍率。
  * 倍率是注册表加载模型时挂上来的(m.ratio),不在这里查库 —— 保持同步。
  */
 export function sellPrices(m: ModelPricing, promptTokens = 0): TokenPrices {
+  // 人民币直接定价优先。余额暂时仍按美元记,所以在这里(且只在这里)按同一汇率折算;
+  // 等全站改成人民币记账后,这一步直接去掉。
+  if (m.sellCny) {
+    const f = CNY_PER_USD
+    const c = m.sellCny
+    return { input: c.input / f, output: c.output / f, cacheRead: c.cacheRead / f, cacheWrite: c.cacheWrite / f }
+  }
   const r = m.ratio
   const base = listPriceFor(m, promptTokens)
   return {
