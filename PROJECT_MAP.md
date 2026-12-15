@@ -1,3 +1,7 @@
+# 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
+
+- deploy/coexist/：新版本在香港服务器与老站 new-api 共存的部署文件。docker-compose.yml（只有网站一个容器 yunmeng-next，加入老站 deploy_edge / deploy_backend 两个网络，内存封顶 400M、连接池 5）；Caddyfile.snippet（追加到老站 Caddyfile 的 beta 子域名一段）；create-db.sh（在老 postgres 容器里建独立账号和库 yunmeng_next，可重复执行）；.env.example；README.md（发布、接入 Caddy、授权管理员、回退步骤）。镜像在 Mac 上用 --platform linux/amd64 构建后传到服务器。
+
 # 云梦API · 部署到 Vercel 与老站 new-api 迁移
 
 - Vercel：web/vercel.json（构建前执行迁移、香港区域、两个定时任务）；app/api/cron/[job]/route.ts（poll-videos 每分钟、prune-rate 每天，只认 CRON_SECRET）；lib/db/index.ts 检测到 Vercel 时每实例 2 条连接、关闭预编译语句；ops/migrate.mjs 优先用直连地址 YUNMENG_MIGRATE_DATABASE_URL。文档 docs/部署到Vercel.md。

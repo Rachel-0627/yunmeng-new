@@ -1,0 +1,15 @@
+
+# 新版本测试站（与老站共存）。只新增这一段，上面老站的三个站点一字不动。
+# 回退：删掉这一段，再执行 docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+beta.yunmengapi.com {
+	import secure
+	encode gzip
+	# 流式响应不缓冲
+	reverse_proxy yunmeng-next:3000 {
+		flush_interval -1
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+}

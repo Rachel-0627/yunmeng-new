@@ -1,0 +1,37 @@
+# 新版本与老站（/opt/yunmeng/deploy，new-api）共用一台服务器时用这份。
+# 不自带 Caddy 和 Postgres：
+#   - 入口复用老站的 caddy 容器（在老 Caddyfile 里加一个子域名，见 Caddyfile.snippet）
+#   - 数据库复用老站的 postgres 容器，但用单独的库和账号（见 create-db.sh），碰不到老站数据
+# 镜像在 Mac 上构建后传上来（服务器 1.6G 内存，不在服务器上编译）。
+# 用法见同目录 README.md。
+name: yunmeng-next
+
+services:
+  yunmeng-next:
+    image: yunmeng-next:${YUNMENG_NEXT_TAG:?请在 .env 设置 YUNMENG_NEXT_TAG（镜像版本）}
+    container_name: yunmeng-next
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      YUNMENG_DEPLOY_MODE: production
+      # 只经过老站 caddy 一层代理
+      YUNMENG_TRUSTED_PROXIES: "1"
+      # 小内存服务器：连接数压低，避免和老站抢 postgres 连接
+      YUNMENG_DB_POOL: "5"
+      NODE_OPTIONS: --max-old-space-size=256
+    expose: ["3000"]
+    # 机器只剩约 850M 可用内存，给新版本封顶，防止拖垮老站
+    mem_limit: 400m
+    networks: [edge, backend]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+# 加入老站已有的两个网络：edge 让老 caddy 能转发进来，backend 让它能连老 postgres。
+networks:
+  edge:
+    external: true
+    name: deploy_edge
+  backend:
+    external: true
+    name: deploy_backend

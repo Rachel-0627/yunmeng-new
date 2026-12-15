@@ -1,0 +1,35 @@
+# 新版本与老站共存部署（测试地址 beta.yunmengapi.com）
+
+老站（new-api）在 `/opt/yunmeng/deploy`，占着 80/443。新版本放在 `/opt/yunmeng-next`，
+不另起 Caddy 和 Postgres，只往老站里"加"东西，老站的路由、容器、库都不动。
+
+## 一次性准备
+1. DNS：加一条 A 记录 `beta` → 服务器 IP。
+2. 建库（老 postgres 容器里新建独立账号和库）：
+   `YUNMENG_NEXT_DB_PASSWORD=$(openssl rand -hex 24) bash create-db.sh`，把这个密码写进 `.env` 的 YUNMENG_DATABASE_URL。
+3. `cp .env.example .env` 按注释填写。
+
+## 发布一个版本（在 Mac 上）
+```bash
+TAG=$(git rev-parse --short HEAD)
+docker build --platform linux/amd64 -t yunmeng-next:$TAG web
+docker save yunmeng-next:$TAG | gzip | ssh 服务器 'gunzip | sudo docker load'
+# 服务器上：改 .env 的 YUNMENG_NEXT_TAG=$TAG，然后
+cd /opt/yunmeng-next && sudo docker compose up -d   # 启动时自动建表/迁移
+```
+
+## 接入老 Caddy（只第一次）
+1. 备份：`cp /opt/yunmeng/deploy/Caddyfile /opt/yunmeng/deploy/Caddyfile.bak-日期`
+2. 把 `Caddyfile.snippet` 追加到老 Caddyfile 末尾。注意要原地追加（`cat >>`），
+   不能用会替换文件的编辑器保存，否则容器里挂载的还是旧文件。
+3. 先校验再热加载（不重启容器，老站不断线）：
+   `sudo docker exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`
+   `sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`
+
+## 授权管理员
+先在测试站注册，然后：
+`sudo docker exec postgres psql -U yunmeng_next -d yunmeng_next -c "update users set role='admin' where email='你的邮箱'"`
+
+## 回退
+删掉 Caddyfile 里 beta 那一段并 reload；`cd /opt/yunmeng-next && sudo docker compose down`。
+彻底删除测试数据：`DROP DATABASE yunmeng_next; DROP ROLE yunmeng_next;`
