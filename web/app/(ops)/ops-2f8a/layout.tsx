@@ -9,7 +9,7 @@ const NAV = [
   { href: '/ops-2f8a/users', label: '用户' },
 ]
 
-/** 门禁和导航都收在布局里,子页面不用各自判断 */
+/** 布局只负责拒绝提示和导航；各子页面必须在查询前独立鉴权，防止 RSC 数据泄漏 */
 export default async function OpsLayout({ children }: { children: React.ReactNode }) {
   const state = await opsAccessState()
 

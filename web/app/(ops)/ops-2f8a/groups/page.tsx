@@ -1,3 +1,4 @@
+import { hasOpsAccess } from '@/lib/auth/ops'
 import { eq, and, count } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { models } from '@/lib/db/schema-models'
@@ -12,6 +13,8 @@ export const metadata = { title: 'ops · groups', robots: { index: false, follow
 export const dynamic = 'force-dynamic'
 
 export default async function OpsGroups() {
+  if (!(await hasOpsAccess())) return null
+
   const [groups, statuses, ups] = await Promise.all([getGroups(), slotStatuses(), getUpstreams()])
   const upstreamChoices = ups.map((u) => ({ id: u.id, displayName: u.displayName }))
   // key 填没填要显示在分组上 —— 不然用户不知道还差这一步

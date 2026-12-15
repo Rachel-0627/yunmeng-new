@@ -1,3 +1,4 @@
+import { hasOpsAccess } from '@/lib/auth/ops'
 import { listUsersForOps } from '@/lib/db/queries/ops-users'
 import { getCurrentUser } from '@/lib/auth'
 import Link from 'next/link'
@@ -11,6 +12,8 @@ const usd = formatCny
 const date = (d: Date) => new Date(d).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 
 export default async function OpsUsers() {
+  if (!(await hasOpsAccess())) return null
+
   const [rows, me] = await Promise.all([listUsersForOps(), getCurrentUser()])
   const real = rows.filter((r) => !r.email.endsWith('@test.local'))
   const test = rows.length - real.length

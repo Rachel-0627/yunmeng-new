@@ -1,3 +1,4 @@
+import { hasOpsAccess } from '@/lib/auth/ops'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getUserDetail } from '@/lib/db/queries/ops-users'
@@ -18,6 +19,8 @@ const LEDGER_LABEL: Record<string, string> = {
 }
 
 export default async function UserDetail({ params }: { params: Promise<{ id: string }> }) {
+  if (!(await hasOpsAccess())) return null
+
   const { id } = await params
   const [d, me] = await Promise.all([getUserDetail(id), getCurrentUser()])
   if (!d) notFound()

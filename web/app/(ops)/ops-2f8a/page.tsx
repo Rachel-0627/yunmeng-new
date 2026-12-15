@@ -1,3 +1,4 @@
+import { hasOpsAccess } from '@/lib/auth/ops'
 import { fundSafety, business, userStats, orderStats } from '@/lib/db/queries/ops'
 
 export const metadata = { title: 'ops', robots: { index: false, follow: false } }
@@ -27,6 +28,8 @@ function Pending({ what, why }: { what: string; why: string }) {
 }
 
 export default async function Ops() {
+  if (!(await hasOpsAccess())) return null
+
   const [funds, today, month, usersAgg, orders] = await Promise.all([
     fundSafety(), business(0), business(30), userStats(), orderStats(),
   ])

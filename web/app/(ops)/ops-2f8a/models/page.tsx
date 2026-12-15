@@ -1,3 +1,4 @@
+import { hasOpsAccess } from '@/lib/auth/ops'
 import { PublishCheck } from '@/components/ops/publish-check'
 import { getAllModelRows,getGroupSettings } from '@/lib/pricing/registry'
 import { readCnyPrices } from '@/lib/pricing/cny-store'
@@ -10,6 +11,8 @@ import { modelPublishChecks } from '@/lib/db/schema-publish'
 import { desc } from 'drizzle-orm'
 export const dynamic='force-dynamic'
 export default async function OpsModels(){
+  if (!(await hasOpsAccess())) return null
+
  const [rows,groups,checks]=await Promise.all([getAllModelRows(),getGroupSettings(),db.selectDistinctOn([modelPublishChecks.modelRowId]).from(modelPublishChecks).orderBy(modelPublishChecks.modelRowId,desc(modelPublishChecks.createdAt))])
  const latest=new Map(checks.map(c=>[c.modelRowId,c]))
  const catalog=rows.map(r=>({id:r.id,modelId:r.modelId,displayName:r.displayName,category:categoryOf(r.modelId),version:r.priceVersion,visible:r.priceVersion>0&&r.publicPreviewVersion===r.priceVersion,prices:readCnyPrices(r),group:r.productGroup}))

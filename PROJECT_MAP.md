@@ -4,7 +4,7 @@
 - web/lib/gateway/strict-usage.ts：严格非流式用量解析，缺失用量、混合协议、错模型、非法数字拒绝；仅模拟验收使用，不启用真实网关。
 - web/ops/verify-strict-usage.ts：协议与错误用量断言。
 - web/ops/verify-cny-e2e.ts：XLSX 导入、公开版本、模拟渠道审批、HTTP 模拟用量、价格快照、幂等扣费、账单查询及构建后 HTTP 验收，独立测试库和本机端口；测试数据清理。
-- package.json 与 CI：verify:cny-e2e，dev/cny-acceptance-1f 分支自动回归，结果待实际运行。
+- CI Run #12 (49461358497)：业务闭环、严格用量、类型检查和构建通过；HTTP 验收发现普通用户响应包含运营模型数据。修复全部七个运营页面查询前鉴权，新增全页面泄漏测试，待复验。
 - docs/1F验收与上线边界.md：测试方式、示例对账与未上线功能。
 - 真实渠道、GPT 分组、原始 Excel、预算预占、流式完整性、卡密支付、老用户迁移、生产部署及视觉验收仍待完成；真实 API 不开放。
 
