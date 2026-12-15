@@ -18,9 +18,9 @@ function integer(value:string|number){
 }
 export function quotaToMicroCny(quota:string|number,quotaPerYuan:number){
  const q=integer(quota),r=ratio(quotaPerYuan)
- if(q<0n)throw new Error('负额度需人工核对')
- const scaled=q*1000000n
- if(scaled%r!==0n||scaled/r>MAX)throw new Error('额度无法精确转换为安全微元')
+ if(q<BigInt(0))throw new Error('负额度需人工核对')
+ const scaled=q*BigInt(1000000)
+ if(scaled%r!==BigInt(0)||scaled/r>MAX)throw new Error('额度无法精确转换为安全微元')
  return Number(scaled/r)
 }
 type OldUser={id:string;username:string;password:string|null;email:string|null;status:string;quota:string|null;created_at:string|null;deleted:boolean}
@@ -45,7 +45,7 @@ export async function migrateNewapi(source:postgres.Sql,opts:{apply:boolean;quot
   if(opts.apply)await tx.execute(sql`select pg_advisory_xact_lock(192613,20261215)`)
   else await tx.execute(sql`set transaction isolation level repeatable read read only`)
   const reportRows:ReportRow[]=[],plans:{old:OldUser;id:number;email:string;micro:number;fingerprint:string}[]=[]
-  let rawPositive=0n,rawNegative=0n,unconvertible=0,activeMicro=0n,deletedMicro=0n,readyMicro=0n,alreadyMicro=0n,blockedMicro=0n
+  let rawPositive=BigInt(0),rawNegative=BigInt(0),unconvertible=0,activeMicro=BigInt(0),deletedMicro=BigInt(0),readyMicro=BigInt(0),alreadyMicro=BigInt(0),blockedMicro=BigInt(0)
   for(const u of old){
    const email=normalized(u.email)
    const row:ReportRow={sourceId:u.id,status:'blocked',reason:'',quota:u.quota,microCny:null}
@@ -53,7 +53,7 @@ export async function migrateNewapi(source:postgres.Sql,opts:{apply:boolean;quot
    try{
     if(u.quota===null)throw new Error('额度为空')
     const q=integer(u.quota)
-    if(!u.deleted){if(q>=0n)rawPositive+=q;else rawNegative+=q}
+    if(!u.deleted){if(q>=BigInt(0))rawPositive+=q;else rawNegative+=q}
     row.microCny=quotaToMicroCny(u.quota,opts.quotaPerYuan)
    }catch(e){unconvertible++;row.reason=e instanceof Error?e.message:'额度异常'}
    if(u.deleted){row.status='deleted';row.reason='已删除账户，单独列账，不迁移';if(row.microCny!==null)deletedMicro+=BigInt(row.microCny);continue}

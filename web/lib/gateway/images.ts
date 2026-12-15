@@ -68,6 +68,7 @@ export async function authUnitRequest(req: Request): Promise<Response | NonNulla
     return gatewayError(kind, 401, '无效或已禁用的 API Key')
   }
   const { key } = found
+  if(key.legacyModelScope!==null)return gatewayError(kind,403,'旧站迁移密钥暂不支持图片或视频模型')
   try { if (!(await checkRate('gw-key:' + key.id, num('YUNMENG_KEY_RPM', 120), 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '10' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
   if (!liveGatewayEnabled()) return gatewayError(kind, 503, '服务暂未开放', { 'Retry-After': '60' })
   return found

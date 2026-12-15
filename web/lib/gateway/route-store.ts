@@ -82,9 +82,10 @@ export function assertBinding(binding:RouteRow,model:ModelRow,group:GroupRow,che
  if(productionMode())throw new Error('生产环境禁止模拟路由')
  return assertMockBinding(binding,model,group,check)
 }
+import { allowsLegacyModel } from './legacy-key-policy'
 export async function resolveRoute(input:{userId:string;keyId:string;modelId:string;protocol:RouteProtocol}):Promise<RouteSnapshot>{
  const [key]=await db.select({key:apiKeys,user:users}).from(apiKeys).innerJoin(users,eq(users.id,apiKeys.userId)).where(and(eq(apiKeys.id,input.keyId),eq(apiKeys.userId,input.userId)))
- if(!key||key.key.status!=='active'||key.user.status!=='active')throw new Error('密钥或用户不可用')
+ if(!key||key.key.status!=='active'||key.user.status!=='active'||!allowsLegacyModel(key.key,input.modelId))throw new Error('密钥或用户不可用')
  const [row]=await db.select({binding:modelRoutes,model:models,group:productGroupSettings,check:modelPublishChecks}).from(modelRoutes)
   .innerJoin(models,eq(models.id,modelRoutes.modelRowId))
   .innerJoin(productGroupSettings,eq(productGroupSettings.groupId,modelRoutes.productGroup))

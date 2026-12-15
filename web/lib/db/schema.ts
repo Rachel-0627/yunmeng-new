@@ -10,7 +10,7 @@
  *    不要加「balance」字段 —— 并发下改余额字段必然对不上账。
  */
 import {
-  pgTable, uuid, text, timestamp, integer, bigint, date,
+  pgTable, uuid, text, timestamp, integer, bigint, date, jsonb,
   index, uniqueIndex,
 } from 'drizzle-orm/pg-core'
 
@@ -86,6 +86,7 @@ export const apiKeys = pgTable(
     productGroup: text('product_group').notNull().default('claude'),
     // A 方案下不再给每个用户在 new-api 开 token,此列保留但不用
     newapiTokenId: integer('newapi_token_id'),
+    legacyModelScope: jsonb('legacy_model_scope').$type<string[]>(), // 非空=迁移密钥，仅允许明确的文本模型
     // ⚠️ 明文 key 只在创建时返回给用户一次,库里只存 SHA-256
     keyHash: text('key_hash').notNull(),
     keyPrefix: text('key_prefix'),                   // 如 sk-gr-ab12...yz89
@@ -98,6 +99,7 @@ export const apiKeys = pgTable(
     index('api_keys_user_idx').on(t.userId),
     // 每次网关请求都按哈希查 key,必须有唯一索引
     uniqueIndex('api_keys_hash_uq').on(t.keyHash),
+    uniqueIndex('api_keys_newapi_token_uq').on(t.newapiTokenId),
   ],
 )
 

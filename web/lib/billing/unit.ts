@@ -89,8 +89,8 @@ export async function holdUnits(input: { requestId: string; userId: string; keyI
   return db.transaction(async tx => {
     const [user] = await tx.select({ id: users.id, status: users.status }).from(users).where(eq(users.id, input.userId)).for('update')
     if (!user || user.status !== 'active') throw new Error('用户不可用')
-    const [key]=await tx.select({id:apiKeys.id,dailyLimitMicroCny:apiKeys.dailyLimitMicroCny}).from(apiKeys).where(and(eq(apiKeys.id,input.keyId),eq(apiKeys.userId,input.userId),eq(apiKeys.status,'active'))).for('share')
-    if(!key)throw new Error('密钥不可用')
+    const [key]=await tx.select({id:apiKeys.id,dailyLimitMicroCny:apiKeys.dailyLimitMicroCny,legacyModelScope:apiKeys.legacyModelScope}).from(apiKeys).where(and(eq(apiKeys.id,input.keyId),eq(apiKeys.userId,input.userId),eq(apiKeys.status,'active'))).for('share')
+    if(!key||key.legacyModelScope!==null)throw new Error('密钥不可用于按次模型')
     const [m] = await tx.select().from(unitModels).where(eq(unitModels.modelId, input.modelId)).for('share')
     if (!m || m.status !== 'live' || m.version !== input.version) throw new Error('模型已下架或价格已变化')
     const rate = m.prices[input.variant], cost = m.costs?.[input.variant]

@@ -50,11 +50,11 @@ export function maskKey(plaintext: string): string {
 /** 从请求头里取 key。Anthropic 用 x-api-key,OpenAI 用 Authorization: Bearer。 */
 export function extractKey(headers: Headers): string | null {
   const x = headers.get('x-api-key')
-  if (x && x.startsWith(PREFIX)) return x
+  if (x && acceptsKeyFormat(x)) return x
   const auth = headers.get('authorization')
   if (auth) {
     const m = /^Bearer\s+(.+)$/i.exec(auth.trim())
-    if (m && m[1].startsWith(PREFIX)) return m[1]
+    if (m && acceptsKeyFormat(m[1])) return m[1]
   }
   return null
 }
@@ -67,3 +67,7 @@ export function hashesEqual(a: string, b: string): boolean {
 }
 
 export const KEY_PREFIX = PREFIX
+
+/** 标准旧站 sk- + 48 字符；不接受后缀、裸 token 或任意路由选择参数。 */
+export function acceptsKeyFormat(key:string){return key.startsWith(PREFIX)||/^sk-[A-Za-z0-9]{48}$/.test(key)}
+export function legacyKeyPlaintext(stored:string){if(!/^[A-Za-z0-9]{48}$/.test(stored))throw new Error('旧密钥格式待核实');return 'sk-'+stored}

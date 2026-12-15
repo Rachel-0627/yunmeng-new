@@ -29,6 +29,13 @@
       "when": 1797316438781,
       "tag": "0003_newapi_migration_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797316438782,
+      "tag": "0004_legacy_key_scope",
+      "breakpoints": true
     }
   ]
 }

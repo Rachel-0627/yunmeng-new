@@ -6,6 +6,7 @@ import { normalizePrices,type PriceSnapshot } from '../pricing/cny'
 import { assertBinding,resolveRoute } from './route-store'
 import { validateRoute,liveGatewayEnabled } from './route-types'
 import type { RouteSnapshot,RouteProtocol } from './route-types'
+import { allowsLegacyModel } from './legacy-key-policy'
 import { assertDailyLimit } from '../billing/daily-limit'
 import { maxCharge } from './budget-math'
 export const heldStates=['pending','review']
@@ -33,6 +34,7 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
   // 真实模型在售时多个请求共享行，用共享锁避免串行化；价格变更需要排他锁，仍互斥。
   const [model]=live?await tx.select().from(models).where(eq(models.id,check.modelRowId)).for('share'):await tx.select().from(models).where(eq(models.id,check.modelRowId)).for('update')
   if(!model||model.priceVersion!==check.priceVersion||model.maxPricedPromptTokens!==check.maxPromptTokens||model.contextWindow!==check.contextWindow||model.status!==(live?'active':'disabled'))throw new Error('模型价格或状态已变化')
+  if(!allowsLegacyModel(key,model.modelId))throw new Error('旧密钥不允许该模型')
   let route:RouteSnapshot|undefined
   if(input.binding){
    const [binding]=live?await tx.select().from(modelRoutes).where(eq(modelRoutes.id,input.binding.id)).for('share'):await tx.select().from(modelRoutes).where(eq(modelRoutes.id,input.binding.id)).for('update')
@@ -88,7 +90,7 @@ export async function claimMockDispatch(userId:string,requestId:string){
   const route=validateRoute(budget.route)
   if(route.mode==='real'&&!liveGatewayEnabled())throw new Error('真实调用仍关闭')
   const [key]=await tx.select().from(apiKeys).where(and(eq(apiKeys.id,budget.keyId),eq(apiKeys.userId,userId))).for('update')
-  if(!key||key.status!=='active'||key.productGroup!==budget.route.productGroup)throw new Error('密钥不可用')
+  if(!key||key.status!=='active'||key.productGroup!==budget.route.productGroup||!allowsLegacyModel(key,budget.route.modelId))throw new Error('密钥不可用')
   const lock=route.mode==='real'?'share' as const:'update' as const
   const [model]=await tx.select().from(models).where(eq(models.modelId,budget.route.modelId)).for(lock)
   const [binding]=await tx.select().from(modelRoutes).where(eq(modelRoutes.id,budget.route.bindingId)).for(lock)
