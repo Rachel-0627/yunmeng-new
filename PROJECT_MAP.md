@@ -2,7 +2,7 @@
 
 - 价目表导入（lib/pricing/excel）：按张/按秒/按条的模型不再跳过，导入为 unit_models 草稿（规格 → 元/单位，如 {"标准":"0.2"}、{"480p":"0.4"}）；在售模型改价会被阻止。
 - 计费（lib/billing/unit.ts）：上线需配置服务端授权的上游、凭据引用、每个规格成本且毛利 ≥5%；调用时用户锁内校验可用余额（扣除 Token 预占）后预扣 n 个单位，按实际返回数量结算、少出退差；上游明确拒绝全额退款；超时/异常转核对（扣款保留）由管理员按实际数量结算或退款。记录上游返回的 usage，用于核对按 Token 计费上游的成本估算。
-- 接口：POST /v1/images/generations（OpenAI 格式，n ≤10，多规格按 size/quality 匹配）；在售生图出现在 /v1/models。视频网关待确认上游接口格式，暂不能上线。
+- 接口：POST /v1/images/generations（OpenAI 格式，n ≤10，多规格按 size/quality 匹配）；视频 POST /v1/videos、GET /v1/videos/{id}、GET /v1/videos/{id}/content（OpenAI Videos / Sora 2 格式，lib/gateway/videos.ts）：创建预扣「秒数×单价」，规格按 size / 短边清晰度（720p）/「有参考」匹配；查询到 completed 按上游实际秒数结算、failed 退款；对外只暴露本站任务 ID，仅本人可查；ops/poll-video-jobs.ts 定时补查，超 24 小时转核对。在售生图与视频出现在 /v1/models。
 - 后台 /ops-2f8a/units：配置上游与成本、上线/下架、处理待核对扣款。测试 ops/verify-unit-db.ts。
 
 # 云梦API · 3C 卡密充值、老用户迁移、Docker 部署与压测

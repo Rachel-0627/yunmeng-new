@@ -35,6 +35,9 @@ export const unitCharges = pgTable('unit_charges', {
   status: text('status').notNull().default('pending'), // pending | settled | refunded | review
   reason: text('reason'),
   /** 上游返回的用量原文（如 usage.total_tokens），用于核对按 Token 计费上游的成本估算。 */
+  /** 异步任务（视频）：上游任务 ID 与下单时的上游配置快照，查询/下载都走同一上游。 */
+  upstreamJobId: text('upstream_job_id'),
+  upstreamRoute: jsonb('upstream_route').$type<UnitUpstream | null>(),
   upstreamUsage: jsonb('upstream_usage').$type<Record<string, unknown> | null>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

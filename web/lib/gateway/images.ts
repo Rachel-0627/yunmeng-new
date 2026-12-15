@@ -55,9 +55,9 @@ export function pickVariant(prices: Record<string, string>, payload: Record<stri
   throw new RequestFault('请通过 size 或 quality 指定规格，可选：' + keys.join('、'))
 }
 
-export async function handleImages(req: Request): Promise<Response> {
+/** 按次接口共用：IP 限流 → Key 鉴权（错误 Key 按 IP 限流）→ Key 限流 → 真实开关。 */
+export async function authUnitRequest(req: Request): Promise<Response | NonNullable<Awaited<ReturnType<typeof findActiveKeyByHash>>>> {
   const kind = 'chat' as const
-  if (req.method !== 'POST') return gatewayError(kind, 405, '仅支持 POST')
   const ip = clientIp(req.headers)
   try { if (!(await checkRate('gw-ip:' + ip, num('YUNMENG_IP_RPM', 600), 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '30' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
   const plaintext = extractKey(req.headers)
@@ -67,9 +67,17 @@ export async function handleImages(req: Request): Promise<Response> {
     try { if (!(await checkRate('gw-badkey:' + ip, 30, 600)).ok) return gatewayError(kind, 429, '无效密钥尝试过多，请稍后再试', { 'Retry-After': '600' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
     return gatewayError(kind, 401, '无效或已禁用的 API Key')
   }
-  const { key, user } = found
+  const { key } = found
   try { if (!(await checkRate('gw-key:' + key.id, num('YUNMENG_KEY_RPM', 120), 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '10' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
   if (!liveGatewayEnabled()) return gatewayError(kind, 503, '服务暂未开放', { 'Retry-After': '60' })
+  return found
+}
+
+export async function handleImages(req: Request): Promise<Response> {
+  const kind = 'chat' as const
+  if (req.method !== 'POST') return gatewayError(kind, 405, '仅支持 POST')
+  const auth = await authUnitRequest(req); if (auth instanceof Response) return auth
+  const { key, user } = auth
 
   let parsed: ParsedImage, variant: string
   let model: NonNullable<Awaited<ReturnType<typeof liveUnitModel>>>

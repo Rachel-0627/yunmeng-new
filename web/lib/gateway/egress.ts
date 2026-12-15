@@ -95,7 +95,7 @@ export type EgressInit = { method: 'GET' | 'POST'; path: string; headers?: Recor
 /** 发起一次真实上游请求；返回的 Response 状态码原样保留，由调用方判断。 */
 export async function egressFetch(config: RouteConfig, init: EgressInit): Promise<Response> {
   const grant = authorizeEgress(config)
-  if (!/^\/v1\/[a-z0-9/_.-]{1,120}$/.test(init.path)) throw new Error('上游路径无效')
+  if (!/^\/v1\/[A-Za-z0-9/_.-]{1,160}(\?variant=(video|thumbnail|spritesheet))?$/.test(init.path) || init.path.includes('..')) throw new Error('上游路径无效')
   const url = new URL(grant.origin)
   const address = await resolvePinned(url.hostname)
   init.signal.throwIfAborted()

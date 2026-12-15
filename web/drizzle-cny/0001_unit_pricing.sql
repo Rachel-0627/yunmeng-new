@@ -11,6 +11,8 @@ CREATE TABLE "unit_charges" (
 	"cost_micro_cny" bigint,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"reason" text,
+	"upstream_job_id" text,
+	"upstream_route" jsonb,
 	"upstream_usage" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL

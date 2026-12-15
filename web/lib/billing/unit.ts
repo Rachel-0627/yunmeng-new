@@ -14,7 +14,7 @@ import { heldStates } from '../gateway/budget'
 import type { RouteConfig } from '../gateway/route-types'
 
 /** 当前开放网关的类型；视频待确定上游接口格式后开放。 */
-export const LIVE_KINDS = new Set(['image'])
+export const LIVE_KINDS = new Set(['image', 'video'])
 const scaled = (v: string) => BigInt(normalizeRate(v).replace('.', ''))
 export function unitAmount(rate: string, units: number) {
   if (!Number.isSafeInteger(units) || units < 1 || units > 10000) throw new Error('计费单位数无效')
@@ -62,7 +62,7 @@ export async function setUnitStatus(input: { id: string; version: number; live: 
     const [m] = await tx.select().from(unitModels).where(eq(unitModels.id, input.id)).for('update')
     if (!m || m.version !== input.version) throw new Error('模型已变化，请刷新')
     if (input.live) {
-      if (!LIVE_KINDS.has(m.kind)) throw new Error('该类型的网关尚未开放（视频待确认上游接口）')
+      if (!LIVE_KINDS.has(m.kind)) throw new Error('该类型的网关尚未开放')
       const issue = checkUnitMargin(m.prices, m.costs ?? null); if (issue) throw new Error(issue)
       if (!m.upstream) throw new Error('请先配置上游'); validateUpstream(m.upstream)
     }
@@ -94,9 +94,9 @@ export async function holdUnits(input: { requestId: string; userId: string; keyI
     const [balance] = await tx.select({ total: sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)` }).from(creditLedger).where(eq(creditLedger.userId, input.userId))
     const [held] = await tx.select({ total: sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)` }).from(requestBudgets).where(and(eq(requestBudgets.userId, input.userId), inArray(requestBudgets.status, heldStates)))
     if (BigInt(balance.total) - BigInt(held.total) < BigInt(amount)) throw new Error('可用余额不足')
-    await tx.insert(unitCharges).values({ ...input, heldMicroCny: amount })
+    await tx.insert(unitCharges).values({ ...input, heldMicroCny: amount, upstreamRoute: m.upstream ?? null })
     if (amount > 0) await tx.insert(creditLedger).values({ userId: input.userId, deltaMicroCny: -amount, type: 'usage', refType: 'unit_request', refId: input.requestId, note: input.modelId + ' × ' + input.units })
-    return { amount, rate, cost }
+    return { amount, rate, cost, upstream: m.upstream }
   })
 }
 async function finish(requestId: string, actual: number | null, status: 'settled' | 'refunded' | 'review', reason: string) {
@@ -126,3 +126,12 @@ export async function recordUnitUsage(requestId: string, usage: unknown) {
 export const settleUnits = (requestId: string, actual: number) => actual === 0 ? finish(requestId, 0, 'refunded', '上游未生成') : finish(requestId, actual, 'settled', actual + ' 个单位')
 export const refundUnits = (requestId: string, reason: string) => finish(requestId, 0, 'refunded', reason)
 export const reviewUnits = (requestId: string, reason: string) => finish(requestId, null, 'review', reason)
+
+/** 视频：记录上游任务 ID（创建成功后）。 */
+export async function attachJob(requestId: string, jobId: string) {
+  await db.update(unitCharges).set({ upstreamJobId: jobId, updatedAt: new Date() }).where(and(eq(unitCharges.requestId, requestId), eq(unitCharges.status, 'pending')))
+}
+export async function findCharge(requestId: string) {
+  const [c] = await db.select().from(unitCharges).where(eq(unitCharges.requestId, requestId))
+  return c ?? null
+}

@@ -1,5 +1,5 @@
 {
-  "id": "d0d0e8c2-24cf-4aec-9cba-568ee6fe8303",
+  "id": "7a60d359-430e-458d-8cbd-4b7bb369bb1d",
   "prevId": "538cb8bc-5abf-4c42-87ed-556acb88a9f0",
   "version": "7",
   "dialect": "postgresql",
@@ -1936,6 +1936,18 @@
         "reason": {
           "name": "reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upstream_job_id": {
+          "name": "upstream_job_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upstream_route": {
+          "name": "upstream_route",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
