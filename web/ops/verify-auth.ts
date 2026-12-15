@@ -7,6 +7,7 @@
  * 注:HTTP 层(Server Action / cookie 下发)靠 `npm run dev` 人工点一遍,
  *    脚本里跑不了 —— cookies() 需要真实的请求上下文。
  */
+import { env } from '../lib/env'
 import { eq } from 'drizzle-orm'
 import { SignJWT, jwtVerify } from 'jose'
 import { db } from '../lib/db'
