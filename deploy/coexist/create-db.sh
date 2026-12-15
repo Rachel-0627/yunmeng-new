@@ -6,7 +6,7 @@ set -euo pipefail
 : "${YUNMENG_NEXT_DB_PASSWORD:?请设置 YUNMENG_NEXT_DB_PASSWORD}"
 [[ "$YUNMENG_NEXT_DB_PASSWORD" =~ ^[A-Za-z0-9]+$ ]] || { echo "密码只能是字母数字（用 openssl rand -hex 24 生成）"; exit 1; }
 PG_USER=$(sudo docker exec postgres printenv POSTGRES_USER)
-psql() { sudo docker exec -i postgres psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d postgres -tA "$@"; }
+psql() { sudo docker exec postgres psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d postgres -tA "$@"; }
 
 if [ -z "$(psql -c "SELECT 1 FROM pg_roles WHERE rolname='yunmeng_next'")" ]; then
   psql -c "CREATE ROLE yunmeng_next LOGIN PASSWORD '$YUNMENG_NEXT_DB_PASSWORD'" >/dev/null
