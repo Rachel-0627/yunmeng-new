@@ -6,7 +6,7 @@ import { countActiveKeys, spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { formatCny } from '@/lib/money'
 import { site } from '@/lib/site'
 
-export const metadata = { title: `Overview — ${site.name}` }
+export const metadata = { title: `账户概览 — ${site.name}` }
 
 /** 余额来自 credit_ledger 求和 —— 没有余额字段,不会对不上账 */
 export default async function Overview() {
@@ -20,7 +20,7 @@ export default async function Overview() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">账户概览</h1>
 
       <div className="mt-6">
         <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />
@@ -28,7 +28,7 @@ export default async function Overview() {
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
         <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">BALANCE</div>
+          <div className="text-xs tracking-wide text-[var(--muted)]">账户余额</div>
           <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">
             {formatCny(balance)}
           </div>
@@ -36,11 +36,11 @@ export default async function Overview() {
             href="/dashboard/billing"
             className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
           >
-            Add credits
+            查看充值状态
           </Link>
         </div>
         <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">SPEND · LAST 7 DAYS</div>
+          <div className="text-xs tracking-wide text-[var(--muted)]">近 7 日消费</div>
           <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">
             {formatCny(spend7d)}
           </div>
@@ -48,26 +48,25 @@ export default async function Overview() {
             href="/dashboard/usage"
             className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
           >
-            View usage
+            查看用量
           </Link>
         </div>
         <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">ACTIVE KEYS</div>
+          <div className="text-xs tracking-wide text-[var(--muted)]">启用的密钥</div>
           <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">{keyCount}</div>
           <Link
             href="/dashboard/keys"
             className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
           >
-            {keyCount === 0 ? 'Create a key' : 'Manage keys'}
+            {keyCount === 0 ? '查看密钥' : '管理密钥'}
           </Link>
         </div>
       </div>
 
       <div className="mt-10 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5">
-        <h2 className="text-sm font-semibold">Get started</h2>
+        <h2 className="text-sm font-semibold">服务状态</h2>
         <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-          Create an API key, then point your coding agent at{' '}
-          <code className="font-mono text-[14px]">{site.apiBaseUrl}</code>.
+          当前为开发环境，真实 API 与充值尚未开放。
         </p>
       </div>
     </>

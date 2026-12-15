@@ -5,6 +5,7 @@
 - app/actions/catalog.ts、components/ops/model-catalog.tsx、ops 模型页：搜索、系列筛选、批量公开/隐藏预览；保留 Excel 导入和模拟预检。
 - components/marketing/price-table.tsx、营销价格页：人民币四类费率、搜索分类、无 USD 回退；公开预览不等于上架。
 - ops/verify-catalog.ts、verify-catalog-db.ts 和 CI：分类、价格版本失效、公开授权、零价与空值、实际下架状态隔离。待验收。
+- 中文品牌首页、接入说明、状态、登录注册、账单/用量/密钥及导航；移除旧海外域名和支付提示。旧法务页面为待审核占位。真实调用关闭，浏览器视觉验收待执行。
 - 未连接生产上游、未部署、未导入实际 Excel；真实网关与充值保持关闭。
 
 ---

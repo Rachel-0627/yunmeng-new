@@ -5,9 +5,8 @@ const NAV = [
   { href: '/ops-2f8a', label: '总览' },
   { href: '/ops-2f8a/models', label: '模型目录' },
   { href: '/ops-2f8a/groups', label: '产品分组' },
-  { href: '/ops-2f8a/pricing', label: '定价倍率' },
+  { href: '/ops-2f8a/pricing', label: '人民币定价' },
   { href: '/ops-2f8a/users', label: '用户' },
-  { href: '/ops-2f8a/credentials', label: '密钥配置' },
 ]
 
 /** 门禁和导航都收在布局里,子页面不用各自判断 */
@@ -46,12 +45,12 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen">
       <header className="border-b border-[var(--border)]">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-          <span className="font-mono text-[var(--muted)]">ops console</span>
+          <span className="font-mono text-[var(--muted)]">云梦API · 运营后台</span>
           <Link href="/dashboard" className="text-[var(--muted)] hover:text-[var(--fg)]">
             ← 回控制台
           </Link>
         </div>
-        <nav className="mx-auto flex max-w-6xl gap-6 px-5">
+        <nav className="mx-auto flex flex-wrap max-w-6xl gap-6 px-5">
           {NAV.map((n) => (
             <Link
               key={n.href}

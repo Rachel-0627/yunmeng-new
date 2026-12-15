@@ -9,7 +9,7 @@ export function Nav() {
           {site.name}
         </Link>
 
-        <nav className="flex items-center gap-1 text-sm">
+        <nav className="flex items-center gap-1 text-sm flex-wrap justify-end">
           {site.nav.map((i) => (
             <Link
               key={i.href}
@@ -23,7 +23,7 @@ export function Nav() {
             href="/register"
             className="ml-2 rounded-md bg-[var(--fg)] px-3.5 py-1.5 text-[14px] font-medium text-[var(--bg)] transition-opacity hover:opacity-85"
           >
-            Get started
+            注册
           </Link>
         </nav>
       </div>

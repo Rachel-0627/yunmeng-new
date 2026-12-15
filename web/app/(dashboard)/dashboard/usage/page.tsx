@@ -3,7 +3,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { listUsage, usageByModel, usageTotals } from '@/lib/db/queries/usage'
 import { StatTile, Meter, DailyColumns, ModelBars } from '@/components/dashboard/charts'
 
-export const metadata = { title: `Usage — ${site.name}` }
+export const metadata = { title: `用量 — ${site.name}` }
 
 const DAYS = 30
 import { formatCny } from '@/lib/money'
@@ -42,53 +42,52 @@ export default async function Usage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Usage</h1>
-      <p className="mt-2 text-sm text-[var(--muted)]">Last {DAYS} days.</p>
+      <h1 className="text-2xl font-semibold tracking-tight">用量</h1>
+      <p className="mt-2 text-sm text-[var(--muted)]">最近 {DAYS} 天（UTC 统计日）。</p>
 
       {!hasData ? (
         <p className="mt-10 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 text-sm text-[var(--muted)]">
-          No usage yet. Once you make requests with an API key, this page shows what you spent, on
-          which models, and how much prompt caching saved you.
+          暂无用量记录。真实 API 尚未开放。
         </p>
       ) : (
         <>
           <div className="mt-8 grid gap-4 sm:grid-cols-3">
-            <StatTile label="SPEND" value={money(totals.revenue)} hint={`${totals.requests} requests`} />
+            <StatTile label="消费" value={money(totals.revenue)} hint={`${totals.requests} 次请求`} />
             <StatTile
-              label="TOKENS"
+              label="Token 数量"
               value={compact(promptTotal + totals.output)}
-              hint={`${compact(promptTotal)} in · ${compact(totals.output)} out`}
+              hint={`${compact(promptTotal)} 输入 · ${compact(totals.output)} 输出`}
             />
             <Meter
-              label="CACHE HIT RATE"
+              label="缓存命中率"
               pct={cacheHitPct}
-              hint="Cached input costs one tenth of fresh input."
+              hint="缓存读写费率按各模型独立价格计算。"
             />
           </div>
 
-          <h2 className="mt-12 text-lg font-semibold">Spend per day</h2>
+          <h2 className="mt-12 text-lg font-semibold">每日消费</h2>
           <div className="mt-4 rounded-lg border border-[var(--border)] p-5">
             <DailyColumns rows={fillDays(dayRows, DAYS)} />
           </div>
 
-          <h2 className="mt-12 text-lg font-semibold">Spend by model</h2>
+          <h2 className="mt-12 text-lg font-semibold">按模型消费</h2>
           <div className="mt-4 rounded-lg border border-[var(--border)] p-5">
             <ModelBars rows={modelRows} />
           </div>
 
           {/* 表格孪生体:图上读不到的精确值都在这儿,数值永远不只靠悬停 */}
-          <h2 className="mt-12 text-lg font-semibold">Breakdown</h2>
+          <h2 className="mt-12 text-lg font-semibold">消费明细</h2>
           <div className="mt-4 overflow-x-auto rounded-lg border border-[var(--border)]">
             <table className="w-full min-w-[720px] text-sm">
               <thead className="bg-[var(--card)] text-left text-xs tracking-wide text-[var(--muted)]">
                 <tr>
-                  <th className="px-4 py-3 font-medium">DAY</th>
-                  <th className="px-4 py-3 font-medium">MODEL</th>
-                  <th className="px-4 py-3 text-right font-medium">REQUESTS</th>
-                  <th className="px-4 py-3 text-right font-medium">INPUT</th>
-                  <th className="px-4 py-3 text-right font-medium">CACHED</th>
-                  <th className="px-4 py-3 text-right font-medium">OUTPUT</th>
-                  <th className="px-4 py-3 text-right font-medium">SPEND</th>
+                  <th className="px-4 py-3 font-medium">日期</th>
+                  <th className="px-4 py-3 font-medium">模型</th>
+                  <th className="px-4 py-3 text-right font-medium">请求次数</th>
+                  <th className="px-4 py-3 text-right font-medium">输入</th>
+                  <th className="px-4 py-3 text-right font-medium">缓存读取</th><th className="px-4 py-3 text-right font-medium">缓存写入</th>
+                  <th className="px-4 py-3 text-right font-medium">输出</th>
+                  <th className="px-4 py-3 text-right font-medium">消费</th>
                 </tr>
               </thead>
               <tbody>
@@ -102,7 +101,7 @@ export default async function Usage() {
                     </td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--accent)]">
                       {compact(d.cacheReadTokens)}
-                    </td>
+                    </td><td className="px-4 py-3 text-right font-mono tabular-nums">{compact(d.cacheWriteTokens)}</td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">
                       {compact(d.outputTokens)}
                     </td>
@@ -113,7 +112,7 @@ export default async function Usage() {
             </table>
           </div>
           <p className="mt-3 text-xs text-[var(--muted)]">
-            We record token counts only — never the contents of your prompts or responses.
+            账单记录 Token 数量与人民币消费。
           </p>
         </>
       )}

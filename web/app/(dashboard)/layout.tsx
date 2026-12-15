@@ -5,10 +5,10 @@ import { getCurrentUser } from '@/lib/auth'
 import { signOut } from '@/app/actions/auth'
 
 const NAV = [
-  { href: '/dashboard', label: 'Overview' },
-  { href: '/dashboard/keys', label: 'API keys' },
-  { href: '/dashboard/usage', label: 'Usage' },
-  { href: '/dashboard/billing', label: 'Billing' },
+  { href: '/dashboard', label: '概览' },
+  { href: '/dashboard/keys', label: 'API 密钥' },
+  { href: '/dashboard/usage', label: '用量' },
+  { href: '/dashboard/billing', label: '账单' },
 ]
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -26,12 +26,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <div className="flex items-center gap-4">
             <span className="hidden text-xs text-[var(--muted)] sm:inline">{user.email}</span>
             <form action={signOut}>
-              <button className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">Sign out</button>
+              <button className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">退出登录</button>
             </form>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-5xl gap-6 px-5">
-          {[...NAV, ...(user.role === 'admin' ? [{ href: '/ops-2f8a', label: 'Ops' }] : [])].map((n) => (
+        <nav className="mx-auto flex flex-wrap max-w-5xl gap-6 px-5">
+          {[...NAV, ...(user.role === 'admin' ? [{ href: '/ops-2f8a', label: '运营后台' }] : [])].map((n) => (
             <Link
               key={n.href}
               href={n.href}

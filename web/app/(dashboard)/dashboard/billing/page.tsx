@@ -4,18 +4,18 @@ import { getBalanceMicroCny } from '@/lib/credits'
 import { listLedger, listOrders } from '@/lib/db/queries/ledger'
 import { Topup } from '@/components/dashboard/topup'
 
-export const metadata = { title: `Billing — ${site.name}` }
+export const metadata = { title: `账单 — ${site.name}` }
 
 import { formatCny } from '@/lib/money'
-const usd = formatCny
+const money = formatCny
 const fmtDate = (d: Date | null) =>
-  d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
+  d ? new Date(d).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai' }) : '—'
 
 const LABEL: Record<string, string> = {
-  topup: 'Credits added',
-  usage: 'API usage',
-  refund: 'Refund',
-  adjustment: 'Adjustment',
+  topup: '充值入账',
+  usage: '模型消费',
+  refund: '退款',
+  adjustment: '额度调整',
 }
 
 export default async function Billing() {
@@ -30,37 +30,36 @@ export default async function Billing() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Billing</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">账单</h1>
 
       <div className="mt-6 rounded-lg border border-[var(--border)] p-5">
-        <div className="text-xs tracking-wide text-[var(--muted)]">CURRENT BALANCE</div>
-        <div className="mt-2 font-mono text-4xl font-semibold tabular-nums">{usd(balance)}</div>
+        <div className="text-xs tracking-wide text-[var(--muted)]">当前余额</div>
+        <div className="mt-2 font-mono text-4xl font-semibold tabular-nums">{money(balance)}</div>
       </div>
 
-      <h2 className="mt-10 text-lg font-semibold">Add credits</h2>
+      <h2 className="mt-10 text-lg font-semibold">充值</h2>
       <div className="mt-4">
         <Topup />
       </div>
 
       {pending.length > 0 && (
         <p className="mt-6 rounded-md border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm text-[var(--muted)]">
-          You have {pending.length} payment{pending.length > 1 ? 's' : ''} still processing. Credits
-          appear here as soon as the payment clears.
+          有 {pending.length} 笔待处理订单。当前充值功能尚未开放。
         </p>
       )}
 
-      <h2 className="mt-12 text-lg font-semibold">Transactions</h2>
+      <h2 className="mt-12 text-lg font-semibold">资金流水</h2>
       {ledger.length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--muted)]">Nothing yet.</p>
+        <p className="mt-3 text-sm text-[var(--muted)]">暂无流水。</p>
       ) : (
         <div className="mt-4 overflow-x-auto rounded-lg border border-[var(--border)]">
           <table className="w-full min-w-[560px] text-sm">
             <thead className="bg-[var(--card)] text-left text-xs tracking-wide text-[var(--muted)]">
               <tr>
-                <th className="px-4 py-3 font-medium">WHEN</th>
-                <th className="px-4 py-3 font-medium">WHAT</th>
-                <th className="px-4 py-3 font-medium">DETAIL</th>
-                <th className="px-4 py-3 text-right font-medium">AMOUNT</th>
+                <th className="px-4 py-3 font-medium">时间（北京时间）</th>
+                <th className="px-4 py-3 font-medium">类型</th>
+                <th className="px-4 py-3 font-medium">详情</th>
+                <th className="px-4 py-3 text-right font-medium">金额</th>
               </tr>
             </thead>
             <tbody>
@@ -74,7 +73,7 @@ export default async function Billing() {
                       row.deltaMicroCny >= 0 ? 'text-[var(--accent)]' : ''
                     }`}
                   >
-                    {usd(row.deltaMicroCny)}
+                    {money(row.deltaMicroCny)}
                   </td>
                 </tr>
               ))}
@@ -83,8 +82,7 @@ export default async function Billing() {
         </div>
       )}
       <p className="mt-3 text-xs text-[var(--muted)]">
-        Balance is the sum of this ledger — we never store a balance field, so the numbers here
-        always add up. Questions? <a href={`mailto:${site.supportEmail}`} className="underline underline-offset-2">Contact us</a>.
+        余额由账本流水汇总。金额单位为人民币元。
       </p>
     </>
   )
