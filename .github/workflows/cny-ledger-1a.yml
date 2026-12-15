@@ -1,13 +1,13 @@
-name: CNY streaming mock gateway
+name: CNY price and channel readiness
 on:
   push:
-    branches: ['dev/cny-stream-2d']
+    branches: ['dev/cny-readiness-2e']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-stream-2d'
+    if: github.ref == 'refs/heads/dev/cny-readiness-2e'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -79,6 +79,8 @@ jobs:
         run: npm exec -- tsx ops/verify-stream.ts
       - name: Streaming gateway and settlement integration
         run: npm exec -- tsx ops/verify-stream-db.ts
+      - name: Offline price and route readiness assertions
+        run: npm exec -- tsx ops/verify-price-readiness.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build
