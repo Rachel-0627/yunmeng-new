@@ -106,10 +106,10 @@ export async function claimMockDispatch(userId:string,requestId:string){
 }
 
 /**
- * 3B：上游返回了完整的拒绝响应（参数错误、限流、过载等，未开始生成），可确定没有产生用量，释放预占。
- * 502/504/500 等可能在上游已执行后才失败的状态不在此列，仍转人工对账。
+ * 3B：上游返回了完整的拒绝响应（明确参数/权限/限流拒绝），可确定没有产生用量，释放预占。
+ * 503/529/502/504/500 等可能在上游已执行后才失败的状态不在此列，仍转人工对账。
  */
-export const NO_USAGE_STATUSES=new Set([400,401,403,404,409,413,415,422,429,503,529])
+export const NO_USAGE_STATUSES=new Set([400,401,403,404,409,413,415,422,429])
 export async function releaseRejected(userId:string,requestId:string,httpStatus:number){
  if(!NO_USAGE_STATUSES.has(httpStatus))throw new Error('该状态不能确定未产生用量')
  return db.transaction(async tx=>{

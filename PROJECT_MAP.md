@@ -1,3 +1,15 @@
+# 云梦API · 上线前综合分支审查 1
+
+- 基线 63dddd3（Vercel/new-api 迁移分支），上一已通过 CI 基线 862cf5d。此次单独 dev/cny-audit-1 分支补齐全套 CI，尚待实际结果。
+- 真实文本异常对账：review-policy/reconcile/reviews page 支持 mock/real，真实 35 分钟等待（最长流式 30 分钟），仍须管理员核实凭证；不自动释放。函数名暂保留兼容旧调用。
+- 共享 NO_USAGE_STATUSES 移除 503/529，文本、图片、视频过载/结果不确定均保留待对账。其他 4xx 仍需真实供应商逐一验证；不是正式财务验收。
+- API Key 删除改为不可恢复撤销（status=deleted），保留哈希及归属供在途结算，隐藏列表且禁止重新启用；按次预扣重新验证 Key。
+- unit_charges 增加 cost_rate_snapshot 与 0002 迁移；下单冻结成本，结算不读取现价；旧订单缺快照不猜测。收入按整数比例计算。
+- CI 扩展真实模式对账、503、撤销后结算、旧订单改价成本测试。
+- 遗留：真实渠道/成本/客户端、旧站额度与 Key 无感迁移、用户数与余额总账、真实图片视频接口差异、按次人工裁决审计及日限额、流式资源上限/断线、前台正式文案及代理佣金、生产部署。仓库公开，建议私有化。未操作生产。
+ 
+---
+
 # 云梦API · 部署到 Vercel 与老站 new-api 迁移
 
 - Vercel：web/vercel.json（构建前执行迁移、香港区域、两个定时任务）；app/api/cron/[job]/route.ts（poll-videos 每分钟、prune-rate 每天，只认 CRON_SECRET）；lib/db/index.ts 检测到 Vercel 时每实例 2 条连接、关闭预编译语句；ops/migrate.mjs 优先用直连地址 YUNMENG_MIGRATE_DATABASE_URL。文档 docs/部署到Vercel.md。

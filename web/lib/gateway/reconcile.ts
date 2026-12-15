@@ -1,7 +1,7 @@
-import { and,eq,desc,or,lt,sql } from 'drizzle-orm'
+import { and,eq,desc,or,sql } from 'drizzle-orm'
 import { db } from '../db'
 import { requestBudgets,budgetReviews,users,usageCharges } from '../db/schema'
-import { assertReviewable,validateReviewProof,type ReviewProof } from './review-policy'
+import { assertReviewable,validateReviewProof,reviewReady,type ReviewProof } from './review-policy'
 import { recordCnyUsage } from './meter'
 import type { Usage } from '../pricing/cny'
 export async function reconcileMockRequest(requestId:string,proof:ReviewProof,decision:{kind:'release'}|{kind:'settle';usage:Usage}){
@@ -32,10 +32,10 @@ export async function moveStaleMockToReview(requestId:string,actorId:string){
   const [actor]=await tx.select({id:users.id}).from(users).where(and(eq(users.id,actorId),eq(users.role,'admin'),eq(users.status,'active')))
   if(!user||!actor)throw new Error('未授权')
   const [row]=await tx.select().from(requestBudgets).where(eq(requestBudgets.requestId,requestId)).for('update')
-  if(!row||row.route?.mode!=='mock'||row.status!=='pending'||Date.now()-row.updatedAt.getTime()<120000)throw new Error('请求未超时或不可转待对账')
+  if(!row||row.status!=='pending'||!reviewReady(row))throw new Error('请求未超时或不可转待对账')
   await tx.update(requestBudgets).set({status:'review',reason:'manual_stale_review',updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
  })
 }
 export async function listReviewQueue(){
- return db.select({requestId:requestBudgets.requestId,model:sql<string>`${requestBudgets.snapshot}->>'modelId'`,userId:requestBudgets.userId,reserved:requestBudgets.reservedMicroCny,status:requestBudgets.status,updatedAt:requestBudgets.updatedAt,dispatchedAt:requestBudgets.dispatchedAt}).from(requestBudgets).where(and(sql`${requestBudgets.route}->>'mode' = 'mock'`,or(eq(requestBudgets.status,'review'),and(eq(requestBudgets.status,'pending'),lt(requestBudgets.updatedAt,new Date(Date.now()-120000)))))).orderBy(desc(requestBudgets.updatedAt)).limit(100)
+ return db.select({requestId:requestBudgets.requestId,model:sql<string>`${requestBudgets.snapshot}->>'modelId'`,userId:requestBudgets.userId,reserved:requestBudgets.reservedMicroCny,status:requestBudgets.status,mode:sql<string>`${requestBudgets.route}->>'mode'`,updatedAt:requestBudgets.updatedAt,dispatchedAt:requestBudgets.dispatchedAt}).from(requestBudgets).where(and(sql`${requestBudgets.route}->>'mode' in ('mock','real')`,or(eq(requestBudgets.status,'review'),and(eq(requestBudgets.status,'pending'),sql`greatest(${requestBudgets.updatedAt},coalesce(${requestBudgets.dispatchedAt},${requestBudgets.updatedAt})) <= clock_timestamp() - (case when ${requestBudgets.route}->>'mode' = 'real' then interval '35 minutes' else interval '2 minutes' end)`)))).orderBy(desc(requestBudgets.updatedAt)).limit(100)
 }

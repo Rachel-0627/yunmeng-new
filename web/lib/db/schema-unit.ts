@@ -29,6 +29,7 @@ export const unitCharges = pgTable('unit_charges', {
   version: integer('version').notNull(),
   variant: text('variant').notNull(),
   units: integer('units').notNull(),
+  costRateSnapshot: text('cost_rate_snapshot'), // 历史旧记录为空，不猜测成本
   heldMicroCny: bigint('held_micro_cny', { mode: 'number' }).notNull(),
   revenueMicroCny: bigint('revenue_micro_cny', { mode: 'number' }),
   costMicroCny: bigint('cost_micro_cny', { mode: 'number' }),

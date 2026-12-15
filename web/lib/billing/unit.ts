@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '../db'
-import { users, creditLedger, requestBudgets } from '../db/schema'
+import { users, creditLedger, requestBudgets, apiKeys } from '../db/schema'
 import { unitModels, unitCharges, type UnitUpstream } from '../db/schema-unit'
 import { normalizeRate } from '../pricing/cny'
 import { egressGrants } from '../gateway/egress'
@@ -86,6 +86,8 @@ export async function holdUnits(input: { requestId: string; userId: string; keyI
   return db.transaction(async tx => {
     const [user] = await tx.select({ id: users.id, status: users.status }).from(users).where(eq(users.id, input.userId)).for('update')
     if (!user || user.status !== 'active') throw new Error('用户不可用')
+    const [key]=await tx.select({id:apiKeys.id}).from(apiKeys).where(and(eq(apiKeys.id,input.keyId),eq(apiKeys.userId,input.userId),eq(apiKeys.status,'active'))).for('share')
+    if(!key)throw new Error('密钥不可用')
     const [m] = await tx.select().from(unitModels).where(eq(unitModels.modelId, input.modelId)).for('share')
     if (!m || m.status !== 'live' || m.version !== input.version) throw new Error('模型已下架或价格已变化')
     const rate = m.prices[input.variant], cost = m.costs?.[input.variant]
@@ -94,7 +96,7 @@ export async function holdUnits(input: { requestId: string; userId: string; keyI
     const [balance] = await tx.select({ total: sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)` }).from(creditLedger).where(eq(creditLedger.userId, input.userId))
     const [held] = await tx.select({ total: sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)` }).from(requestBudgets).where(and(eq(requestBudgets.userId, input.userId), inArray(requestBudgets.status, heldStates)))
     if (BigInt(balance.total) - BigInt(held.total) < BigInt(amount)) throw new Error('可用余额不足')
-    await tx.insert(unitCharges).values({ ...input, heldMicroCny: amount, upstreamRoute: m.upstream ?? null })
+    await tx.insert(unitCharges).values({ ...input, heldMicroCny: amount, costRateSnapshot:normalizeRate(cost), upstreamRoute: m.upstream ?? null })
     if (amount > 0) await tx.insert(creditLedger).values({ userId: input.userId, deltaMicroCny: -amount, type: 'usage', refType: 'unit_request', refId: input.requestId, note: input.modelId + ' × ' + input.units })
     return { amount, rate, cost, upstream: m.upstream }
   })
@@ -106,12 +108,11 @@ async function finish(requestId: string, actual: number | null, status: 'settled
     if (c.status !== 'pending' && !(c.status === 'review' && status !== 'review')) return c.status
     await tx.select({ id: users.id }).from(users).where(eq(users.id, c.userId)).for('update')
     if (status === 'review') { await tx.update(unitCharges).set({ status, reason, updatedAt: new Date() }).where(eq(unitCharges.requestId, requestId)); return status }
-    const [m] = await tx.select().from(unitModels).where(eq(unitModels.modelId, c.modelId))
     const units = status === 'refunded' ? 0 : actual!
     if (!Number.isSafeInteger(units) || units < 0 || units > c.units) throw new Error('实际单位数无效')
-    const revenue = units === 0 ? 0 : Math.min(c.heldMicroCny, Math.round(c.heldMicroCny * units / c.units))
-    const costRate = m?.costs?.[c.variant]
-    const cost = units === 0 || !costRate ? 0 : unitAmount(costRate, units)
+    if(units>0&&c.costRateSnapshot===null)throw new Error('历史订单缺少成本快照，需核对原始证据后处理')
+    const revenue = units === 0 ? 0 : Number(BigInt(c.heldMicroCny)*BigInt(units)/BigInt(c.units))
+    const cost = units === 0 ? 0 : unitAmount(c.costRateSnapshot!, units)
     const refund = c.heldMicroCny - revenue
     if (refund > 0) await tx.insert(creditLedger).values({ userId: c.userId, deltaMicroCny: refund, type: 'refund', refType: 'unit_request', refId: requestId, note: reason.slice(0, 80) })
     await tx.update(unitCharges).set({ status: units === 0 ? 'refunded' : 'settled', revenueMicroCny: revenue, costMicroCny: cost, units: units || c.units, reason, updatedAt: new Date() }).where(eq(unitCharges.requestId, requestId))

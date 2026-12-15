@@ -29,6 +29,7 @@ rmSync(dir, { recursive: true, force: true })
 const suffix = randomUUID().slice(0, 8)
 const GPT = 'gpt-live-' + suffix, CLAUDE = 'claude-live-' + suffix
 let mode = 'ok', posts = 0
+
 const seen: Record<string, unknown>[] = []
 const sse = (res: import('node:http').ServerResponse, frames: [string | null, unknown][], delay = 0) => {
   res.setHeader('Content-Type', 'text/event-stream')
@@ -52,6 +53,7 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
   const b = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
   seen.push(b)
   if (mode === 'reject') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'context too long for sk-abcdefghijklmnop' } })); return }
+  if (mode === 'overload') { res.statusCode = 503; res.end('{}'); return }
   if (mode === 'crash') { res.statusCode = 500; res.end('{}'); return }
   const dated = String(b.model) + '-2025-01-01'
   if (req.url === '/v1/chat/completions') {
@@ -209,14 +211,31 @@ async function main() {
     mode = 'ok'
     assert.equal(await getBalanceMicroCny(admin.id), bal - 4100)
 
+    // 真实模式的 503 不自动解冻，管理员凭证裁决（模拟 HTTPS 上游）。
+    mode = 'overload'; res = await call('chat',chat); assert.equal(res.status,503)
+    b=await budgetOf(res);assert.equal(b.status,'review')
+    const {reconcileMockRequest,listReviewQueue}=await import('../lib/gateway/reconcile')
+    const {revokeKey,findActiveKeyByHash}=await import('../lib/db/queries/keys')
+    const proof={actorId:admin.id,evidence:'fixture-real-proof-001'}
+    assert.ok((await listReviewQueue()).some(x=>x.requestId===b.requestId&&x.mode==='real'))
+    await assert.rejects(()=>reconcileMockRequest(b.requestId,proof,{kind:'release'}),/等待期/)
+    await db.update(S.requestBudgets).set({updatedAt:new Date(Date.now()-36*60*1000),dispatchedAt:new Date(Date.now()-36*60*1000)}).where(eq(S.requestBudgets.requestId,b.requestId))
+    assert.equal(await revokeKey(admin.id,b.keyId),true)
+    const race=await Promise.allSettled([reconcileMockRequest(b.requestId,proof,{kind:'settle',usage:{input:200,output:50,cacheRead:100,cacheWrite:0}}),reconcileMockRequest(b.requestId,proof,{kind:'settle',usage:{input:200,output:50,cacheRead:100,cacheWrite:0}})])
+    assert.equal(race.filter(x=>x.status==='fulfilled').length,1)
+    assert.equal((await db.select().from(S.budgetReviews).where(eq(S.budgetReviews.requestId,b.requestId))).length,1)
+    // 原 key 保留归属但不再能鉴权；本测试后续还要检查关闭开关，改用另一协议密钥。
+    assert.equal(await findActiveKeyByHash(keys[0].hash),null)
+    mode='ok'
     // ⑨ 余额查询与模型列表
     const money = await availableMicroCny(admin.id); assert.equal(money.held, (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.userId, admin.id))).filter(x => x.status === 'review').reduce((n, x) => n + x.reservedMicroCny, 0))
     assert.deepEqual((await listKeyModels(groups[0])).map(m => m.id), [GPT])
     // ⑩ 真实开关关闭：解析到真实路由也拒绝
-    process.env.YUNMENG_LIVE_GATEWAY = 'off'; res = await call('chat', chat); assert.equal(res.status, 503); process.env.YUNMENG_LIVE_GATEWAY = 'on'
+    process.env.YUNMENG_LIVE_GATEWAY = 'off'; res = await call('messages', {model:CLAUDE,max_tokens:100,messages:[{role:'user',content:'hi'}]}); assert.equal(res.status, 503); process.env.YUNMENG_LIVE_GATEWAY = 'on'
     console.log('3B public gateway: auth/IP limits, chat/responses/messages stream+nonstream with tools and thinking, settle-before-deliver, upstream reject release, failure review, hosted tool rejection, disconnect drain settlement, usage/models and connect links passed')
   } finally {
     process.env.YUNMENG_TRUSTED_PROXIES = ''
+    await db.delete(S.budgetReviews).where(eq(S.budgetReviews.userId,admin.id))
     await db.delete(S.requestBudgets).where(eq(S.requestBudgets.userId, admin.id))
     await db.delete(S.usageCharges).where(eq(S.usageCharges.userId, admin.id)); await db.delete(S.usageDaily).where(eq(S.usageDaily.userId, admin.id)); await db.delete(S.creditLedger).where(eq(S.creditLedger.userId, admin.id)); await db.delete(S.apiKeys).where(eq(S.apiKeys.userId, admin.id))
     const ids = rows.map(r => r.id)

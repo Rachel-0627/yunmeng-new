@@ -6,9 +6,10 @@
  *    用户没存下来就只能重新建一把 —— 这是有意的,不是缺陷。
  */
 import { revalidatePath } from 'next/cache'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/lib/db'
+import { revokeKey } from '@/lib/db/queries/keys'
 import { apiKeys } from '@/lib/db/schema'
 import { getCurrentUser } from '@/lib/auth'
 import { generateKey } from '@/lib/keys'
@@ -57,7 +58,7 @@ export async function createKey(_prev: CreateKeyState, formData: FormData): Prom
   if (!gate.ok) return { ok: false, error: '创建过于频繁，请稍后再试' }
 
   try {
-    const existing = await db.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.userId, user.id))
+    const existing = await db.select({ id: apiKeys.id }).from(apiKeys).where(and(eq(apiKeys.userId, user.id),ne(apiKeys.status,'deleted')))
     if (existing.length >= MAX_KEYS_PER_USER) {
       return { ok: false, error: `最多 ${MAX_KEYS_PER_USER} 把密钥，请先删除不用的` }
     }
@@ -90,7 +91,7 @@ export async function deleteKey(formData: FormData): Promise<void> {
   const id = String(formData.get('id') ?? '')
   if (!z.uuid().safeParse(id).success) return
 
-  await db.delete(apiKeys).where(and(eq(apiKeys.id, id), eq(apiKeys.userId, user.id)))
+  await revokeKey(user.id,id)
   logger.info('删除 API key', { userId: user.id })
   revalidatePath('/dashboard/keys')
 }
@@ -106,7 +107,7 @@ export async function toggleKey(formData: FormData): Promise<void> {
   await db
     .update(apiKeys)
     .set({ status: next })
-    .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, user.id)))
+    .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, user.id),ne(apiKeys.status,'deleted')))
   logger.info('切换 API key 状态', { userId: user.id, status: next })
   revalidatePath('/dashboard/keys')
 }

@@ -162,7 +162,12 @@ async function main() {
     mode = 'crash'
     r = await call({ model: IMG, prompt: 'x' }); assert.equal(r.status, 503)
     c = await charge(r); assert.equal(c.status, 'review'); assert.equal(await getBalanceMicroCny(admin.id), 0)
+    // 管理员重新定成本后，旧订单仍用下单时成本。
+    assert.equal(c.costRateSnapshot,'0.100000')
+    await db.update(S.unitModels).set({costs:{标准:'0.15'}}).where(eq(S.unitModels.id,img.id))
     assert.equal(await U.settleUnits(c.requestId, 1), 'settled')
+    assert.equal((await db.select().from(S.unitCharges).where(eq(S.unitCharges.requestId,c.requestId)))[0].costMicroCny,100000)
+    await db.update(S.unitModels).set({costs:{标准:'0.100000'}}).where(eq(S.unitModels.id,img.id))
     assert.equal(await U.refundUnits(c.requestId, 'again'), 'settled') // 已结清不再变化
     assert.equal(await getBalanceMicroCny(admin.id), 0)
     r = await call({ model: IMG, prompt: 'x' }); assert.equal(r.status, 402)

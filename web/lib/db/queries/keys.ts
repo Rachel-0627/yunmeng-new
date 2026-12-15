@@ -1,5 +1,5 @@
 /** API Key 查询。网关热路径,保持轻。 */
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, ne } from 'drizzle-orm'
 import { db } from '../index'
 import { apiKeys, users, type ApiKey, type User } from '../schema'
 
@@ -17,9 +17,19 @@ export async function findActiveKeyByHash(hash: string): Promise<KeyWithUser | n
 }
 
 export async function listKeys(userId: string): Promise<ApiKey[]> {
-  return db.select().from(apiKeys).where(eq(apiKeys.userId, userId)).orderBy(desc(apiKeys.createdAt))
+  return db.select().from(apiKeys).where(and(eq(apiKeys.userId, userId),ne(apiKeys.status,'deleted'))).orderBy(desc(apiKeys.createdAt))
 }
 
 export async function touchKeyUsed(keyId: string): Promise<void> {
   await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, keyId))
+}
+
+/** 撤销而非物理删除，保留历史归属和在途结算；不能再次启用。 */
+export async function revokeKey(userId:string,keyId:string){
+ return db.transaction(async tx=>{
+  const [user]=await tx.select({id:users.id}).from(users).where(eq(users.id,userId)).for('update')
+  if(!user)return false
+  const rows=await tx.update(apiKeys).set({status:'deleted'}).where(and(eq(apiKeys.id,keyId),eq(apiKeys.userId,userId),ne(apiKeys.status,'deleted'))).returning({id:apiKeys.id})
+  return rows.length===1
+ })
 }

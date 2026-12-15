@@ -5,7 +5,7 @@
  *      → 显式路由 → 预算预占（输入上界由请求字节推导）→ 原子派发认领 → 上游 → 计量 → 先结算后交付。
  *
  * 失败处理：
- *   - 上游明确拒绝（4xx、429、503/529 过载）：确定未产生用量，释放预占，把错误原因转给客户端；
+ *   - 上游明确拒绝（明确 4xx 拒绝）：确定未产生用量，释放预占，把错误原因转给客户端；
  *   - 其它失败（超时、断线、缺用量、超预算）：保留预占转人工对账，客户端收到 503 且不应自动重试。
  *   - 不记录提示词内容；上游密钥与错误细节不回传。
  */
@@ -127,7 +127,6 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
     try { await releaseRejected(user.id, requestId, status) } catch { return hold(true) }
     if (status === 401 || status === 403) { logger.error('上游鉴权失败，请检查上游密钥', { requestId, status, model: parsed.model }); return gatewayError(kind, 503, '上游渠道暂不可用', { ...idHeader, 'Retry-After': '30' }) }
     if (status === 429) return gatewayError(kind, 429, message || '上游限流，请稍后重试', { ...idHeader, 'Retry-After': upstream.headers.get('retry-after') ?? '10' })
-    if (status === 503 || status === 529) return gatewayError(kind, status === 529 ? 529 : 503, message || '上游繁忙，请稍后重试', { ...idHeader, 'Retry-After': upstream.headers.get('retry-after') ?? '10' })
     return gatewayError(kind, status, message || '上游拒绝了请求', idHeader)
   }
 
