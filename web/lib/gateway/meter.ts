@@ -1,9 +1,10 @@
 /** 国内计费内部入口；公开网关仍停用，1D 前不得接真实上游。 */
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, sql, inArray } from 'drizzle-orm'
 import { db } from '../db'
-import { creditLedger, usageDaily, users, apiKeys, models } from '../db/schema'
+import { creditLedger, usageDaily, users, apiKeys, models, requestBudgets } from '../db/schema'
 import { usageCharges, modelPriceHistory } from '../db/schema-price-history'
 import { quoteCny, normalizePrices, type PriceSnapshot } from '../pricing/cny'
+import { heldStates, sameSnapshot } from './budget'
 import type { TokenUsage } from './usage'
 
 export type MeterContext = { userId: string; keyId: string; requestedModel: string }
@@ -11,7 +12,7 @@ export type MeterContext = { userId: string; keyId: string; requestedModel: stri
 export async function recordUsage(_ctx: MeterContext, _usage: TokenUsage, _actualModel?: string): Promise<void> {
   throw new Error('真实网关暂未启用')
 }
-export type CnyMeterContext = MeterContext & { requestId: string; snapshot: PriceSnapshot }
+export type CnyMeterContext = MeterContext & { requestId: string; snapshot: PriceSnapshot; requireBudget?: boolean }
 export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
   if (ctx.snapshot.modelId !== ctx.requestedModel) throw new Error('计费模型与快照不一致')
   const amount = quoteCny(ctx.snapshot, usage)
@@ -23,8 +24,14 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
     if (!key) throw new Error('Key 与用户不匹配')
     const [existing] = await tx.select().from(usageCharges).where(eq(usageCharges.requestId, ctx.requestId))
     if (existing) {
-      if (existing.userId !== ctx.userId || existing.keyId !== ctx.keyId || existing.modelId !== ctx.requestedModel || existing.priceVersion !== ctx.snapshot.version || existing.revenueMicroCny !== amount.revenueMicroCny || existing.costMicroCny !== amount.costMicroCny || (['input','output','cacheRead','cacheWrite'] as const).some(k => existing.tokens[k] !== usage[k])) throw new Error('请求 ID 冲突')
+      if (existing.userId !== ctx.userId || existing.keyId !== ctx.keyId || existing.modelId !== ctx.requestedModel || existing.priceVersion !== ctx.snapshot.version || existing.revenueMicroCny !== amount.revenueMicroCny || existing.costMicroCny !== amount.costMicroCny || !sameSnapshot(existing.snapshot,ctx.snapshot) || (['input','output','cacheRead','cacheWrite'] as const).some(k => existing.tokens[k] !== usage[k])) throw new Error('请求 ID 冲突')
       return { applied: false, ...amount }
+    }
+    const [budget] = await tx.select().from(requestBudgets).where(eq(requestBudgets.requestId,ctx.requestId)).for('update')
+    if(ctx.requireBudget&&!budget)throw new Error('缺少请求预算')
+    if(budget){
+      if(budget.userId!==ctx.userId||budget.keyId!==ctx.keyId||!sameSnapshot(budget.snapshot,ctx.snapshot)||!heldStates.includes(budget.status))throw new Error('预算状态或快照不一致')
+      if(BigInt(usage.input)+BigInt(usage.cacheRead)+BigInt(usage.cacheWrite)>BigInt(budget.maxInput)||usage.output>budget.maxOutput||amount.revenueMicroCny>budget.reservedMicroCny)throw new Error('实际用量超过预占，需人工对账')
     }
     const [history] = await tx.select({ prices: modelPriceHistory.prices, maxPromptTokens: modelPriceHistory.maxPromptTokens }).from(modelPriceHistory)
       .innerJoin(models, eq(models.id, modelPriceHistory.modelRowId))
@@ -34,7 +41,9 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
     const saved = normalizePrices(history.prices)
     if ((['input','output','cacheRead','cacheWrite'] as const).some(k => frozen[k] !== saved[k])) throw new Error('价格快照与历史记录不一致')
     const [balance] = await tx.select({ total: sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}), 0)` }).from(creditLedger).where(eq(creditLedger.userId, ctx.userId))
-    if (!Number.isSafeInteger(Number(balance.total)) || Number(balance.total) < amount.revenueMicroCny) throw new Error('余额不足')
+    const [held]=await tx.select({total:sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)`}).from(requestBudgets).where(and(eq(requestBudgets.userId,ctx.userId),inArray(requestBudgets.status,heldStates)))
+    const own=budget?.reservedMicroCny??0
+    if (!Number.isSafeInteger(Number(balance.total)) || BigInt(balance.total)-BigInt(held.total)+BigInt(own)<BigInt(amount.revenueMicroCny)) throw new Error('余额不足')
     await tx.insert(usageCharges).values({ requestId: ctx.requestId, userId: ctx.userId, keyId: ctx.keyId, modelId: ctx.requestedModel, priceVersion: ctx.snapshot.version, snapshot: ctx.snapshot, tokens: usage, ...amount })
     if (amount.revenueMicroCny > 0) await tx.insert(creditLedger).values({ userId: ctx.userId, deltaMicroCny: -amount.revenueMicroCny, type: 'usage', refType: 'request', refId: ctx.requestId, note: ctx.requestedModel })
     const day = new Date().toISOString().slice(0, 10)
@@ -42,6 +51,7 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
       target: [usageDaily.userId, usageDaily.day, usageDaily.model],
       set: { requests: sql`${usageDaily.requests} + 1`, inputTokens: sql`${usageDaily.inputTokens} + ${usage.input}`, outputTokens: sql`${usageDaily.outputTokens} + ${usage.output}`, cacheReadTokens: sql`${usageDaily.cacheReadTokens} + ${usage.cacheRead}`, cacheWriteTokens: sql`${usageDaily.cacheWriteTokens} + ${usage.cacheWrite}`, revenueMicroCny: sql`${usageDaily.revenueMicroCny} + ${amount.revenueMicroCny}`, costMicroCny: sql`${usageDaily.costMicroCny} + ${amount.costMicroCny}` }
     })
+    if(budget)await tx.update(requestBudgets).set({status:'settled',actualMicroCny:amount.revenueMicroCny,updatedAt:new Date()}).where(eq(requestBudgets.requestId,ctx.requestId))
     return { applied: true, ...amount }
   })
 }

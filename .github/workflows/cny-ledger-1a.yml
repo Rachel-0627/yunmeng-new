@@ -1,13 +1,13 @@
-name: CNY complete isolated acceptance
+name: CNY request budget foundation
 on:
   push:
-    branches: ['dev/cny-acceptance-1f']
+    branches: ['dev/cny-budget-2a']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-acceptance-1f'
+    if: github.ref == 'refs/heads/dev/cny-budget-2a'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -69,6 +69,8 @@ jobs:
         run: npm exec -- tsx ops/verify-catalog-db.ts
       - name: Strict non-stream usage assertions
         run: npm exec -- tsx ops/verify-strict-usage.ts
+      - name: Request budget concurrency and settlement
+        run: npm exec -- tsx ops/verify-budget-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

@@ -12,9 +12,10 @@ import { revalidatePath } from 'next/cache'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/lib/db'
-import { users, creditLedger } from '@/lib/db/schema'
+import { users } from '@/lib/db/schema'
 import { getCurrentUser } from '@/lib/auth'
 import { hasOpsAccess } from '@/lib/auth/ops'
+import { appendLedger } from '@/lib/credits'
 import { cnyToMicro } from '@/lib/money'
 import { logger } from '@/lib/logger'
 
@@ -49,14 +50,14 @@ export async function grantCredits(_prev: GrantState, formData: FormData): Promi
   const by = (await getCurrentUser())?.email ?? '?'
   const micro = cnyToMicro(amountCny)
 
-  await db.insert(creditLedger).values({
+  try { await appendLedger({
     userId,
     deltaMicroCny: micro,
     // adjustment 而不是 topup —— 这不是用户付钱买的,对账时要能区分
     type: 'adjustment',
     refType: 'manual_grant',
     note: `${amountCny >= 0 ? '+' : ''}¥${amountCny} by ${by} · ${reason}`,
-  })
+  }) } catch (e) { return { ok:false, message:e instanceof Error?e.message:'额度调整失败' } }
 
   logger.info('手动发放额度', { targetUserId: userId, amountCny, by, reason })
   revalidatePath('/ops-2f8a/users')

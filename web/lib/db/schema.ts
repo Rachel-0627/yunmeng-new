@@ -170,3 +170,5 @@ export { modelPriceHistory, usageCharges } from './schema-price-history'
 export { modelImportBatches } from './schema-imports'
 
 export { modelPublishChecks } from './schema-publish'
+
+export { requestBudgets } from './schema-budget'
