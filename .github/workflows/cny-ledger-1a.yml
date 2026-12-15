@@ -1,13 +1,13 @@
-name: CNY domestic UI and price catalog verification
+name: CNY complete isolated acceptance
 on:
   push:
-    branches: ['dev/cny-ui-1e']
+    branches: ['dev/cny-acceptance-1f']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-ui-1e'
+    if: github.ref == 'refs/heads/dev/cny-acceptance-1f'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -67,7 +67,11 @@ jobs:
         run: npm exec -- tsx ops/verify-catalog.ts
       - name: Public preview authorization and version integration
         run: npm exec -- tsx ops/verify-catalog-db.ts
+      - name: Strict non-stream usage assertions
+        run: npm exec -- tsx ops/verify-strict-usage.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build
         run: npm run build
+      - name: Full business and built HTTP acceptance
+        run: npm exec -- tsx ops/verify-cny-e2e.ts

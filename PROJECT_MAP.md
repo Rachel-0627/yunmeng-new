@@ -1,3 +1,15 @@
+# 云梦API · 1F 完整业务集成验收
+
+- 1E CI Run #11 (49460868747) 所有自动化验收通过，包括构建。
+- web/lib/gateway/strict-usage.ts：严格非流式用量解析，缺失用量、混合协议、错模型、非法数字拒绝；仅模拟验收使用，不启用真实网关。
+- web/ops/verify-strict-usage.ts：协议与错误用量断言。
+- web/ops/verify-cny-e2e.ts：XLSX 导入、公开版本、模拟渠道审批、HTTP 模拟用量、价格快照、幂等扣费、账单查询及构建后 HTTP 验收，独立测试库和本机端口；测试数据清理。
+- package.json 与 CI：verify:cny-e2e，dev/cny-acceptance-1f 分支自动回归，结果待实际运行。
+- docs/1F验收与上线边界.md：测试方式、示例对账与未上线功能。
+- 真实渠道、GPT 分组、原始 Excel、预算预占、流式完整性、卡密支付、老用户迁移、生产部署及视觉验收仍待完成；真实 API 不开放。
+
+---
+
 # 云梦API · 1E 国内站界面与模型目录
 
 - 1D CI Run #8 (49460075277) 全部通过；仅模拟渠道审批，不代表真实上架。

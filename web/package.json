@@ -27,7 +27,8 @@
     "ops:backfill-groups": "tsx --env-file=.env.local ops/backfill-group-columns.ts",
     "ops:backfill-upstreams": "tsx --env-file=.env.local ops/backfill-upstreams.ts",
     "verify:cny-foundation": "tsx ops/verify-cny-foundation.ts",
-    "verify:excel-import": "tsx ops/verify-excel-import.ts"
+    "verify:excel-import": "tsx ops/verify-excel-import.ts",
+    "verify:cny-e2e": "tsx ops/verify-cny-e2e.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",
