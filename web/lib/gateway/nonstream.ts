@@ -33,7 +33,7 @@ export async function handleMockNonstream(req:Request,protocol:RouteProtocol):Pr
   const result=await reserveMockBudget({requestId,userId:found.user.id,keyId:found.key.id,checkId:route.checkId,maxInput:route.maxPromptTokens,maxOutput:parsed.maxOutput,binding:{id:route.bindingId,revision:route.revision}})
   if(!result.created)return reply(409,'请求已存在',protocol,requestId)
   budget=result.budget
- }catch(e){const msg=e instanceof Error?e.message:'';return reply(/余额不足/.test(msg)?402:/每日限额/.test(msg)?429:503,/余额不足/.test(msg)?'可用余额不足':/每日限额/.test(msg)?'超过每日限额':'预算不可用',protocol,requestId)}
+ }catch(e){const msg=e instanceof Error?e.message:'';return reply(/余额不足/.test(msg)?402:/每日限额|并发/.test(msg)?429:503,/余额不足/.test(msg)?'可用余额不足':/每日限额|并发/.test(msg)?'超过每日限额或并发上限':'预算不可用',protocol,requestId)}
  const failAfterReserve=async(dispatched:boolean)=>{
   try{await finishBudget(found!.user.id,requestId,dispatched?'unknown':'not_dispatched')}catch{/* 失败仍保留预占，不能假定已释放 */}
   return reply(503,dispatched?'上游结果待对账，请勿自动重试':'请求未派发或派发状态待核对',protocol,requestId)

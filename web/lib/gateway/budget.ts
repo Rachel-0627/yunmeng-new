@@ -36,6 +36,10 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
    if(!binding||binding.revision!==input.binding.revision||!group)throw new Error('路由版本已变化')
    route=assertMockBinding(binding,model,group,check)
   }
+  if(route){
+   const [counts]=await tx.select({pending:sql<number>`count(*) filter (where ${requestBudgets.status}='pending')::int`,held:sql<number>`count(*)::int`,keyPending:sql<number>`count(*) filter (where ${requestBudgets.status}='pending' and ${requestBudgets.keyId}=${key.id})::int`,keyHeld:sql<number>`count(*) filter (where ${requestBudgets.keyId}=${key.id})::int`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),inArray(requestBudgets.status,heldStates)))
+   if(counts.pending>=16||counts.held>=50||counts.keyPending>=8||counts.keyHeld>=20)throw new Error('请求并发或待对账额度数量达到上限')
+  }
   const snapshot:PriceSnapshot={modelId:model.modelId,version:check.priceVersion,prices:check.prices,cost:check.costs,costGroup:check.upstreamGroup,maxPromptTokens:check.maxPromptTokens}
   const reservedMicroCny=maxCharge(snapshot,input.maxInput,input.maxOutput)
   const [balance]=await tx.select({total:sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)`}).from(creditLedger).where(eq(creditLedger.userId,input.userId))
@@ -61,6 +65,7 @@ export async function finishBudget(userId:string,requestId:string,outcome:'not_d
   if(!b)throw new Error('预算不存在')
   if(b.status==='settled'||b.status==='released')return b.status
   if((b.dispatchedAt||b.status==='review')&&outcome==='not_dispatched')throw new Error('未知请求需明确对账证据')
+  if(b.route&&(b.dispatchedAt||b.status==='review')&&outcome==='confirmed_no_usage')throw new Error('绑定请求必须通过人工对账审计释放')
   const status=outcome==='unknown'?'review':'released'
   await tx.update(requestBudgets).set({status,reason:outcome,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
   return status

@@ -4,6 +4,7 @@
 - schema-security.ts、rate-limit.ts：使用现有 PostgreSQL 原子共享窗口替换内存限流，登录/注册与两个模拟 handler 失败关闭。Redis 尚未引入，生产负载和清理策略待验证。
 - review-policy.ts、reconcile.ts、meter.ts：仅待对账且超过两分钟的模拟请求可人工裁决，管理员校验、证据编号、用户锁、唯一审计记录；结算/释放与审计同事务。
 - egress-policy.ts：纯配置和 DNS 结果校验，精确服务端授权、拒绝非公网 IPv4、固定地址计划；无真实 DNS/HTTPS/凭据读取，不是可用传输实现。
+- 绑定请求新增每 Key 8 个 pending / 20 个未结清、每用户 16/50 上限（隔离默认值）；绑定请求禁止绕过审计直接释放；超时 pending 仅转 review。新增管理员异常对账页、操作接口与权限测试。
 - CI 新增并发共享限流、审计及出口策略测试；仍需完整构建验收。
 - 禁止生产调用。实际文件、真实渠道和账单、Responses API、工具调用、生产限流负载及正式安全传输待完成。
 
