@@ -1,13 +1,13 @@
-name: CNY request budget foundation
+name: CNY explicit route binding
 on:
   push:
-    branches: ['dev/cny-budget-2a']
+    branches: ['dev/cny-routing-2b']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-budget-2a'
+    if: github.ref == 'refs/heads/dev/cny-routing-2b'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -71,6 +71,8 @@ jobs:
         run: npm exec -- tsx ops/verify-strict-usage.ts
       - name: Request budget concurrency and settlement
         run: npm exec -- tsx ops/verify-budget-db.ts
+      - name: Explicit model route binding and budget integration
+        run: npm exec -- tsx ops/verify-routes-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

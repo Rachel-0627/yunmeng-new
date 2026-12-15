@@ -1,15 +1,17 @@
 /** 2A 仅内部模拟调用，不能被公开路由调用。请求 ID 必须由服务端生成。 */
 import { and,eq,inArray,sql,gte } from 'drizzle-orm'
 import { db } from '../db'
-import { users,apiKeys,models,creditLedger,requestBudgets,usageCharges,modelPublishChecks } from '../db/schema'
+import { users,apiKeys,models,creditLedger,requestBudgets,usageCharges,modelPublishChecks,modelRoutes,productGroupSettings } from '../db/schema'
 import { normalizePrices,type PriceSnapshot } from '../pricing/cny'
+import { assertMockBinding,resolveMockRoute } from './route-store'
+import type { RouteSnapshot,RouteProtocol } from './route-types'
 import { maxCharge } from './budget-math'
 export const heldStates=['pending','review']
 export function sameSnapshot(a:PriceSnapshot,b:PriceSnapshot){
  const x=normalizePrices(a.prices),y=normalizePrices(b.prices),c=normalizePrices(a.cost),d=normalizePrices(b.cost)
  return a.modelId===b.modelId&&a.version===b.version&&a.costGroup===b.costGroup&&a.maxPromptTokens===b.maxPromptTokens&&(['input','output','cacheRead','cacheWrite'] as const).every(k=>x[k]===y[k]&&c[k]===d[k])
 }
-export async function reserveMockBudget(input:{requestId:string;userId:string;keyId:string;checkId:string;maxInput:number;maxOutput:number}){
+export async function reserveMockBudget(input:{requestId:string;userId:string;keyId:string;checkId:string;maxInput:number;maxOutput:number;binding?:{id:string;revision:number}}){
  return db.transaction(async tx=>{
   const [user]=await tx.select().from(users).where(eq(users.id,input.userId)).for('update')
   if(!user||user.status!=='active')throw new Error('用户不可用')
@@ -17,7 +19,7 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
   if(!key||key.status!=='active')throw new Error('密钥不可用')
   const [previous]=await tx.select().from(requestBudgets).where(eq(requestBudgets.requestId,input.requestId))
   if(previous){
-   if(previous.userId!==input.userId||previous.keyId!==input.keyId||previous.checkId!==input.checkId||previous.maxInput!==input.maxInput||previous.maxOutput!==input.maxOutput)throw new Error('请求 ID 冲突')
+   if(previous.userId!==input.userId||previous.keyId!==input.keyId||previous.checkId!==input.checkId||previous.maxInput!==input.maxInput||previous.maxOutput!==input.maxOutput||(previous.route?.bindingId??null)!==(input.binding?.id??null)||(previous.route?.revision??null)!==(input.binding?.revision??null))throw new Error('请求 ID 冲突')
    return {budget:previous,created:false}
   }
   const [charged]=await tx.select({id:usageCharges.requestId}).from(usageCharges).where(eq(usageCharges.requestId,input.requestId))
@@ -26,6 +28,13 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
   if(!check||check.source!=='mock'||check.status!=='mock_approved'||check.expiresAt.getTime()<=Date.now()||check.productGroup!==key.productGroup)throw new Error('模拟审批无效或已过期')
   const [model]=await tx.select().from(models).where(eq(models.id,check.modelRowId)).for('update')
   if(!model||model.priceVersion!==check.priceVersion||model.maxPricedPromptTokens!==check.maxPromptTokens||model.contextWindow!==check.contextWindow||model.status!=='disabled')throw new Error('模型价格或状态已变化')
+  let route:RouteSnapshot|undefined
+  if(input.binding){
+   const [binding]=await tx.select().from(modelRoutes).where(eq(modelRoutes.id,input.binding.id)).for('update')
+   const [group]=await tx.select().from(productGroupSettings).where(eq(productGroupSettings.groupId,key.productGroup))
+   if(!binding||binding.revision!==input.binding.revision||!group)throw new Error('路由版本已变化')
+   route=assertMockBinding(binding,model,group,check)
+  }
   const snapshot:PriceSnapshot={modelId:model.modelId,version:check.priceVersion,prices:check.prices,cost:check.costs,costGroup:check.upstreamGroup,maxPromptTokens:check.maxPromptTokens}
   const reservedMicroCny=maxCharge(snapshot,input.maxInput,input.maxOutput)
   const [balance]=await tx.select({total:sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)`}).from(creditLedger).where(eq(creditLedger.userId,input.userId))
@@ -37,7 +46,8 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
    const [keyHeld]=await tx.select({total:sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)`}).from(requestBudgets).where(and(eq(requestBudgets.keyId,key.id),inArray(requestBudgets.status,heldStates)))
    if(BigInt(spent.total)+BigInt(keyHeld.total)+BigInt(reservedMicroCny)>BigInt(key.dailyLimitMicroCny))throw new Error('超过密钥每日限额')
   }
-  const [budget]=await tx.insert(requestBudgets).values({...input,snapshot,reservedMicroCny}).returning()
+  const {binding:_binding,...fields}=input
+  const [budget]=await tx.insert(requestBudgets).values({...fields,snapshot,route,reservedMicroCny}).returning()
   return {budget,created:true}
  })
 }
@@ -54,4 +64,10 @@ export async function finishBudget(userId:string,requestId:string,outcome:'not_d
   await tx.update(requestBudgets).set({status,reason:outcome,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
   return status
  })
+}
+
+/** 下一阶段统一调用入口：从服务端路由解析结果获得审批 ID，再在预算事务内锁定路由版本。 */
+export async function reserveBoundMockBudget(input:{requestId:string;userId:string;keyId:string;modelId:string;protocol:RouteProtocol;maxInput:number;maxOutput:number}){
+ const route=await resolveMockRoute(input)
+ return reserveMockBudget({requestId:input.requestId,userId:input.userId,keyId:input.keyId,checkId:route.checkId,maxInput:input.maxInput,maxOutput:input.maxOutput,binding:{id:route.bindingId,revision:route.revision}})
 }

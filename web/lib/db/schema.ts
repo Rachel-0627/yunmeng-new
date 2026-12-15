@@ -172,3 +172,5 @@ export { modelImportBatches } from './schema-imports'
 export { modelPublishChecks } from './schema-publish'
 
 export { requestBudgets } from './schema-budget'
+
+export { modelRoutes, modelRouteHistory } from './schema-routes'

@@ -1,4 +1,5 @@
 import { pgTable,uuid,text,integer,bigint,jsonb,timestamp,index } from 'drizzle-orm/pg-core'
+import type { RouteSnapshot } from '../gateway/route-types'
 import type { PriceSnapshot } from '../pricing/cny'
 /** 预占不是资金流水。pending/review 均占用可用余额；结算和释放保留审计记录。 */
 export const requestBudgets=pgTable('request_budgets',{
@@ -7,6 +8,7 @@ export const requestBudgets=pgTable('request_budgets',{
  keyId:uuid('key_id').notNull(),
  checkId:uuid('check_id').notNull(),
  snapshot:jsonb('snapshot').$type<PriceSnapshot>().notNull(),
+ route:jsonb('route').$type<RouteSnapshot>(), // 2B 绑定路径必填；旧隔离测试可为空
  maxInput:integer('max_input').notNull(),
  maxOutput:integer('max_output').notNull(),
  reservedMicroCny:bigint('reserved_micro_cny',{mode:'number'}).notNull(),
