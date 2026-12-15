@@ -1,9 +1,9 @@
 /** 国内计费内部入口；公开网关仍停用，1D 前不得接真实上游。 */
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '../db'
-import { creditLedger, usageDaily, users, apiKeys } from '../db/schema'
-import { usageCharges } from '../db/schema-price-history'
-import { quoteCny, type PriceSnapshot } from '../pricing/cny'
+import { creditLedger, usageDaily, users, apiKeys, models } from '../db/schema'
+import { usageCharges, modelPriceHistory } from '../db/schema-price-history'
+import { quoteCny, normalizePrices, type PriceSnapshot } from '../pricing/cny'
 import type { TokenUsage } from './usage'
 
 export type MeterContext = { userId: string; keyId: string; requestedModel: string }
@@ -26,6 +26,13 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
       if (existing.userId !== ctx.userId || existing.keyId !== ctx.keyId || existing.modelId !== ctx.requestedModel || existing.priceVersion !== ctx.snapshot.version || existing.revenueMicroCny !== amount.revenueMicroCny || existing.costMicroCny !== amount.costMicroCny || (['input','output','cacheRead','cacheWrite'] as const).some(k => existing.tokens[k] !== usage[k])) throw new Error('请求 ID 冲突')
       return { applied: false, ...amount }
     }
+    const [history] = await tx.select({ prices: modelPriceHistory.prices, maxPromptTokens: modelPriceHistory.maxPromptTokens }).from(modelPriceHistory)
+      .innerJoin(models, eq(models.id, modelPriceHistory.modelRowId))
+      .where(and(eq(models.modelId, ctx.requestedModel), eq(modelPriceHistory.version, ctx.snapshot.version))).limit(1)
+    if (!history || history.maxPromptTokens !== ctx.snapshot.maxPromptTokens) throw new Error('价格历史不存在或上下文不一致')
+    const frozen = normalizePrices(ctx.snapshot.prices)
+    const saved = normalizePrices(history.prices)
+    if ((['input','output','cacheRead','cacheWrite'] as const).some(k => frozen[k] !== saved[k])) throw new Error('价格快照与历史记录不一致')
     const [balance] = await tx.select({ total: sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}), 0)` }).from(creditLedger).where(eq(creditLedger.userId, ctx.userId))
     if (!Number.isSafeInteger(Number(balance.total)) || Number(balance.total) < amount.revenueMicroCny) throw new Error('余额不足')
     await tx.insert(usageCharges).values({ requestId: ctx.requestId, userId: ctx.userId, keyId: ctx.keyId, modelId: ctx.requestedModel, priceVersion: ctx.snapshot.version, snapshot: ctx.snapshot, tokens: usage, ...amount })

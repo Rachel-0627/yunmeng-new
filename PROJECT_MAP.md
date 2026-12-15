@@ -8,9 +8,9 @@
 - web/lib/pricing/cny.ts：十进制校验、整数计算、上下文范围与成本毛利检查；null 缓存不支持，与零价不同。
 - web/lib/pricing/cny-store.ts：乐观版本校验、历史事务保存、改价默认下架；registry/types 增加独立价格字段。
 - web/lib/gateway/usage.ts：OpenAI prompt_tokens 减去 cached_tokens，避免重复计费。
-- web/lib/gateway/meter.ts：内部人民币计费，明确价格与成本快照、锁用户、余额检查、单请求幂等；公开网关保持 503。生产前需真实渠道、请求预算预占、流式完整性校验。
+- web/lib/gateway/meter.ts：内部人民币计费，明确价格与成本快照、核对不可变价格历史、锁用户、余额检查、单请求幂等；公开网关保持 503。生产前需真实渠道、请求预算预占、流式完整性校验。
 - web/app/actions/cny-pricing.ts、web/components/ops/cny-price-form.tsx、ops/models/page.tsx、ops/pricing/page.tsx：最小可用草稿管理；旧上游导入、倍率、上架操作停用；seed-models 默认禁用旧模型。旧 calculate.ts 仅为历史兼容，不参与 CNY 入账。
-- web/ops/verify-cny-pricing.ts、verify-cny-pricing-db.ts 与 CI：纯计算、真实数据库价格版本/并发幂等测试。CI 尚待运行结果。
+- web/ops/verify-cny-pricing.ts、verify-cny-pricing-db.ts 与 CI：纯计算、真实数据库价格版本/并发幂等测试。CI 尚待运行结果。成本快照必须由 1D 的可信渠道验证产生，测试仅使用模拟成本；真实 API 暂不开放。
 - 未导入实际 Excel、未确认 GPT 成本分组、未启用真实渠道、未接支付、未部署。历史模型清单不代表实际可售模型。
 
 ---

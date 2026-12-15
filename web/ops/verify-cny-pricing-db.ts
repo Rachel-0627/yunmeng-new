@@ -23,6 +23,8 @@ async function main() {
    await appendLedger({userId:user.id,deltaMicroCny:1000000,type:'adjustment'})
    const ctx={requestId:randomUUID(),userId:user.id,keyId:key.id,requestedModel:id,snapshot}
    const usage={input:1000,output:200,cacheRead:500,cacheWrite:100}
+   await assert.rejects(()=>recordCnyUsage({...ctx,requestId:randomUUID(),snapshot:{...snapshot,prices:{...prices,input:'1'}}},usage),/快照/)
+   await assert.rejects(()=>recordCnyUsage({...ctx,requestId:randomUUID(),snapshot:{...snapshot,version:99}},usage),/历史/)
    const results=await Promise.all(Array.from({length:8},()=>recordCnyUsage(ctx,usage)))
    assert.equal(results.filter(r=>r.applied).length,1)
    assert.equal(await getBalanceMicroCny(user.id),976075)
