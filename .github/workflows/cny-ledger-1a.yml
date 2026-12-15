@@ -1,13 +1,13 @@
-name: CNY Excel import verification
+name: CNY channel and publish verification
 on:
   push:
-    branches: ['dev/cny-excel-1c']
+    branches: ['dev/cny-channel-1d']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-excel-1c'
+    if: github.ref == 'refs/heads/dev/cny-channel-1d'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -59,6 +59,10 @@ jobs:
         run: npm run verify:excel-import
       - name: Excel preview and transactional import integration
         run: npm exec -- tsx ops/verify-excel-import-db.ts
+      - name: Channel and margin guard assertions
+        run: npm exec -- tsx ops/verify-publish.ts
+      - name: Mock HTTP channel and publish integration
+        run: npm exec -- tsx ops/verify-publish-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

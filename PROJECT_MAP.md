@@ -1,3 +1,16 @@
+# 云梦API · 1D 渠道校验与模拟上架审批
+
+- 1C 最新 CI Run #7 (49459702321) 核心及类型检查通过，构建尚待核对。
+- web/lib/newapi/model-availability.ts：独立模拟渠道目录只读 GET，固定 127.0.0.1:55440，无生产凭据；精确匹配上游模型、分组、启用状态、24h 内模型测试记录；多个可路由渠道一律阻止，不能假定实际成本。
+- web/lib/pricing/publish-guard.ts：确认四类人民币成本、售价版本、上下文上限；硬底线 5%，目标约 45.45% 单独提示。
+- web/lib/db/schema-publish.ts 与 schema.ts：模型预检证据、管理员、版本、模拟来源、5 分钟过期、审批状态。
+- web/lib/pricing/publish-store.ts：检查后再次读取渠道；审批前核对价格、模型状态、权限和版本。不把模拟审批标为真实 active。
+- web/app/actions/publish.ts、components/ops/publish-check.tsx、ops/models/page.tsx：管理员预检和模拟审批界面；models action 继续阻止真实上架。
+- web/ops/verify-publish.ts、verify-publish-db.ts：模拟 HTTP 服务、渠道状态与精确匹配、成本护栏、版本冲突、重复审批及生产地址拒绝；CI 待验证。
+- 仍需真实上游只读目录及实际调用证据、路由绑定（含多渠道）、GPT 成本分组、真实使用前预算预占和流式完整性。未接触生产 new-api、未部署、未启用真实网关；模拟审批不代表真实可售。
+
+---
+
 # 云梦API · 1C Excel 批量导入（开发分支）
 
 - 1B 基线修复 TS2367 后创建 dev/cny-excel-1c，1B CI Run #5 (49459274569) 所有验收通过，包括数据库计价、全项目类型检查和 Next.js 构建。

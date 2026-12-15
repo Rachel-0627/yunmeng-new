@@ -168,3 +168,5 @@ export { upstreams, type UpstreamRow } from './schema-upstreams'
 export { modelPriceHistory, usageCharges } from './schema-price-history'
 
 export { modelImportBatches } from './schema-imports'
+
+export { modelPublishChecks } from './schema-publish'

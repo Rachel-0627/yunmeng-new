@@ -36,7 +36,7 @@ export async function setModelStatus(formData: FormData): Promise<ModelActionSta
   const [row] = await db.select().from(models).where(eq(models.id, id)).limit(1)
   if (!row) return { ok: false, message: '模型不存在' }
 
-  if (next === 'active') return { ok: false, message: '1D 渠道与人民币成本验收前禁止上架' }
+  if (next === 'active') return { ok: false, message: '真实渠道与网关验收前禁止上架；请使用模拟预检' }
   await db.update(models).set({ status: next, updatedAt: new Date() }).where(eq(models.id, id))
   invalidateModelCache()
   revalidatePath('/ops-2f8a/models')
@@ -103,7 +103,7 @@ export async function updateModelMeta(formData: FormData): Promise<ModelActionSt
     return { ok: false, message: `分组「${parsed.data.productGroup}」不存在` }
   }
 
-  await db.update(models).set({ ...parsed.data, updatedAt: new Date() }).where(eq(models.id, id))
+  await db.update(models).set({ ...parsed.data, status: 'disabled', updatedAt: new Date() }).where(eq(models.id, id))
   invalidateModelCache()
   revalidatePath('/ops-2f8a/models')
   return { ok: true, message: '已保存' }
