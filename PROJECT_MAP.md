@@ -1,3 +1,11 @@
+# 云梦API · 部署到 Vercel 与老站 new-api 迁移
+
+- Vercel：web/vercel.json（构建前执行迁移、香港区域、两个定时任务）；app/api/cron/[job]/route.ts（poll-videos 每分钟、prune-rate 每天，只认 CRON_SECRET）；lib/db/index.ts 检测到 Vercel 时每实例 2 条连接、关闭预编译语句；ops/migrate.mjs 优先用直连地址 YUNMENG_MIGRATE_DATABASE_URL。文档 docs/部署到Vercel.md。
+- 老站迁移（lib/migrate/newapi.ts、ops/migrate-newapi.ts、测试 ops/verify-newapi-db.ts）：只读 new-api 的 users 表，迁邮箱、bcrypt 密码哈希、余额（500000 额度 = ¥1，无汇率）；不迁 Key 和分组；无邮箱、已删除、邮箱冲突跳过并报告；默认演练，按老站用户 ID 幂等入账。
+- lib/auth/password.ts：兼容校验 bcrypt 哈希（纯 JS 的 bcryptjs），新密码仍用 scrypt。
+
+---
+
 # 云梦API · 3D 按张 / 按秒计费
 
 - 价目表导入（lib/pricing/excel）：按张/按秒/按条的模型不再跳过，导入为 unit_models 草稿（规格 → 元/单位，如 {"标准":"0.2"}、{"480p":"0.4"}）；在售模型改价会被阻止。

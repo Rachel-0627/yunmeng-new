@@ -6,9 +6,12 @@
  *
  * 存储格式: scrypt$N$r$p$<salt-base64>$<hash-base64>
  * 把参数一起存进去,以后调强度不会让老密码失效。
+ * 例外:从老站 new-api 迁移来的用户保留原 bcrypt 哈希($2a$/$2b$/$2y$ 开头),只用于校验,
+ * 用纯 JS 的 bcryptjs,不需要原生编译。
  */
 import { randomBytes, scrypt as _scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
+import bcrypt from 'bcryptjs'
 
 const scrypt = promisify(_scrypt) as (
   password: string | Buffer,
@@ -31,6 +34,10 @@ export async function hashPassword(plain: string): Promise<string> {
 export async function verifyPassword(plain: string, stored: string | null): Promise<boolean> {
   if (!stored) return false
   try {
+    if (/^\$2[aby]\$\d{2}\$/.test(stored)) {
+      // bcrypt 只看前 72 字节;老站密码最长 20 位,不受影响。老站未做 NFKC,这里也按原样比较。
+      return await bcrypt.compare(plain, stored)
+    }
     const [scheme, n, r, p, saltB64, hashB64] = stored.split('$')
     if (scheme !== 'scrypt') return false
     const salt = Buffer.from(saltB64, 'base64')

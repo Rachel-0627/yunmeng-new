@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "buildCommand": "node ops/migrate.mjs && next build",
+  "regions": ["hkg1"],
+  "crons": [
+    { "path": "/api/cron/poll-videos", "schedule": "* * * * *" },
+    { "path": "/api/cron/prune-rate", "schedule": "30 4 * * *" }
+  ]
+}

@@ -2,7 +2,8 @@
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
-const url = process.env.YUNMENG_DEPLOY_MODE === 'production' ? process.env.YUNMENG_DATABASE_URL : process.env.YUNMENG_CNY_DEV_DATABASE_URL
+// 迁移要用会话级咨询锁：托管库请用直连地址 YUNMENG_MIGRATE_DATABASE_URL（不走连接池代理）。
+const url = process.env.YUNMENG_DEPLOY_MODE === 'production' ? (process.env.YUNMENG_MIGRATE_DATABASE_URL || process.env.YUNMENG_DATABASE_URL) : process.env.YUNMENG_CNY_DEV_DATABASE_URL
 if (!url) { console.error('缺少数据库地址（YUNMENG_DATABASE_URL）'); process.exit(1) }
 const sql = postgres(url, { max: 1, onnotice: () => {} })
 try {

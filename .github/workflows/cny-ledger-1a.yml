@@ -96,6 +96,8 @@ jobs:
         run: npm exec -- tsx ops/verify-redeem-db.ts
       - name: Legacy user, key and balance migration
         run: npm exec -- tsx ops/verify-legacy-db.ts
+      - name: new-api user and balance migration
+        run: npm exec -- tsx ops/verify-newapi-db.ts
       - name: Per-image billing (unit models, images gateway)
         run: npm exec -- tsx --conditions=react-server ops/verify-unit-db.ts
       - name: Typecheck

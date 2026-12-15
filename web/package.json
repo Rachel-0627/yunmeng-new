@@ -32,19 +32,21 @@
     "check:local-prices": "tsx ops/check-local-prices.ts",
     "migrate": "node ops/migrate.mjs",
     "migrate:legacy": "tsx ops/migrate-legacy.ts",
+    "migrate:newapi": "tsx ops/migrate-newapi.ts",
     "loadtest": "tsx ops/load-test.ts"
   },
   "dependencies": {
+    "bcryptjs": "3.0.3",
     "drizzle-orm": "^0.45.2",
+    "fflate": "0.8.2",
     "jose": "^6.2.12",
     "next": "16.3.1",
     "postgres": "^3.4.9",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "saxes": "6.0.0",
     "server-only": "^0.0.1",
-    "zod": "^4.4.3",
-    "fflate": "0.8.2",
-    "saxes": "6.0.0"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
