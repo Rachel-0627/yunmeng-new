@@ -4,6 +4,7 @@ import { db } from '../db'
 import { users,apiKeys,models,creditLedger,requestBudgets,usageCharges,modelPublishChecks,modelRoutes,productGroupSettings } from '../db/schema'
 import { normalizePrices,type PriceSnapshot } from '../pricing/cny'
 import { assertMockBinding,resolveMockRoute } from './route-store'
+import { validateRoute } from './route-types'
 import type { RouteSnapshot,RouteProtocol } from './route-types'
 import { maxCharge } from './budget-math'
 export const heldStates=['pending','review']
@@ -59,7 +60,7 @@ export async function finishBudget(userId:string,requestId:string,outcome:'not_d
   const [b]=await tx.select().from(requestBudgets).where(and(eq(requestBudgets.requestId,requestId),eq(requestBudgets.userId,userId))).for('update')
   if(!b)throw new Error('预算不存在')
   if(b.status==='settled'||b.status==='released')return b.status
-  if(b.status==='review'&&outcome==='not_dispatched')throw new Error('未知请求需明确对账证据')
+  if((b.dispatchedAt||b.status==='review')&&outcome==='not_dispatched')throw new Error('未知请求需明确对账证据')
   const status=outcome==='unknown'?'review':'released'
   await tx.update(requestBudgets).set({status,reason:outcome,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
   return status
@@ -70,4 +71,26 @@ export async function finishBudget(userId:string,requestId:string,outcome:'not_d
 export async function reserveBoundMockBudget(input:{requestId:string;userId:string;keyId:string;modelId:string;protocol:RouteProtocol;maxInput:number;maxOutput:number}){
  const route=await resolveMockRoute(input)
  return reserveMockBudget({requestId:input.requestId,userId:input.userId,keyId:input.keyId,checkId:route.checkId,maxInput:input.maxInput,maxOutput:input.maxOutput,binding:{id:route.bindingId,revision:route.revision}})
+}
+
+/** 原子认领。提交认领后即视为可能已派发；进程崩溃也不得自动重发/释放。 */
+export async function claimMockDispatch(userId:string,requestId:string){
+ return db.transaction(async tx=>{
+  const [user]=await tx.select().from(users).where(eq(users.id,userId)).for('update')
+  if(!user||user.status!=='active')throw new Error('用户不可用')
+  const [budget]=await tx.select().from(requestBudgets).where(and(eq(requestBudgets.requestId,requestId),eq(requestBudgets.userId,userId))).for('update')
+  if(!budget||budget.status!=='pending'||budget.dispatchedAt||!budget.route)throw new Error('请求已派发或预算不可用')
+  const route=validateRoute(budget.route)
+  if(route.mode!=='mock')throw new Error('真实调用仍关闭')
+  const [key]=await tx.select().from(apiKeys).where(and(eq(apiKeys.id,budget.keyId),eq(apiKeys.userId,userId))).for('update')
+  if(!key||key.status!=='active'||key.productGroup!==budget.route.productGroup)throw new Error('密钥不可用')
+  const [model]=await tx.select().from(models).where(eq(models.modelId,budget.route.modelId)).for('update')
+  const [binding]=await tx.select().from(modelRoutes).where(eq(modelRoutes.id,budget.route.bindingId)).for('update')
+  const [group]=await tx.select().from(productGroupSettings).where(eq(productGroupSettings.groupId,key.productGroup))
+  const [check]=await tx.select().from(modelPublishChecks).where(eq(modelPublishChecks.id,budget.checkId))
+  if(!model||!binding||!group||!check||binding.revision!==budget.route.revision)throw new Error('派发前路由已变化')
+  assertMockBinding(binding,model,group,check)
+  const [claimed]=await tx.update(requestBudgets).set({dispatchedAt:new Date(),updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId)).returning()
+  return claimed
+ })
 }

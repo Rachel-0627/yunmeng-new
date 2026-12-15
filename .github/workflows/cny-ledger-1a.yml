@@ -1,13 +1,13 @@
-name: CNY explicit route binding
+name: CNY nonstream mock gateway
 on:
   push:
-    branches: ['dev/cny-routing-2b']
+    branches: ['dev/cny-nonstream-2c']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-routing-2b'
+    if: github.ref == 'refs/heads/dev/cny-nonstream-2c'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -73,6 +73,8 @@ jobs:
         run: npm exec -- tsx ops/verify-budget-db.ts
       - name: Explicit model route binding and budget integration
         run: npm exec -- tsx ops/verify-routes-db.ts
+      - name: Nonstream authenticated HTTP gateway
+        run: npm exec -- tsx ops/verify-nonstream-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

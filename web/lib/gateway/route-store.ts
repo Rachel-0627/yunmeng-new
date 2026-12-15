@@ -22,7 +22,7 @@ export function assertMockBinding(binding:RouteRow,model:ModelRow,group:GroupRow
  if(model.status!=='disabled'||model.priceVersion!==binding.priceVersion||model.priceVersion!==check.priceVersion||model.maxPricedPromptTokens!==check.maxPromptTokens||model.contextWindow!==check.contextWindow)throw new Error('模型价格或状态已变化')
  const p=readCnyPrices(model)
  if(!p||!priceEqual(p,check.prices)||!priceEqual(c.costs,check.costs)||c.upstreamModel!==check.upstreamModel||c.upstreamGroup!==check.upstreamGroup||c.channelId!==check.channelId)throw new Error('路由与价格或成本审批证据不一致')
- return {...c,bindingId:binding.id,revision:binding.revision,modelId:model.modelId,productGroup:group.groupId,priceVersion:model.priceVersion,checkId:check.id}
+ return {...c,bindingId:binding.id,revision:binding.revision,modelId:model.modelId,productGroup:group.groupId,priceVersion:model.priceVersion,checkId:check.id,maxPromptTokens:check.maxPromptTokens}
 }
 export async function saveRoute(input:{modelRowId:string;productGroup:string;expectedRevision:number;expectedPriceVersion:number;config:RouteConfig;actorId:string}){
  if(!input.actorId||!Number.isInteger(input.expectedRevision)||input.expectedRevision<0||input.expectedRevision>=2147483647)throw new Error('路由版本无效')

@@ -30,6 +30,7 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
     const [budget] = await tx.select().from(requestBudgets).where(eq(requestBudgets.requestId,ctx.requestId)).for('update')
     if(ctx.requireBudget&&!budget)throw new Error('缺少请求预算')
     if(budget){
+      if(budget.route&&!budget.dispatchedAt)throw new Error('绑定请求尚未认领派发')
       if(budget.userId!==ctx.userId||budget.keyId!==ctx.keyId||!sameSnapshot(budget.snapshot,ctx.snapshot)||!heldStates.includes(budget.status))throw new Error('预算状态或快照不一致')
       if(BigInt(usage.input)+BigInt(usage.cacheRead)+BigInt(usage.cacheWrite)>BigInt(budget.maxInput)||usage.output>budget.maxOutput||amount.revenueMicroCny>budget.reservedMicroCny)throw new Error('实际用量超过预占，需人工对账')
     }

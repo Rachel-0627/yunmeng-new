@@ -1,3 +1,15 @@
+# 云梦API · 2C 非流式模拟网关
+
+- 2B CI Run #15 (49466267755) 全部通过。
+- nonstream-request.ts：有界 JSON 流读取，纯文本请求参数白名单，显式输出上限；不支持工具、图片、流式及任意扩展参数。
+- nonstream.ts：内部请求处理器，Key 哈希鉴权、进程内限流、显式路由、全量已验证输入上限预占、固定 mock HTTP 转发、严格用量、先结算后响应；仅传递必要头，不透传用户 Key，不重试或降级，不访问真实上游。
+- schema-budget.ts/budget.ts：原子派发认领 dispatchedAt，已认领不能按未派发释放；异常保留 review；meter.ts 绑定请求需先认领。
+- route-types/store：冻结上下文计价上限，预算按同一绑定版本保存。
+- verify-nonstream-db.ts：本机 HTTP 入口与 mock 上游、OpenAI/Anthropic、鉴权、余额、错误用量、别名、派发一次与账本检查，CI 待验证。
+- 公开 /v1 路由仍 503；内部 handler 不注册公开端点。真实 Token 上界推导、真实上游地址与密钥、安全限流、异常对账、流式协议和生产环境仍待完成；不得上线。
+
+---
+
 # 云梦API · 2B 模型路由绑定（隔离开发）
 
 - 2A CI Run #14 (49461924272) 全部通过。
@@ -6,7 +18,7 @@
 - 模拟审批必须匹配同一管理员的模型、价格版本、产品分组、上游组、模型、渠道、成本，且目录复核有效；改路由新版本重新审批。resolveMockRoute 按 Key 分组解析，拒绝错误协议、失效价格与渠道。
 - budget.ts：reserveBoundMockBudget 解析后在事务内锁定路由版本并写入请求快照；旧隔离测试入口保留，不供生产。
 - app/actions/routes.ts、components/ops/route-form.tsx、ops/routes/page.tsx 与导航：管理员草稿及模拟绑定配置；真实 API 仍返回 503。
-- verify-routes-db.ts 与 CI：精确别名、分组、版本、成本、渠道变化、真实草稿拒绝、预算绑定、历史记录。待实际验收。
+- verify-routes-db.ts 与 CI：精确别名、分组、版本、成本、渠道变化、真实草稿拒绝、预算绑定、历史记录。CI Run #15 全部通过。
 - 真实地址网络安全/凭据读取、真实渠道证明、派发与流式结算、实际 Excel 和 GPT 分组、生产上线仍未完成。禁止使用真实密钥或连接线上服务。
 
 ---

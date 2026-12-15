@@ -1,0 +1,58 @@
+/** 2C 内部模拟入口。公开 /v1 路由不引用本文件。禁止真实地址、真实凭据、重试及自动降级。 */
+import { randomUUID } from 'node:crypto'
+import { extractKey,hashKey } from '../keys'
+import { findActiveKeyByHash,touchKeyUsed } from '../db/queries/keys'
+import { checkRate } from '../rate-limit'
+import { resolveMockRoute } from './route-store'
+import { reserveMockBudget,claimMockDispatch,finishBudget } from './budget'
+import { recordCnyUsage } from './meter'
+import { strictUsage } from './strict-usage'
+import { MOCK_ORIGIN,routePath,type RouteProtocol } from './route-types'
+import { boundedJson,object,parseNonstream,MAX_REQUEST_BYTES,MAX_RESPONSE_BYTES } from './nonstream-request'
+const reply=(status:number,message:string,protocol:RouteProtocol,id?:string)=>{
+ const type=status===401?'authentication_error':status===429?'rate_limit_error':status>=500?'api_error':'invalid_request_error'
+ return Response.json(protocol==='anthropic'?{type:'error',error:{type,message}}:{error:{type,message,code:type}},{status,headers:{'Cache-Control':'no-store',...(id?{'x-request-id':id}:{})}})
+}
+export async function handleMockNonstream(req:Request,protocol:RouteProtocol):Promise<Response>{
+ const requestId=randomUUID()
+ if(req.method!=='POST')return reply(405,'仅支持 POST',protocol)
+ const plaintext=extractKey(req.headers)
+ if(!plaintext||plaintext.length>256)return reply(401,'无效 API Key',protocol)
+ let found:Awaited<ReturnType<typeof findActiveKeyByHash>>
+ try{found=await findActiveKeyByHash(hashKey(plaintext))}catch{return reply(503,'鉴权暂不可用',protocol)}
+ if(!found)return reply(401,'无效或禁用 API Key',protocol)
+ if(!(await checkRate('mock-nonstream:'+found.key.id,60,60)).ok)return reply(429,'请求过于频繁',protocol)
+ let parsed:ReturnType<typeof parseNonstream>
+ try{parsed=parseNonstream(await boundedJson(req.body,MAX_REQUEST_BYTES),protocol)}catch{return reply(400,'请求格式无效或参数尚不支持',protocol)}
+ let route:Awaited<ReturnType<typeof resolveMockRoute>>
+ try{route=await resolveMockRoute({userId:found.user.id,keyId:found.key.id,modelId:parsed.model,protocol})}catch{return reply(503,'模型路由未就绪',protocol)}
+ if(route.mode!=='mock'||route.origin!==MOCK_ORIGIN||route.credentialRef!==null)return reply(503,'真实调用尚未开放',protocol)
+ let budget:Awaited<ReturnType<typeof reserveMockBudget>>['budget']
+ try{
+  // 暂按全量已确认输入上限预占；不能把字符数当作可靠 Token 上限。
+  const result=await reserveMockBudget({requestId,userId:found.user.id,keyId:found.key.id,checkId:route.checkId,maxInput:route.maxPromptTokens,maxOutput:parsed.maxOutput,binding:{id:route.bindingId,revision:route.revision}})
+  if(!result.created)return reply(409,'请求已存在',protocol,requestId)
+  budget=result.budget
+ }catch(e){const msg=e instanceof Error?e.message:'';return reply(/余额不足/.test(msg)?402:/每日限额/.test(msg)?429:503,/余额不足/.test(msg)?'可用余额不足':/每日限额/.test(msg)?'超过每日限额':'预算不可用',protocol,requestId)}
+ const failAfterReserve=async(dispatched:boolean)=>{
+  try{await finishBudget(found!.user.id,requestId,dispatched?'unknown':'not_dispatched')}catch{/* 失败仍保留预占，不能假定已释放 */}
+  return reply(503,dispatched?'上游结果待对账，请勿自动重试':'请求未派发或派发状态待核对',protocol,requestId)
+ }
+ if(req.signal.aborted)return failAfterReserve(false)
+ // 认领事务异常可能已提交，因此不能将其当作确定未派发。
+ try{budget=await claimMockDispatch(found.user.id,requestId)}catch{return failAfterReserve(true)}
+ try{
+  const bound=budget.route
+  if(!bound||bound.mode!=='mock'||bound.origin!==MOCK_ORIGIN||bound.credentialRef!==null||bound.protocol!==protocol)throw new Error('派发绑定不一致')
+  const response=await fetch(MOCK_ORIGIN+routePath(protocol),{method:'POST',headers:{'Content-Type':'application/json',...(protocol==='anthropic'?{'anthropic-version':'2023-06-01'}:{})},body:JSON.stringify({...parsed.payload,model:bound.upstreamModel}),redirect:'error',cache:'no-store',signal:AbortSignal.any([req.signal,AbortSignal.timeout(15000)])})
+  if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw new Error('上游异常')
+  const body=object(await boundedJson(response.body,MAX_RESPONSE_BYTES))
+  const usage=strictUsage(body,bound.upstreamModel,protocol)
+  if(protocol==='openai'&&(!Array.isArray(body.choices)||body.choices.length!==1))throw new Error('响应 choices 无效')
+  if(protocol==='anthropic'&&!Array.isArray(body.content))throw new Error('响应 content 无效')
+  // 先持久化结算，再返回结果；无可信用量或超预算均不交付内容。
+  await recordCnyUsage({requestId,userId:found.user.id,keyId:found.key.id,requestedModel:parsed.model,snapshot:budget.snapshot,requireBudget:true},usage)
+  try{await touchKeyUsed(found.key.id)}catch{/* 已结算，不改变返回 */}
+  return Response.json({...body,model:parsed.model},{headers:{'Cache-Control':'no-store','x-request-id':requestId}})
+ }catch{return failAfterReserve(true)}
+}

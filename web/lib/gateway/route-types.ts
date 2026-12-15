@@ -6,7 +6,7 @@ export type RouteConfig={
  channelId:number; protocol:RouteProtocol; authStyle:RouteAuth; credentialRef:string|null;
  costs:CnyPrices; evidence:string;
 }
-export type RouteSnapshot=RouteConfig & { bindingId:string; revision:number; modelId:string; productGroup:string; priceVersion:number; checkId:string }
+export type RouteSnapshot=RouteConfig & { bindingId:string; revision:number; modelId:string; productGroup:string; priceVersion:number; checkId:string; maxPromptTokens:number }
 export const MOCK_ORIGIN='http://127.0.0.1:55440'
 /** URL 仅作为配置数据；2B 禁止请求真实地址或读取真实密钥。 */
 export function validateRoute(c:RouteConfig):RouteConfig{

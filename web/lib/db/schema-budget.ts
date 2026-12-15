@@ -15,6 +15,7 @@ export const requestBudgets=pgTable('request_budgets',{
  actualMicroCny:bigint('actual_micro_cny',{mode:'number'}),
  status:text('status').notNull().default('pending'),
  reason:text('reason'),
+ dispatchedAt:timestamp('dispatched_at',{withTimezone:true}), // 原子派发认领，不允许重复发送
  createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
  updatedAt:timestamp('updated_at',{withTimezone:true}).notNull().defaultNow(),
 },t=>[index('request_budgets_user_status_idx').on(t.userId,t.status),index('request_budgets_key_status_idx').on(t.keyId,t.status)])
