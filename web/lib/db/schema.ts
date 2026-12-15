@@ -164,3 +164,5 @@ export { appSecrets, type AppSecretRow } from './schema-secrets'
 
 // 上游供应商(地址+鉴权方式)也单独一个文件。
 export { upstreams, type UpstreamRow } from './schema-upstreams'
+
+export { modelPriceHistory, usageCharges } from './schema-price-history'

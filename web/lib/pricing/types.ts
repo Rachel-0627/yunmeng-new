@@ -67,6 +67,9 @@ export type ModelPricing = {
   contextWindow: number
   recommended?: boolean
   legacy?: boolean
+  sellCny?: import('./cny').CnyPrices
+  priceVersion?: number
+  maxPricedPromptTokens?: number | null
   /** 官方公开价(短上下文档) */
   listPrice: TokenPrices
   /** 官方的长上下文档位。按 minPromptTokens 升序,取最后一个满足的。 */

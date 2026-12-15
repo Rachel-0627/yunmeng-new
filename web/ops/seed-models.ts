@@ -26,7 +26,7 @@ function toRow(m: ModelSeed, order: number) {
     contextWindow: m.contextWindow,
     recommended: m.recommended ?? false,
     legacy: m.legacy ?? false,
-    status: 'active',
+    status: 'disabled',
     sortOrder: order,
     listInput: m.listPrice.input,
     listOutput: m.listPrice.output,
@@ -57,6 +57,7 @@ async function main() {
         // 只更新价格和元数据,**不动 status 和 sortOrder** ——
         // 那两项是你在后台调的,重跑种子不该把你的调整覆盖掉
         set: {
+          status: 'disabled',
           upstreamId: row.upstreamId,
           productGroup: row.productGroup,
           displayName: row.displayName,

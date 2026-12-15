@@ -29,12 +29,16 @@ export function mergeUsage(acc: TokenUsage, raw: unknown): void {
   if ('cache_read_input_tokens' in u) acc.cacheRead = Math.max(acc.cacheRead, num(u.cache_read_input_tokens))
   if ('cache_creation_input_tokens' in u) acc.cacheWrite = Math.max(acc.cacheWrite, num(u.cache_creation_input_tokens))
   // OpenAI
-  if ('prompt_tokens' in u) acc.input = Math.max(acc.input, num(u.prompt_tokens))
-  if ('completion_tokens' in u) acc.output = Math.max(acc.output, num(u.completion_tokens))
-  const details = u.prompt_tokens_details
-  if (details && typeof details === 'object') {
-    acc.cacheRead = Math.max(acc.cacheRead, num((details as AnyRec).cached_tokens))
+  if ('prompt_tokens' in u) {
+    const total = u.prompt_tokens
+    const details = u.prompt_tokens_details
+    const cached = details && typeof details === 'object' ? (details as AnyRec).cached_tokens ?? 0 : 0
+    if (typeof total !== 'number' || typeof cached !== 'number' || !Number.isSafeInteger(total) || !Number.isSafeInteger(cached) || cached < 0 || total < cached) throw new Error('OpenAI 用量无效')
+    acc.input = total - cached
+    acc.cacheRead = cached
   }
+  if ('completion_tokens' in u) acc.output = Math.max(acc.output, num(u.completion_tokens))
+
 }
 
 /** 非流式:直接从 JSON body 里挖 usage 和 model */

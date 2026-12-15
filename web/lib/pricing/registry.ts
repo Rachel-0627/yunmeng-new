@@ -43,6 +43,11 @@ export function rowToPricing(r: ModelRow, group?: GroupSettingRow): ModelPricing
       cacheRead: r.listCacheRead,
       cacheWrite: r.listCacheWrite,
     },
+    sellCny: r.priceVersion > 0 && r.sellInputCny !== null && r.sellOutputCny !== null ? {
+      input: r.sellInputCny, output: r.sellOutputCny, cacheRead: r.sellCacheReadCny, cacheWrite: r.sellCacheWriteCny,
+    } : undefined,
+    priceVersion: r.priceVersion,
+    maxPricedPromptTokens: r.maxPricedPromptTokens,
     listPriceTiers: (r.listPriceTiers ?? undefined) as PriceTier[] | undefined,
     upstreamCny: r.upstreamCny as Partial<Record<UpstreamGroup, TokenPrices>>,
     // 模型自己的倍率优先,没设才跟分组走

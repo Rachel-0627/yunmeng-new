@@ -1,13 +1,13 @@
-name: 1A CNY ledger verification
+name: CNY ledger and pricing verification
 on:
   push:
-    branches: ['dev/cny-ledger-1a']
+    branches: ['dev/cny-ledger-1a', 'dev/cny-pricing-1b']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-ledger-1a'
+    if: github.ref == 'refs/heads/dev/cny-pricing-1b' || github.ref == 'refs/heads/dev/cny-ledger-1a'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -51,6 +51,10 @@ jobs:
         run: npm exec -- tsx ops/verify-cny-ledger.ts
       - name: Authentication regression
         run: npm exec -- tsx ops/verify-auth.ts
+      - name: Independent CNY pricing assertions
+        run: npm exec -- tsx ops/verify-cny-pricing.ts
+      - name: Pricing version and metering integration
+        run: npm exec -- tsx ops/verify-cny-pricing-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

@@ -1,3 +1,20 @@
+# 云梦API · 1B 人民币独立定价（开发分支）
+
+1A CI Run #2 (49458322781) 已通过所有测试及 Next.js 构建，保留 dev/cny-ledger-1a 作为基线。
+
+1B 核心改动：
+- web/lib/db/schema-models.ts：独立 CNY 四类价格 numeric(18,6)，priceVersion、maxPricedPromptTokens；默认下架。
+- web/lib/db/schema-price-history.ts：价格历史与请求计费快照/幂等记录，schema.ts 导出。
+- web/lib/pricing/cny.ts：十进制校验、整数计算、上下文范围与成本毛利检查；null 缓存不支持，与零价不同。
+- web/lib/pricing/cny-store.ts：乐观版本校验、历史事务保存、改价默认下架；registry/types 增加独立价格字段。
+- web/lib/gateway/usage.ts：OpenAI prompt_tokens 减去 cached_tokens，避免重复计费。
+- web/lib/gateway/meter.ts：内部人民币计费，明确价格与成本快照、锁用户、余额检查、单请求幂等；公开网关保持 503。生产前需真实渠道、请求预算预占、流式完整性校验。
+- web/app/actions/cny-pricing.ts、web/components/ops/cny-price-form.tsx、ops/models/page.tsx、ops/pricing/page.tsx：最小可用草稿管理；旧上游导入、倍率、上架操作停用；seed-models 默认禁用旧模型。旧 calculate.ts 仅为历史兼容，不参与 CNY 入账。
+- web/ops/verify-cny-pricing.ts、verify-cny-pricing-db.ts 与 CI：纯计算、真实数据库价格版本/并发幂等测试。CI 尚待运行结果。
+- 未导入实际 Excel、未确认 GPT 成本分组、未启用真实渠道、未接支付、未部署。历史模型清单不代表实际可售模型。
+
+---
+
 # 云梦API · 1A 独立开发分支说明
 
 - 金额与账本改用 micro CNY，订单单位为人民币分；旧 USD 费率仍是未启用的参考代码，1B 替换。
