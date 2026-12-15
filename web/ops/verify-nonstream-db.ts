@@ -83,7 +83,7 @@ async function main(){
   }
   assert.equal(await getBalanceMicroCny(user.id),4953525)
   for(const m of ['missing','wrong','error','redirect','badjson','overshoot']){
-   mode=m;const before=calls;const r=await send();assert.equal(r.status,503);assert.equal(calls,before+1)
+   mode=m;const before:number=calls;const r=await send();assert.equal(r.status,503);assert.equal(calls,before+1)
    assert.ok(!(await r.text()).includes('secret fixture'))
    const [b]=await db.select().from(requestBudgets).where(eq(requestBudgets.requestId,r.headers.get('x-request-id')!))
    assert.equal(b.status,'review');assert.ok(b.dispatchedAt)
