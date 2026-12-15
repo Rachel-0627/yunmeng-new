@@ -18,6 +18,8 @@ import { liveGroups } from '@/lib/pricing/groups'
 
 /** 一个账号最多几把 key,防止刷爆 */
 const MAX_KEYS_PER_USER = 20
+// 安全锁：正式网关验收后才允许更改。
+const realApiEnabled = (): boolean => false
 
 export type CreateKeyState =
   | { ok: true; plaintext: string; name: string; group: string }
@@ -34,6 +36,7 @@ export async function createKey(_prev: CreateKeyState, formData: FormData): Prom
   const user = await getCurrentUser()
   if (!user) return { ok: false, error: 'Please sign in again.' }
 
+  if (!realApiEnabled()) return { ok: false, error: '真实 API 未开放，暂不创建密钥。' }
   const parsed = NameSchema.safeParse(formData.get('name'))
   if (!parsed.success) {
     return { ok: false, error: z.flattenError(parsed.error).formErrors[0] ?? 'Invalid name.' }

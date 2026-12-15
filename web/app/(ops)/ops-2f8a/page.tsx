@@ -4,7 +4,7 @@ export const metadata = { title: 'ops', robots: { index: false, follow: false } 
 export const dynamic = 'force-dynamic'
 
 import { formatCny } from '@/lib/money'
-const usd = formatCny
+const money = formatCny
 
 function Card({ label, value, hint, warn }: { label: string; value: string; hint?: string; warn?: boolean }) {
   return (
@@ -34,29 +34,29 @@ export default async function Ops() {
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-10">
-      <h1 className="text-xl font-semibold">经营总览</h1>
+      <h1 className="text-xl font-semibold">经营总览</h1><p className="mt-2 text-sm text-muted">开发环境数据，不代表线上经营情况。</p>
 
       <h2 className="mt-8 text-lg font-semibold">💰 资金安全</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
         <Card
-          label="可支配现金"
-          value={usd(funds.disposableMicro)}
+          label="账面差额（非可提现金额）"
+          value={money(funds.disposableMicro)}
           warn={broke}
-          hint={broke ? '⚠️ 负数 = 你已经在动用户的钱,立刻停止提现' : '= 已收现金 − 用户未消耗余额'}
+          hint={broke ? '开发数据差额为负，请核对流水' : '= 已收现金 − 用户未消耗余额'}
         />
-        <Card label="已收现金" value={usd(funds.cashMicro)} hint="已支付订单合计" />
-        <Card label="用户未消耗余额" value={usd(funds.owedMicro)} hint="这笔钱不是你的,用户随时可退" />
+        <Card label="已收现金" value={money(funds.cashMicro)} hint="已支付订单合计" />
+        <Card label="用户未消耗余额" value={money(funds.owedMicro)} hint="账本汇总，仅供开发核对" />
       </div>
 
       <h2 className="mt-10 text-lg font-semibold">📈 经营</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-4">
-        <Card label="今日营收" value={usd(today.revenue)} hint={`${today.requests} 次请求`} />
-        <Card label="今日毛利" value={usd(today.grossMicro)} hint={`毛利率 ${today.grossPct.toFixed(1)}%`} />
-        <Card label="30 日营收" value={usd(month.revenue)} hint={`成本 ${usd(month.cost)}`} />
-        <Card label="30 日毛利" value={usd(month.grossMicro)} hint={`毛利率 ${month.grossPct.toFixed(1)}%`} />
+        <Card label="今日营收" value={money(today.revenue)} hint={`${today.requests} 次请求`} />
+        <Card label="今日毛利" value={money(today.grossMicro)} hint={`毛利率 ${today.grossPct.toFixed(1)}%`} />
+        <Card label="30 日营收" value={money(month.revenue)} hint={`成本 ${money(month.cost)}`} />
+        <Card label="30 日毛利" value={money(month.grossMicro)} hint={`毛利率 ${month.grossPct.toFixed(1)}%`} />
       </div>
       <p className="mt-3 text-xs text-[var(--muted)]">
-        ⚠️ 成本按主力分组(VIP)计算。降级到默认分组时真实成本翻倍,此处会低估 —— 见 lib/gateway/meter.ts
+        当前为开发环境；真实渠道成本和交易尚未接通。
       </p>
 
       <h2 className="mt-10 text-lg font-semibold">👤 用户</h2>

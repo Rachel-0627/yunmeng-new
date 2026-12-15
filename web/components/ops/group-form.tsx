@@ -79,32 +79,14 @@ export function GroupForm({
           />
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-[12px] text-[var(--muted)]">售价倍率(0.8 = 官方价八折)</span>
-          <input
-            name="ratio"
-            type="number"
-            step={0.01}
-            min={0.05}
-            max={1}
-            defaultValue={v?.ratio ?? 0.8}
-            required
-            className={`${input} font-mono`}
-          />
-        </label>
+        <input type="hidden" name="ratio" value={1}/>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-[12px] text-[var(--muted)]">上架状态</span>
-          <select name="status" defaultValue={v?.status ?? 'pending'} className={input}>
-            <option value="live">已上架(可购买)</option>
-            <option value="pending">未上架(只展示)</option>
-          </select>
-        </label>
+        <input type="hidden" name="status" value="pending"/><p className="text-xs text-muted">路由状态：待真实验证</p>
 
         <label className="flex flex-col gap-1">
           <span className="text-[12px] text-[var(--muted)]">从哪家进货</span>
-          <select name="upstreamId" defaultValue={v?.upstreamId ?? upstreams[0]?.id ?? ''} className={input}>
-            {upstreams.length === 0 && <option value="">(还没有上游,先去上面新增一个)</option>}
+          <select name="upstreamId" defaultValue={v?.upstreamId ?? ''} className={input}>
+            <option value="">待分配</option>
             {upstreams.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.displayName}
