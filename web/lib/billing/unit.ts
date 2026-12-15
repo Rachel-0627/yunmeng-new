@@ -3,14 +3,17 @@
  * 与 Token 计费不同，单位数在请求时即可确定（张数、秒数），因此采用「预扣 → 成功结算/少出退差 → 明确失败全额退款」：
  * 预扣直接写负流水，自然占用余额，不会与 Token 请求的预占互相超额；结果未知时保留扣款并转人工核对。
  */
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql, desc, or, lt, isNull } from 'drizzle-orm'
 import { db } from '../db'
-import { users, creditLedger, requestBudgets, apiKeys } from '../db/schema'
+import { users, creditLedger, requestBudgets, apiKeys, budgetReviews } from '../db/schema'
 import { unitModels, unitCharges, type UnitUpstream } from '../db/schema-unit'
 import { normalizeRate } from '../pricing/cny'
 import { egressGrants } from '../gateway/egress'
 import { isCredentialRef } from '../gateway/credentials'
 import { heldStates } from '../gateway/budget'
+import { assertDailyLimit } from './daily-limit'
+import { unitReviewReady } from './unit-review-policy'
+import { validateReviewProof,type ReviewProof } from '../gateway/review-policy'
 import type { RouteConfig } from '../gateway/route-types'
 
 /** 当前开放网关的类型；视频待确定上游接口格式后开放。 */
@@ -86,7 +89,7 @@ export async function holdUnits(input: { requestId: string; userId: string; keyI
   return db.transaction(async tx => {
     const [user] = await tx.select({ id: users.id, status: users.status }).from(users).where(eq(users.id, input.userId)).for('update')
     if (!user || user.status !== 'active') throw new Error('用户不可用')
-    const [key]=await tx.select({id:apiKeys.id}).from(apiKeys).where(and(eq(apiKeys.id,input.keyId),eq(apiKeys.userId,input.userId),eq(apiKeys.status,'active'))).for('share')
+    const [key]=await tx.select({id:apiKeys.id,dailyLimitMicroCny:apiKeys.dailyLimitMicroCny}).from(apiKeys).where(and(eq(apiKeys.id,input.keyId),eq(apiKeys.userId,input.userId),eq(apiKeys.status,'active'))).for('share')
     if(!key)throw new Error('密钥不可用')
     const [m] = await tx.select().from(unitModels).where(eq(unitModels.modelId, input.modelId)).for('share')
     if (!m || m.status !== 'live' || m.version !== input.version) throw new Error('模型已下架或价格已变化')
@@ -96,17 +99,30 @@ export async function holdUnits(input: { requestId: string; userId: string; keyI
     const [balance] = await tx.select({ total: sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)` }).from(creditLedger).where(eq(creditLedger.userId, input.userId))
     const [held] = await tx.select({ total: sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)` }).from(requestBudgets).where(and(eq(requestBudgets.userId, input.userId), inArray(requestBudgets.status, heldStates)))
     if (BigInt(balance.total) - BigInt(held.total) < BigInt(amount)) throw new Error('可用余额不足')
+    await assertDailyLimit(tx,key.id,key.dailyLimitMicroCny,amount)
     await tx.insert(unitCharges).values({ ...input, heldMicroCny: amount, costRateSnapshot:normalizeRate(cost), upstreamRoute: m.upstream ?? null })
     if (amount > 0) await tx.insert(creditLedger).values({ userId: input.userId, deltaMicroCny: -amount, type: 'usage', refType: 'unit_request', refId: input.requestId, note: input.modelId + ' × ' + input.units })
     return { amount, rate, cost, upstream: m.upstream }
   })
 }
-async function finish(requestId: string, actual: number | null, status: 'settled' | 'refunded' | 'review', reason: string) {
+async function finish(requestId: string, actual: number | null, status: 'settled' | 'refunded' | 'review', reason: string,proof?:ReviewProof) {
   return db.transaction(async tx => {
+    const [initial]=await tx.select({userId:unitCharges.userId}).from(unitCharges).where(eq(unitCharges.requestId,requestId))
+    if(!initial)throw new Error('记录不存在')
+    // 与文本结算统一锁顺序，先用户再请求。
+    const [owner]=await tx.select({id:users.id}).from(users).where(eq(users.id,initial.userId)).for('update')
+    if(!owner)throw new Error('用户不存在')
     const [c] = await tx.select().from(unitCharges).where(eq(unitCharges.requestId, requestId)).for('update')
     if (!c) throw new Error('记录不存在')
-    if (c.status !== 'pending' && !(c.status === 'review' && status !== 'review')) return c.status
-    await tx.select({ id: users.id }).from(users).where(eq(users.id, c.userId)).for('update')
+    if(proof){
+      validateReviewProof(proof)
+      const [actor]=await tx.select({id:users.id}).from(users).where(and(eq(users.id,proof.actorId),eq(users.role,'admin'),eq(users.status,'active')))
+      if(!actor)throw new Error('未授权')
+      if(c.status!=='review'||!unitReviewReady(c))throw new Error('仅允许已超过15分钟等待期的待对账订单')
+    }else{
+      if(c.status==='review'&&status!=='review')throw new Error('待对账订单必须通过人工审计结算')
+      if(c.status!=='pending')return c.status
+    }
     if (status === 'review') { await tx.update(unitCharges).set({ status, reason, updatedAt: new Date() }).where(eq(unitCharges.requestId, requestId)); return status }
     const units = status === 'refunded' ? 0 : actual!
     if (!Number.isSafeInteger(units) || units < 0 || units > c.units) throw new Error('实际单位数无效')
@@ -116,6 +132,7 @@ async function finish(requestId: string, actual: number | null, status: 'settled
     const refund = c.heldMicroCny - revenue
     if (refund > 0) await tx.insert(creditLedger).values({ userId: c.userId, deltaMicroCny: refund, type: 'refund', refType: 'unit_request', refId: requestId, note: reason.slice(0, 80) })
     await tx.update(unitCharges).set({ status: units === 0 ? 'refunded' : 'settled', revenueMicroCny: revenue, costMicroCny: cost, units: units || c.units, reason, updatedAt: new Date() }).where(eq(unitCharges.requestId, requestId))
+    if(proof)await tx.insert(budgetReviews).values({requestId,userId:c.userId,actorId:proof.actorId,decision:units===0?'unit_release':'unit_settle',evidence:proof.evidence,actualMicroCny:revenue})
     return units === 0 ? 'refunded' : 'settled'
   })
 }
@@ -135,4 +152,26 @@ export async function attachJob(requestId: string, jobId: string) {
 export async function findCharge(requestId: string) {
   const [c] = await db.select().from(unitCharges).where(eq(unitCharges.requestId, requestId))
   return c ?? null
+}
+
+/** 人工裁决仅接受核实后的实际单位，0 表示确认未产生费用。 */
+export async function reconcileUnitRequest(requestId:string,proof:ReviewProof,actual:number){
+ validateReviewProof(proof)
+ if(!Number.isSafeInteger(actual)||actual<0)throw new Error('实际单位数无效')
+ return finish(requestId,actual,actual===0?'refunded':'settled','manual_unit_review',proof)
+}
+export async function promoteStaleUnit(requestId:string,actorId:string){
+ return db.transaction(async tx=>{
+  const [initial]=await tx.select({userId:unitCharges.userId}).from(unitCharges).where(eq(unitCharges.requestId,requestId))
+  if(!initial)throw new Error('记录不存在')
+  await tx.select({id:users.id}).from(users).where(eq(users.id,initial.userId)).for('update')
+  const [actor]=await tx.select({id:users.id}).from(users).where(and(eq(users.id,actorId),eq(users.role,'admin'),eq(users.status,'active')))
+  if(!actor)throw new Error('未授权')
+  const [c]=await tx.select().from(unitCharges).where(eq(unitCharges.requestId,requestId)).for('update')
+  if(!c||c.status!=='pending'||!unitReviewReady(c))throw new Error('未超时或存在上游任务，不能手工转待对账')
+  await tx.update(unitCharges).set({status:'review',reason:'manual_stale_unit',updatedAt:new Date()}).where(eq(unitCharges.requestId,requestId))
+ })
+}
+export async function listUnitReviewQueue(){
+ return db.select({requestId:unitCharges.requestId,userId:unitCharges.userId,modelId:unitCharges.modelId,variant:unitCharges.variant,units:unitCharges.units,held:unitCharges.heldMicroCny,status:unitCharges.status,updatedAt:unitCharges.updatedAt,upstreamJobId:unitCharges.upstreamJobId}).from(unitCharges).where(or(eq(unitCharges.status,'review'),and(eq(unitCharges.status,'pending'),isNull(unitCharges.upstreamJobId),lt(unitCharges.updatedAt,new Date(Date.now()-15*60*1000))))).orderBy(desc(unitCharges.updatedAt)).limit(100)
 }

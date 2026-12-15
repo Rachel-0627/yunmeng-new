@@ -1,11 +1,12 @@
 /** 2A 仅内部模拟调用，不能被公开路由调用。请求 ID 必须由服务端生成。 */
-import { and,eq,inArray,sql,gte } from 'drizzle-orm'
+import { and,eq,inArray,sql } from 'drizzle-orm'
 import { db } from '../db'
 import { users,apiKeys,models,creditLedger,requestBudgets,usageCharges,modelPublishChecks,modelRoutes,productGroupSettings } from '../db/schema'
 import { normalizePrices,type PriceSnapshot } from '../pricing/cny'
 import { assertBinding,resolveRoute } from './route-store'
 import { validateRoute,liveGatewayEnabled } from './route-types'
 import type { RouteSnapshot,RouteProtocol } from './route-types'
+import { assertDailyLimit } from '../billing/daily-limit'
 import { maxCharge } from './budget-math'
 export const heldStates=['pending','review']
 export function sameSnapshot(a:PriceSnapshot,b:PriceSnapshot){
@@ -49,12 +50,7 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
   const [balance]=await tx.select({total:sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)`}).from(creditLedger).where(eq(creditLedger.userId,input.userId))
   const [held]=await tx.select({total:sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),inArray(requestBudgets.status,heldStates)))
   if(BigInt(balance.total)-BigInt(held.total)<BigInt(reservedMicroCny))throw new Error('可用余额不足')
-  if(key.dailyLimitMicroCny!==null){
-   const today=new Date().toISOString().slice(0,10)+'T00:00:00.000Z'
-   const [spent]=await tx.select({total:sql<string>`coalesce(sum(${usageCharges.revenueMicroCny}),0)`}).from(usageCharges).where(and(eq(usageCharges.keyId,key.id),gte(usageCharges.createdAt,new Date(today))))
-   const [keyHeld]=await tx.select({total:sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)`}).from(requestBudgets).where(and(eq(requestBudgets.keyId,key.id),inArray(requestBudgets.status,heldStates)))
-   if(BigInt(spent.total)+BigInt(keyHeld.total)+BigInt(reservedMicroCny)>BigInt(key.dailyLimitMicroCny))throw new Error('超过密钥每日限额')
-  }
+  await assertDailyLimit(tx,key.id,key.dailyLimitMicroCny,reservedMicroCny)
   const {binding:_binding,...fields}=input
   const [budget]=await tx.insert(requestBudgets).values({...fields,snapshot,route,reservedMicroCny}).returning()
   return {budget,created:true}

@@ -109,6 +109,7 @@ export async function createVideo(req: Request): Promise<Response> {
     upstream = held.upstream!
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
+    if (/每日限额/.test(msg)) return gatewayError(kind, 429, '超过密钥每日限额', idHeader)
     if (/余额不足/.test(msg)) return gatewayError(kind, 402, '可用余额不足，请充值后再试', idHeader)
     if (/下架|变化|未定价/.test(msg)) return gatewayError(kind, 409, '模型价格刚刚更新，请重试', idHeader)
     return gatewayError(kind, 503, '计费服务暂不可用', idHeader)

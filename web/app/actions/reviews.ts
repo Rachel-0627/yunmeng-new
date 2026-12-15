@@ -1,6 +1,7 @@
 'use server'
 import { getCurrentUser } from '@/lib/auth'
 import { moveStaleMockToReview,reconcileMockRequest } from '@/lib/gateway/reconcile'
+import { reconcileUnitRequest,promoteStaleUnit } from '@/lib/billing/unit'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 export type ReviewState={ok:boolean;message:string}|undefined
@@ -11,7 +12,15 @@ export async function reviewRequest(_prev:ReviewState,form:FormData):Promise<Rev
  const decision=form.get('decision')
  if(!id.success||!['promote','release','settle'].includes(String(decision))||form.get('confirmed')!=='yes')return {ok:false,message:'参数无效，请核对并确认'}
  try{
-  if(decision==='promote')await moveStaleMockToReview(id.data,actor.id)
+  if(form.get('kind')==='unit'){
+   if(decision==='promote')await promoteStaleUnit(id.data,actor.id)
+   else{
+    const raw=String(form.get('units')??'')
+    if(decision==='settle'&&(!/^\d{1,5}$/.test(raw)||Number(raw)<1))throw new Error('实际单位必须为正整数')
+    await reconcileUnitRequest(id.data,{actorId:actor.id,evidence:String(form.get('evidence')??'').trim()},decision==='release'?0:Number(raw))
+   }
+  }
+  else if(decision==='promote')await moveStaleMockToReview(id.data,actor.id)
   else{
    const proof={actorId:actor.id,evidence:String(form.get('evidence')??'').trim()}
    if(decision==='release')await reconcileMockRequest(id.data,proof,{kind:'release'})

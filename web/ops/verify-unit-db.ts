@@ -165,7 +165,14 @@ async function main() {
     // 管理员重新定成本后，旧订单仍用下单时成本。
     assert.equal(c.costRateSnapshot,'0.100000')
     await db.update(S.unitModels).set({costs:{标准:'0.15'}}).where(eq(S.unitModels.id,img.id))
-    assert.equal(await U.settleUnits(c.requestId, 1), 'settled')
+    await assert.rejects(()=>U.settleUnits(c.requestId,1),/人工审计/)
+    const proof={actorId:admin.id,evidence:'unit-fixture-proof-001'}
+    await assert.rejects(()=>U.reconcileUnitRequest(c.requestId,proof,1),/等待期/)
+    await db.update(S.unitCharges).set({updatedAt:new Date(Date.now()-16*60*1000)}).where(eq(S.unitCharges.requestId,c.requestId))
+    assert.ok((await U.listUnitReviewQueue()).some(x=>x.requestId===c.requestId))
+    const auditRace=await Promise.allSettled([U.reconcileUnitRequest(c.requestId,proof,1),U.reconcileUnitRequest(c.requestId,proof,1)])
+    assert.equal(auditRace.filter(x=>x.status==='fulfilled').length,1)
+    assert.equal((await db.select().from(S.budgetReviews).where(eq(S.budgetReviews.requestId,c.requestId))).length,1)
     assert.equal((await db.select().from(S.unitCharges).where(eq(S.unitCharges.requestId,c.requestId)))[0].costMicroCny,100000)
     await db.update(S.unitModels).set({costs:{标准:'0.100000'}}).where(eq(S.unitModels.id,img.id))
     assert.equal(await U.refundUnits(c.requestId, 'again'), 'settled') // 已结清不再变化
@@ -253,6 +260,12 @@ async function main() {
     assert.equal((await V.retrieveVideo(vreq('GET', '/v1/videos/video_' + 'a'.repeat(32)), 'video_' + 'a'.repeat(32))).status, 404)
     assert.ok(gets > 0)
 
+    // ── 已消费及未结清的按次费用均进入每日限额。
+    const [limKey]=await db.select().from(S.apiKeys).where(eq(S.apiKeys.keyHash,g.hash))
+    await db.update(S.apiKeys).set({dailyLimitMicroCny:100000}).where(eq(S.apiKeys.id,limKey.id))
+    const limitRes=await call({model:IMG,prompt:'daily limit'})
+    assert.equal(limitRes.status,429)
+    await db.update(S.apiKeys).set({dailyLimitMicroCny:null}).where(eq(S.apiKeys.id,limKey.id))
     // ── 下架后立即不可用；/v1/models 列出在售的生图与视频 ──
     const listed = (await U.liveUnitModels()).map(x => x.id)
     assert.ok(listed.includes(IMG) && listed.includes(MULTI) && listed.includes(VIDEO))
@@ -282,6 +295,7 @@ async function main() {
   assert.equal(V.pickVideoVariant({ 标准: '0.3' }, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '720x1280' })), '标准')
 
   E.setEgressTestHooks(null)
+    await db.delete(S.budgetReviews).where(eq(S.budgetReviews.userId,admin.id))
     await db.delete(S.unitCharges).where(eq(S.unitCharges.userId, admin.id))
     if (ids.length) await db.delete(S.unitModels).where(inArray(S.unitModels.id, ids))
     await db.delete(S.creditLedger).where(eq(S.creditLedger.userId, admin.id)); await db.delete(S.apiKeys).where(eq(S.apiKeys.userId, admin.id)); await db.delete(S.users).where(eq(S.users.id, admin.id))
