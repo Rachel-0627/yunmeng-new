@@ -39,5 +39,5 @@ export async function* readSse(body:ReadableStream<Uint8Array>,signal:AbortSigna
  }finally{signal.removeEventListener('abort',abort);try{await reader.cancel()}catch{}reader.releaseLock()}
 }
 export function encodeSse(frame:SseFrame){
- return new TextEncoder().encode((frame.event?'event: '+frame.event+'\n':'')+'data: '+frame.data+'\n\n')
+ return new TextEncoder().encode((frame.event?'event: '+frame.event+'\n':'')+frame.data.split('\n').map(line=>'data: '+line).join('\n')+'\n\n')
 }
