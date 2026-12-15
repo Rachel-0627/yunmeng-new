@@ -1,13 +1,13 @@
-name: CNY nonstream mock gateway
+name: CNY streaming mock gateway
 on:
   push:
-    branches: ['dev/cny-nonstream-2c']
+    branches: ['dev/cny-stream-2d']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-nonstream-2c'
+    if: github.ref == 'refs/heads/dev/cny-stream-2d'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -75,6 +75,10 @@ jobs:
         run: npm exec -- tsx ops/verify-routes-db.ts
       - name: Nonstream authenticated HTTP gateway
         run: npm exec -- tsx ops/verify-nonstream-db.ts
+      - name: Strict fragmented SSE protocol
+        run: npm exec -- tsx ops/verify-stream.ts
+      - name: Streaming gateway and settlement integration
+        run: npm exec -- tsx ops/verify-stream-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

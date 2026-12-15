@@ -1,3 +1,15 @@
+# 云梦API · 2D 流式模拟网关
+
+- 基于 2C 7e9f554，2C CI Run #16 尚在验收，不宣称通过。
+- stream-request.ts：基础纯文本 stream:true，OpenAI 强制 include_usage；不支持工具/多模态。
+- sse.ts：有界 UTF-8 增量解析、跨分片、CRLF、多行 data，严格终止；2MB/10000 事件/64KB 帧。
+- stream-usage.ts：OpenAI 单 choice、最终 usage 与 DONE；Anthropic 文本块、message_start/delta/stop，验证模型别名及累计用量。保留成功终止帧直到数据库结算。
+- stream.ts：内部流式 handler，复用鉴权、路由、预算、派发；逐帧输出，失败发送 SSE error，不发成功结束信号；断线/异常保留预占待对账，30 秒模拟总超时。已输出文本无法撤回，生产流式计费策略仍需确认。
+- verify-stream.ts、verify-stream-db.ts 与 CI：协议分片、错误用量、缺失终止、逐帧交付、真实测试库扣费与取消测试，待验收。
+- 公开 API 仍 503；无真实渠道连接、无生产密钥、无上线。Responses API、工具、真实流式断线对账、Redis 及实际 Excel/GPT 分组待完成。
+
+---
+
 # 云梦API · 2C 非流式模拟网关
 
 - 2B CI Run #15 (49466267755) 全部通过。
