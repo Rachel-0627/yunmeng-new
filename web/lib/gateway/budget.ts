@@ -104,3 +104,20 @@ export async function claimMockDispatch(userId:string,requestId:string){
   return claimed
  })
 }
+
+/**
+ * 3B：上游返回了完整的拒绝响应（参数错误、限流、过载等，未开始生成），可确定没有产生用量，释放预占。
+ * 502/504/500 等可能在上游已执行后才失败的状态不在此列，仍转人工对账。
+ */
+export const NO_USAGE_STATUSES=new Set([400,401,403,404,409,413,415,422,429,503,529])
+export async function releaseRejected(userId:string,requestId:string,httpStatus:number){
+ if(!NO_USAGE_STATUSES.has(httpStatus))throw new Error('该状态不能确定未产生用量')
+ return db.transaction(async tx=>{
+  const [user]=await tx.select({id:users.id}).from(users).where(eq(users.id,userId)).for('update')
+  if(!user)throw new Error('用户不存在')
+  const [b]=await tx.select().from(requestBudgets).where(and(eq(requestBudgets.requestId,requestId),eq(requestBudgets.userId,userId))).for('update')
+  if(!b||b.status!=='pending'||!b.dispatchedAt)throw new Error('预算状态不允许释放')
+  await tx.update(requestBudgets).set({status:'released',reason:'upstream_http_'+httpStatus,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
+  return 'released' as const
+ })
+}

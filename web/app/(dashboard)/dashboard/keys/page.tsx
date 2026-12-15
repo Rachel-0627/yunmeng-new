@@ -2,7 +2,8 @@ import { site } from '@/lib/site'
 import { getCurrentUser } from '@/lib/auth'
 import { listKeys } from '@/lib/db/queries/keys'
 import { deleteKey, toggleKey } from '@/app/actions/keys'
-import { getGroups } from '@/lib/pricing/groups'
+import { getGroups, liveGroups } from '@/lib/pricing/groups'
+import { CreateKey } from '@/components/dashboard/create-key'
 import { getBalanceMicroCny } from '@/lib/credits'
 import { spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { LowBalance } from '@/components/dashboard/low-balance'
@@ -22,6 +23,8 @@ export default async function Keys() {
     spendSinceMicroCny(user.id, 7),
   ])
   const allGroups = await getGroups()
+  const open = process.env.YUNMENG_PUBLIC_GATEWAY === 'on'
+  const live = open ? await liveGroups() : []
   const nameOf = (id: string) => allGroups.find((g) => g.id === id)?.displayName ?? id
 
   return (
@@ -33,11 +36,13 @@ export default async function Keys() {
         <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />
       </div>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-        当前真实 API 尚未开放；以下密钥仅用于开发管理。
+        {open ? '新建密钥后可一键导入 CC Switch（Claude Code / Codex）或 Cherry Studio，也可复制配置手动填写。' : '当前 API 尚未开放；以下密钥仅用于开发管理。'}
       </p>
 
       <div className="mt-8">
-        <p className="text-sm text-muted">真实网关验收前暂不新建 API 密钥。</p>
+        {open && live.length > 0
+          ? <CreateKey groups={live.map((g) => ({ id: g.id, displayName: g.displayName, blurb: g.blurb }))} siteName={site.name} />
+          : <p className="text-sm text-muted">{open ? '暂无可用的模型分组。' : 'API 开放前暂不新建密钥。'}</p>}
       </div>
 
       {keys.length === 0 ? (

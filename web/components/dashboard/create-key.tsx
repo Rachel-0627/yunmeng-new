@@ -5,10 +5,11 @@
  */
 import { useActionState, useState } from 'react'
 import { createKey, type CreateKeyState } from '@/app/actions/keys'
+import { ConnectPanel } from './connect-panel'
 
 type GroupOption = { id: string; displayName: string; blurb: string }
 
-export function CreateKey({ groups }: { groups: GroupOption[] }) {
+export function CreateKey({ groups, siteName }: { groups: GroupOption[]; siteName: string }) {
   const [state, formAction, pending] = useActionState<CreateKeyState, FormData>(createKey, undefined)
   const [copied, setCopied] = useState(false)
 
@@ -26,10 +27,10 @@ export function CreateKey({ groups }: { groups: GroupOption[] }) {
     return (
       <div className="rounded-lg border border-[var(--accent)] bg-[var(--accent)]/[0.04] p-5">
         <h3 className="text-sm font-semibold">
-          {state.group} key created — copy it now
+          {state.group} 密钥已创建，请立即保存
         </h3>
         <p className="mt-1.5 text-sm text-[var(--muted)]">
-          This is the only time we can show you this key. We store a hash, not the key itself.
+          密钥只显示这一次（我们只保存哈希）。直接点下面的一键连接按钮最省事。
         </p>
         <div className="mt-3 flex items-center gap-2">
           <code className="flex-1 overflow-x-auto rounded border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-[14px]">
@@ -39,14 +40,15 @@ export function CreateKey({ groups }: { groups: GroupOption[] }) {
             onClick={() => copy(state.plaintext)}
             className="shrink-0 rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white"
           >
-            {copied ? 'Copied' : 'Copy'}
+            {copied ? '已复制' : '复制'}
           </button>
         </div>
+        <ConnectPanel origin={state.origin} siteName={siteName} apiKey={state.plaintext} protocol={state.protocol} models={state.models} />
         <button
           onClick={() => location.reload()}
           className="mt-4 text-sm text-[var(--muted)] underline underline-offset-2 hover:text-[var(--fg)]"
         >
-          I&apos;ve saved it — done
+          我已保存，完成
         </button>
       </div>
     )
@@ -56,7 +58,7 @@ export function CreateKey({ groups }: { groups: GroupOption[] }) {
     <form action={formAction} className="flex flex-wrap items-end gap-3">
       {groups.length > 1 && (
         <div className="w-full">
-          <span className="block text-sm font-medium">Model group</span>
+          <span className="block text-sm font-medium">模型分组</span>
           <div className="mt-2 flex flex-wrap gap-2">
             {groups.map((g, i) => (
               <label
@@ -72,21 +74,21 @@ export function CreateKey({ groups }: { groups: GroupOption[] }) {
             ))}
           </div>
           <p className="mt-2 text-xs text-[var(--muted)]">
-            A key only works with models in its group. You can create keys for each.
+            每把密钥只能调用所属分组的模型（如 Claude 分组用于 Claude Code，GPT 分组用于 Codex / ChatGPT 式客户端）。
           </p>
         </div>
       )}
       {groups.length === 1 && <input type="hidden" name="group" value={groups[0].id} />}
       <div className="min-w-[220px] flex-1">
         <label htmlFor="name" className="block text-sm font-medium">
-          New key name
+          密钥名称
         </label>
         <input
           id="name"
           name="name"
           required
           maxLength={60}
-          placeholder="e.g. laptop — Claude Code"
+          placeholder="例如：我的电脑 · Claude Code"
           className="mt-1.5 w-full rounded-md border border-[var(--border)] bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
         />
       </div>
@@ -95,7 +97,7 @@ export function CreateKey({ groups }: { groups: GroupOption[] }) {
         disabled={pending}
         className="rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
       >
-        {pending ? 'Creating…' : 'Create key'}
+        {pending ? '创建中…' : '创建密钥'}
       </button>
       {state?.ok === false && (
         <p role="alert" className="w-full text-sm text-red-500">

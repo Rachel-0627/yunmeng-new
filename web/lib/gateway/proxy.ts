@@ -23,6 +23,7 @@ import type { ProductGroupId } from '../pricing/types'
 import { SseUsageCollector, usageFromJson } from './usage'
 import { getSecret } from '../secrets/store'
 import { getUpstream, authHeaders, envFallbackBaseUrl } from '../upstreams'
+import { handleGateway, gatewayError, publicGatewayEnabled } from './gateway'
 
 /** 每个 key 每分钟最多多少次请求 */
 const RPM_PER_KEY = 120
@@ -74,9 +75,12 @@ function passthroughHeaders(upstream: Response): Headers {
   return h
 }
 
-export async function handleProxy(_req: Request, _upstreamPath: string): Promise<Response> {
-  void legacyHandleProxy // 保留路由实现，不执行
-  return apiError(503, 'api_error', '人民币模型计费尚未启用')
+/** 3B：公开网关开关打开后走人民币计费网关；旧实现保留但不执行。 */
+export async function handleProxy(req: Request, upstreamPath: string): Promise<Response> {
+  void legacyHandleProxy
+  const kind = upstreamPath === '/v1/messages' ? 'messages' : upstreamPath === '/v1/responses' ? 'responses' : 'chat'
+  if (publicGatewayEnabled()) return handleGateway(req, kind)
+  return gatewayError(kind, 503, '服务暂未开放', { 'Retry-After': '60' })
 }
 
 /** 保留旧路由实现供 1B 重构；禁止从公开入口调用。 */

@@ -88,6 +88,8 @@ jobs:
         run: npm exec -- tsx ops/verify-egress.ts
       - name: Live egress, quick connect ChatGPT and live approval
         run: npm exec -- tsx --conditions=react-server ops/verify-live-db.ts
+      - name: Public gateway (chat, responses, messages, tools, streaming) and one-click connect
+        run: npm exec -- tsx --conditions=react-server ops/verify-gateway-live-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

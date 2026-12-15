@@ -15,46 +15,51 @@ import { generateKey } from '@/lib/keys'
 import { logger } from '@/lib/logger'
 import { checkRate } from '@/lib/rate-limit'
 import { liveGroups } from '@/lib/pricing/groups'
+import { listKeyModels } from '@/lib/gateway/key-info'
+import { env } from '@/lib/env'
+
+/** 用户客户端连接的接口地址：YUNMENG_API_ORIGIN（独立 API 域名时）否则站点地址。 */
+const apiOrigin = () => (process.env.YUNMENG_API_ORIGIN || env.APP_URL).replace(/\/+$/, '')
 
 /** 一个账号最多几把 key,防止刷爆 */
 const MAX_KEYS_PER_USER = 20
-// 安全锁：正式网关验收后才允许更改。
-const realApiEnabled = (): boolean => false
+// 3B：公开网关开关（YUNMENG_PUBLIC_GATEWAY=on）打开后才允许创建密钥。
+const realApiEnabled = (): boolean => process.env.YUNMENG_PUBLIC_GATEWAY === 'on'
 
 export type CreateKeyState =
-  | { ok: true; plaintext: string; name: string; group: string }
+  | { ok: true; plaintext: string; name: string; group: string; origin: string; protocol: 'openai' | 'anthropic'; models: string[] }
   | { ok: false; error: string }
   | undefined
 
 const NameSchema = z
   .string()
   .trim()
-  .min(1, { error: 'Give the key a name.' })
-  .max(60, { error: 'Name is too long (60 characters max).' })
+  .min(1, { error: '请填写密钥名称' })
+  .max(60, { error: '名称最多 60 个字' })
 
 export async function createKey(_prev: CreateKeyState, formData: FormData): Promise<CreateKeyState> {
   const user = await getCurrentUser()
-  if (!user) return { ok: false, error: 'Please sign in again.' }
+  if (!user) return { ok: false, error: '请重新登录' }
 
   if (!realApiEnabled()) return { ok: false, error: '真实 API 未开放，暂不创建密钥。' }
   const parsed = NameSchema.safeParse(formData.get('name'))
   if (!parsed.success) {
-    return { ok: false, error: z.flattenError(parsed.error).formErrors[0] ?? 'Invalid name.' }
+    return { ok: false, error: z.flattenError(parsed.error).formErrors[0] ?? '名称无效' }
   }
 
   // 分组必须是当前可购买的,不能靠前端传什么就信什么
   const groups = await liveGroups()
   const requested = String(formData.get('group') ?? groups[0]?.id ?? 'claude')
   const group = groups.find((g) => g.id === requested)
-  if (!group) return { ok: false, error: 'That model group is not available.' }
+  if (!group) return { ok: false, error: '该模型分组当前不可用' }
 
   const gate = await checkRate(`createkey:${user.id}`, 10, 60 * 60)
-  if (!gate.ok) return { ok: false, error: 'Too many keys created. Try again later.' }
+  if (!gate.ok) return { ok: false, error: '创建过于频繁，请稍后再试' }
 
   try {
     const existing = await db.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.userId, user.id))
     if (existing.length >= MAX_KEYS_PER_USER) {
-      return { ok: false, error: `You can have at most ${MAX_KEYS_PER_USER} keys. Delete one first.` }
+      return { ok: false, error: `最多 ${MAX_KEYS_PER_USER} 把密钥，请先删除不用的` }
     }
 
     const k = generateKey()
@@ -69,10 +74,12 @@ export async function createKey(_prev: CreateKeyState, formData: FormData): Prom
     logger.info('创建 API key', { userId: user.id, group: group.id })
     revalidatePath('/dashboard/keys')
     // 明文只此一次
-    return { ok: true, plaintext: k.plaintext, name: parsed.data, group: group.displayName }
+    let models: string[] = []
+    try { models = (await listKeyModels(group.id)).map((m) => m.id) } catch { /* 列表失败不影响建 key */ }
+    return { ok: true, plaintext: k.plaintext, name: parsed.data, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, models }
   } catch (e) {
     logger.error('创建 key 失败', { userId: user.id, detail: e instanceof Error ? e.message : String(e) })
-    return { ok: false, error: 'Could not create the key. Please try again.' }
+    return { ok: false, error: '创建失败，请重试' }
   }
 }
 

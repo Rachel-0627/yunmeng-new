@@ -1,0 +1,126 @@
+/**
+ * 3B 真实流量用量计量。原则与 2C/2D 一致：
+ *   - 没有可信用量就不结算、不交付结束信号（流式）或内容（非流式），转人工对账；
+ *   - 结束帧（含用量的那一帧及之后）先扣住，数据库结算成功后才发给客户端；
+ *   - 文本、工具调用、思考等中间帧原样转发（仅把模型名换回用户请求的名字）。
+ */
+import { object } from './nonstream-request'
+import { upstreamModelMatches } from './route-types'
+import type { EndpointKind } from './live-request'
+import type { TokenUsage } from './usage'
+import type { SseFrame } from './sse'
+
+type Obj = Record<string, unknown>
+const int = (v: unknown, name: string) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('用量字段无效：' + name); return v }
+const optInt = (v: unknown, name: string) => v === undefined || v === null ? 0 : int(v, name)
+
+export function chatUsage(raw: unknown): TokenUsage {
+  const u = object(raw)
+  if ('input_tokens' in u || 'cache_creation_input_tokens' in u) throw new Error('混合协议用量')
+  const prompt = int(u.prompt_tokens, 'prompt_tokens'), output = int(u.completion_tokens, 'completion_tokens')
+  const cached = u.prompt_tokens_details == null ? 0 : optInt(object(u.prompt_tokens_details).cached_tokens, 'cached_tokens')
+  if (cached > prompt) throw new Error('缓存用量超过输入总量')
+  return { input: prompt - cached, cacheRead: cached, cacheWrite: 0, output }
+}
+export function anthropicUsage(raw: unknown): TokenUsage {
+  const u = object(raw)
+  if ('prompt_tokens' in u || 'completion_tokens' in u) throw new Error('混合协议用量')
+  return { input: int(u.input_tokens, 'input_tokens'), output: int(u.output_tokens, 'output_tokens'), cacheRead: optInt(u.cache_read_input_tokens, 'cache_read_input_tokens'), cacheWrite: optInt(u.cache_creation_input_tokens, 'cache_creation_input_tokens') }
+}
+export function responsesUsage(raw: unknown): TokenUsage {
+  const u = object(raw)
+  if ('prompt_tokens' in u) throw new Error('混合协议用量')
+  const input = int(u.input_tokens, 'input_tokens'), output = int(u.output_tokens, 'output_tokens')
+  const cached = u.input_tokens_details == null ? 0 : optInt(object(u.input_tokens_details).cached_tokens, 'cached_tokens')
+  if (cached > input) throw new Error('缓存用量超过输入总量')
+  return { input: input - cached, cacheRead: cached, cacheWrite: 0, output }
+}
+
+/** 非流式响应：校验结构与模型，返回可信用量及改写模型名后的响应体。 */
+export function meterJson(kind: EndpointKind, body: unknown, alias: string, publicModel: string): { usage: TokenUsage; body: Obj } {
+  const b = object(body)
+  if (b.error) throw new Error('上游返回错误')
+  if (!upstreamModelMatches(alias, b.model)) throw new Error('响应模型不匹配')
+  if (kind === 'chat') {
+    if (!Array.isArray(b.choices) || b.choices.length !== 1) throw new Error('choices 无效')
+    return { usage: chatUsage(b.usage), body: { ...b, model: publicModel } }
+  }
+  if (kind === 'messages') {
+    if (b.type !== 'message' || !Array.isArray(b.content)) throw new Error('content 无效')
+    return { usage: anthropicUsage(b.usage), body: { ...b, model: publicModel } }
+  }
+  if (b.object !== 'response' || !['completed', 'incomplete'].includes(String(b.status)) || !Array.isArray(b.output)) throw new Error('response 状态无效')
+  return { usage: responsesUsage(b.usage), body: { ...b, model: publicModel } }
+}
+
+export class LiveStreamMeter {
+  private used: TokenUsage | null = null
+  private ended = false
+  private started = false
+  private anthropic: Obj | null = null
+  private sawDelta = false
+  private terminal: SseFrame[] = []
+  constructor(private kind: EndpointKind, private alias: string, private publicModel: string) {}
+  private matches(model: unknown) { if (!upstreamModelMatches(this.alias, model)) throw new Error('流式响应模型不匹配') }
+  private hold(frame: SseFrame): null { this.terminal.push(frame); return null }
+
+  accept(frame: SseFrame): SseFrame | null {
+    if (this.ended) throw new Error('终止事件后仍有数据')
+    if (this.kind === 'chat') {
+      if (frame.data === '[DONE]') { if (!this.used) throw new Error('缺少最终用量'); this.ended = true; return this.hold({ event: null, data: '[DONE]' }) }
+      const b = object(JSON.parse(frame.data))
+      if (b.error) throw new Error('上游流式错误')
+      if (b.model !== undefined && b.model !== '') this.matches(b.model)
+      if (!Array.isArray(b.choices)) throw new Error('choices 无效')
+      const mapped: SseFrame = { event: null, data: JSON.stringify({ ...b, model: this.publicModel }) }
+      if (b.usage != null) { if (this.used) throw new Error('重复用量'); this.used = chatUsage(b.usage); return this.hold(mapped) }
+      if (this.used) return this.hold(mapped)
+      return mapped
+    }
+    const b = object(JSON.parse(frame.data)), type = b.type
+    if (typeof type !== 'string' || (frame.event !== null && frame.event !== type)) throw new Error('事件类型无效')
+    if (type === 'error') throw new Error('上游流式错误')
+    if (this.kind === 'messages') {
+      if (type === 'ping') return this.sawDelta ? null : frame
+      if (type === 'message_start') {
+        if (this.started) throw new Error('重复 message_start')
+        const m = object(b.message); this.matches(m.model)
+        this.started = true; this.anthropic = { ...object(m.usage) }
+        return { event: type, data: JSON.stringify({ ...b, message: { ...m, model: this.publicModel } }) }
+      }
+      if (!this.started) throw new Error('缺少 message_start')
+      if (type === 'message_delta') {
+        // usage 为累计值：出现的字段覆盖起始值（含服务端工具后更新的输入用量）。
+        if (b.usage != null) this.anthropic = { ...this.anthropic, ...object(b.usage) }
+        this.used = anthropicUsage(this.anthropic); this.sawDelta = true
+        return this.hold(frame)
+      }
+      if (type === 'message_stop') { if (!this.used) throw new Error('缺少最终用量'); this.ended = true; return this.hold(frame) }
+      if (this.sawDelta) return this.hold(frame)
+      if (type.startsWith('content_block_')) return frame
+      throw new Error('不支持的事件：' + type.slice(0, 40))
+    }
+    // Responses API
+    const resp = b.response && typeof b.response === 'object' ? b.response as Obj : null
+    if (resp && resp.model !== undefined) this.matches(resp.model)
+    const mapped: SseFrame = resp ? { event: frame.event, data: JSON.stringify({ ...b, response: { ...resp, model: this.publicModel } }) } : frame
+    if (type === 'response.completed' || type === 'response.incomplete' || type === 'response.failed') {
+      if (!resp || resp.usage == null) throw new Error('终止事件缺少用量')
+      this.used = responsesUsage(resp.usage); this.ended = true
+      return this.hold(mapped)
+    }
+    if (type === 'response.created') { if (this.started) throw new Error('重复 response.created'); this.started = true }
+    else if (!this.started) throw new Error('缺少 response.created')
+    return mapped
+  }
+
+  complete(): { usage: TokenUsage; terminal: SseFrame[] } {
+    if (!this.used) throw new Error('流未正常结束')
+    if (!this.ended) {
+      // OpenAI 兼容上游偶有省略 [DONE]；已有最终用量时补发结束标记。Anthropic/Responses 必须有终止事件。
+      if (this.kind !== 'chat') throw new Error('流未正常结束')
+      this.terminal.push({ event: null, data: '[DONE]' }); this.ended = true
+    }
+    return { usage: this.used, terminal: this.terminal }
+  }
+}
