@@ -9,6 +9,7 @@ export const metadata = { title: 'ops · user', robots: { index: false, follow: 
 export const dynamic = 'force-dynamic'
 
 import { formatCny } from '@/lib/money'
+import { displayName } from '@/lib/auth/identity'
 const usd = formatCny
 const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n))
 const dt = (d: Date | null) =>
@@ -38,7 +39,7 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
       <Link href="/ops-2f8a/users" className="text-[var(--muted)] hover:text-[var(--fg)]">← 用户列表</Link>
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="font-mono text-xl font-semibold">{d.user.email}</h1>
+          <h1 className="font-mono text-xl font-semibold">{displayName(d.user)}</h1>
           <p className="mt-1.5 text-[var(--muted)]">
             {d.user.role === 'admin' && <span className="mr-2 rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[11px] text-[var(--accent)]">管理员</span>}
             {d.user.status !== 'active' && <span className="mr-2 rounded bg-red-500/15 px-1.5 py-0.5 text-[11px] text-red-500">已封禁</span>}

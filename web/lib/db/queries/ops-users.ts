@@ -2,6 +2,7 @@
 import { sql } from 'drizzle-orm'
 import { db } from '../index'
 import { users, creditLedger, apiKeys, usageDaily } from '../schema'
+import { displayName } from '../../auth/identity'
 
 export type OpsUserRow = {
   id: string
@@ -22,6 +23,7 @@ export async function listUsersForOps(limit = 200): Promise<OpsUserRow[]> {
     .select({
       id: users.id,
       email: users.email,
+      username: users.username,
       role: users.role,
       status: users.status,
       createdAt: users.createdAt,
@@ -38,7 +40,7 @@ export async function listUsersForOps(limit = 200): Promise<OpsUserRow[]> {
 
   return rows.map((r) => ({
     id: r.id,
-    email: r.email,
+    email: displayName(r),
     role: r.role,
     status: r.status,
     createdAt: r.createdAt,

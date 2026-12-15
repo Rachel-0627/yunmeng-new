@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { site } from '@/lib/site'
 import { getCurrentUser } from '@/lib/auth'
 import { signOut } from '@/app/actions/auth'
+import { displayName } from '@/lib/auth/identity'
 
 const NAV = [
   { href: '/dashboard', label: '概览' },
@@ -24,7 +25,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             {site.name}
           </Link>
           <div className="flex items-center gap-4">
-            <span className="hidden text-xs text-[var(--muted)] sm:inline">{user.email}</span>
+            <span className="hidden text-xs text-[var(--muted)] sm:inline">{displayName(user)}</span>
             <form action={signOut}>
               <button className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">退出登录</button>
             </form>

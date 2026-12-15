@@ -11,12 +11,12 @@
  *   - 原始异常只进日志,不给用户看
  */
 import { redirect } from 'next/navigation'
-import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { users } from '@/lib/db/schema'
 import { hashPassword, verifyPassword, createSession, destroySession } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { findUserForLogin, isPlaceholderEmail } from '@/lib/auth/identity'
 import { checkRate } from '@/lib/rate-limit'
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string[]> } | undefined
@@ -29,8 +29,14 @@ const Credentials = z.object({
     .max(200, { error: '密码过长。' }),
 })
 
+/** 登录:邮箱或老站用户名(老站 new-api 迁来的用户用用户名登录) */
+const LoginInput = z.object({
+  identifier: z.string().trim().min(1).max(200),
+  password: z.string().min(1).max(200),
+})
+
 /** 登录失败和注册都走同一句话,避免泄露某个邮箱是否已注册 */
-const GENERIC_LOGIN_FAIL = 'Email or password is incorrect.'
+const GENERIC_LOGIN_FAIL = '账号或密码不正确。'
 
 export async function signUp(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = Credentials.safeParse({
@@ -41,6 +47,7 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
     return { fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> }
   }
   const { email, password } = parsed.data
+  if (isPlaceholderEmail(email)) return { fieldErrors: { email: ['请填写有效的邮箱地址。'] } }
 
   const gate = await checkRate(`signup:${email}`, 5, 60 * 60).catch(()=>null)
   if(!gate)return {error:'服务暂不可用，请稍后重试。'}
@@ -71,20 +78,20 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
 }
 
 export async function signIn(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = Credentials.safeParse({
-    email: formData.get('email'),
+  const parsed = LoginInput.safeParse({
+    identifier: formData.get('identifier') ?? formData.get('email'),
     password: formData.get('password'),
   })
   if (!parsed.success) return { error: GENERIC_LOGIN_FAIL }
-  const { email, password } = parsed.data
+  const { identifier, password } = parsed.data
 
-  const gate = await checkRate(`login:${email}`, 10, 15 * 60).catch(()=>null)
+  const gate = await checkRate(`login:${identifier.toLowerCase()}`, 10, 15 * 60).catch(()=>null)
   if(!gate)return {error:'服务暂不可用，请稍后重试。'}
   if (!gate.ok) return { error: 'Too many attempts. Please try again later.' }
 
   let userId: string | null = null
   try {
-    const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1)
+    const u = await findUserForLogin(identifier)
     // 即使用户不存在也跑一次校验,让耗时接近,减少时序区分
     const ok = await verifyPassword(password, u?.passwordHash ?? null)
     if (u && ok && u.status === 'active') userId = u.id

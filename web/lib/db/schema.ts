@@ -25,13 +25,15 @@ export const users = pgTable(
     passwordHash: text('password_hash'),            // OAuth 用户为空
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     newapiUserId: integer('newapi_user_id'),        // new-api 里对应的用户 ID
+    /** 老站 new-api 迁来的用户名(老站用用户名登录);新注册用户为空。见 lib/auth/identity.ts */
+    username: text('username'),
     status: text('status').notNull().default('active'), // active | suspended
     /** user | admin。admin 才能进 /ops-2f8a,用 npm run ops:grant <邮箱> 授权 */
     role: text('role').notNull().default('user'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('users_email_uq').on(t.email)],
+  (t) => [uniqueIndex('users_email_uq').on(t.email), uniqueIndex('users_username_uq').on(t.username)],
 )
 
 /** 支付订单 —— (provider, external_id) 唯一索引是 webhook 幂等的根基 */

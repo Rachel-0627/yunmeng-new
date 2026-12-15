@@ -18,6 +18,7 @@ import { hasOpsAccess } from '@/lib/auth/ops'
 import { appendLedger } from '@/lib/credits'
 import { cnyToMicro } from '@/lib/money'
 import { logger } from '@/lib/logger'
+import { displayName } from '@/lib/auth/identity'
 
 /** 单次发放上限(元),防手滑。要发更多就多发几次,每次都留痕。 */
 const MAX_GRANT_CNY = 500
@@ -63,7 +64,7 @@ export async function grantCredits(_prev: GrantState, formData: FormData): Promi
   revalidatePath('/ops-2f8a/users')
   return {
     ok: true,
-    message: `已给 ${target.email} ${amountCny >= 0 ? '发放' : '扣除'} ¥${Math.abs(amountCny)}`,
+    message: `已给 ${displayName(target)} ${amountCny >= 0 ? '发放' : '扣除'} ¥${Math.abs(amountCny)}`,
   }
 }
 
@@ -83,5 +84,5 @@ export async function setUserStatus(formData: FormData): Promise<GrantState> {
   await db.update(users).set({ status: next, updatedAt: new Date() }).where(eq(users.id, userId))
   logger.info('用户状态变更', { targetUserId: userId, status: next, by: me?.email })
   revalidatePath('/ops-2f8a/users')
-  return { ok: true, message: `${target.email} 已${next === 'active' ? '解封' : '封禁'}` }
+  return { ok: true, message: `${displayName(target)} 已${next === 'active' ? '解封' : '封禁'}` }
 }

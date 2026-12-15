@@ -5,6 +5,8 @@ import { LowBalance } from '@/components/dashboard/low-balance'
 import { countActiveKeys, spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { formatCny } from '@/lib/money'
 import { site } from '@/lib/site'
+import { isPlaceholderEmail } from '@/lib/auth/identity'
+import { BindEmail } from '@/components/dashboard/bind-email'
 
 export const metadata = { title: `账户概览 — ${site.name}` }
 
@@ -21,6 +23,12 @@ export default async function Overview() {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">账户概览</h1>
+
+      {isPlaceholderEmail(user.email) && (
+        <div className="mt-6">
+          <BindEmail username={user.username ?? ''} />
+        </div>
+      )}
 
       <div className="mt-6">
         <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />

@@ -15,6 +15,13 @@
       "when": 1797316438779,
       "tag": "0001_unit_pricing",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797337740998,
+      "tag": "0002_legacy_username",
+      "breakpoints": true
     }
   ]
 }
