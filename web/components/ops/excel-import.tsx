@@ -15,7 +15,7 @@ export function ExcelImport(){
 }
 import type { PreviewRow,ImportCounts,SkippedRow } from '@/lib/pricing/excel/types'
 function Skipped({rows}:{rows:SkippedRow[]}){
-  return <details className="rounded border p-3 text-sm"><summary>未导入 {rows.length} 个非 Token 计价模型（生图/视频等，现有计费只支持元/百万 Token）</summary>
+  return <details className="rounded border p-3 text-sm"><summary>{rows.length} 个按张/秒/条计价模型（确认导入后在「按次计价」页配置上游与成本再上线）</summary>
     <table className="mt-2 w-full"><thead><tr>{['行号','模型','分节','原因'].map(h=><th className="p-1 text-left" key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr className="border-t" key={r.modelId}><td className="p-1">{r.row}</td><td className="p-1">{r.modelId}</td><td className="p-1">{r.section}</td><td className="p-1">{r.reason}</td></tr>)}</tbody></table></details>
 }
 function Batch({batchId,rows,counts}:{batchId:string;rows:PreviewRow[];counts:ImportCounts}){

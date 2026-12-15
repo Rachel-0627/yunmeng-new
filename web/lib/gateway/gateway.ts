@@ -41,7 +41,7 @@ export function gatewayError(kind: EndpointKind, status: number, message: string
   return Response.json(errorBody(kind, status, message), { status, headers: { 'Cache-Control': 'no-store', ...headers } })
 }
 
-async function readBody(body: ReadableStream<Uint8Array> | null, limit: number): Promise<{ value: unknown; bytes: number }> {
+export async function readBody(body: ReadableStream<Uint8Array> | null, limit: number): Promise<{ value: unknown; bytes: number }> {
   if (!body) throw new RequestFault('缺少请求体')
   const reader = body.getReader(); const parts: Uint8Array[] = []; let bytes = 0
   try {
@@ -52,7 +52,7 @@ async function readBody(body: ReadableStream<Uint8Array> | null, limit: number):
   try { return { value: JSON.parse(text), bytes } } catch { throw new RequestFault('请求体不是有效 JSON') }
 }
 
-async function upstreamMessage(res: Response): Promise<string> {
+export async function upstreamMessage(res: Response): Promise<string> {
   try {
     const raw = await readBody(res.body, 64 * 1024)
     const b = raw.value as { error?: unknown; message?: unknown }

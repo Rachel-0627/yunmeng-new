@@ -1,6 +1,6 @@
 import { normalizeRate } from '../cny'
 import { MAX_ROWS, type SheetRow } from './xlsx'
-import type { ExcelRow, SkippedRow } from './types'
+import type { ExcelRow, SkippedRow, UnitRow } from './types'
 export const HEADERS=['模型','输入价格','输出价格','缓存读取价格','缓存写入价格']
 const aliases=[
   ['模型','模型id','模型名称','model','modelid','modelname'],
@@ -20,7 +20,7 @@ function val(s:string,optional=false):string|null{
   if(optional&&(s===''||s==='-'||s==='—'||s.toLowerCase()==='n/a'||s==='不支持'))return null
   return normalizeRate(s)
 }
-export type ParsedSheet={rows:ExcelRow[];skipped:SkippedRow[]}
+export type ParsedSheet={rows:ExcelRow[];skipped:SkippedRow[];unitRows:UnitRow[]}
 /**
  * 解析价格表。支持两种布局：
  * 1) 模板：首个多列行即五列表头；
@@ -30,6 +30,9 @@ export type ParsedSheet={rows:ExcelRow[];skipped:SkippedRow[]}
 export function parseSheet(sheet:SheetRow[]):ParsedSheet{
   let columns:number[]|null=null,section:string|null=null,tokenDone=false
   const rows:ExcelRow[]=[];const ids=new Set<string>();const skipped:SkippedRow[]=[];const skippedIds=new Set<string>()
+  // 3D：非 Token 分节的表头（价格列 → 规格名）与解析出的按单位计价模型。
+  let unitHeader:{price:{index:number;variant:string}[];name:number}|null=null
+  const units=new Map<string,UnitRow>()
   for(const {row,cells} of sheet){
     const nonempty=cells.filter(Boolean)
     if(!nonempty.length)continue
@@ -47,9 +50,11 @@ export function parseSheet(sheet:SheetRow[]):ParsedSheet{
     }
     if(tokenDone){
       const id=cells[0]??''
-      if(!id||header(id)==='模型'||skippedIds.has(id))continue
+      if(header(id)==='模型'){unitHeader=parseUnitHeader(cells);continue}
+      if(id&&unitHeader)collectUnit(units,unitHeader,cells,row,section??'')
+      if(!id||skippedIds.has(id))continue
       skippedIds.add(id)
-      skipped.push({row,modelId:id,section:section??'',reason:MODEL_ID.test(id)?'计费单位不是元/百万 Token，暂不支持导入':'模型 ID 含非法字符，且计费单位不是元/百万 Token'})
+      skipped.push({row,modelId:id,section:section??'',reason:'按张/秒/条计价，导入为按次计价草稿'})
       continue
     }
     if(!columns){
@@ -71,6 +76,45 @@ export function parseSheet(sheet:SheetRow[]):ParsedSheet{
   if(!columns||!rows.length)throw new Error('未找到有效模型价格')
   // 同一模型不能既按 Token 导入又出现在其他计价分节。
   for(const s of skipped)if(ids.has(s.modelId.toLowerCase()))throw new Error('第 '+s.row+' 行：模型 '+s.modelId+' 同时出现在 Token 计价和其他计价分节')
-  return {rows,skipped}
+  for(const u of units.values())if(ids.has(u.modelId.toLowerCase()))throw new Error('第 '+u.row+' 行：模型 '+u.modelId+' 同时出现在 Token 计价和其他计价分节')
+  return {rows,skipped,unitRows:[...units.values()].filter(u=>Object.keys(u.prices).length>0)}
+}
+/** 非 Token 表头：「名称」列为显示名，含「价格」或形如 480p/720p/1080p 的列为价格列；「有参考」等附加说明并入规格名。 */
+function parseUnitHeader(cells:string[]){
+  const tag=cells.some(c=>/有参考/.test(c))?'有参考':''
+  const price:{index:number;variant:string}[]=[]
+  let name=-1
+  cells.forEach((c,i)=>{
+    if(i===0)return
+    const h=c.replace(/\s+/g,' ').trim()
+    if(/^名称/.test(h)){name=i;return}
+    if(/价格|^\d{3,4}p|^[0-9]+k$/i.test(h)){
+      let v=/价格/.test(h)?'标准':h.replace(/有参考/g,'').trim()
+      if(tag)v=(v==='标准'?'':v+' ')+tag
+      price.push({index:i,variant:v.trim()})
+    }
+  })
+  return {price,name}
+}
+const UNIT_ID=/^[a-zA-Z0-9\u4e00-\u9fff][a-zA-Z0-9\u4e00-\u9fff._:/-]{0,79}$/
+function collectUnit(units:Map<string,UnitRow>,h:{price:{index:number;variant:string}[];name:number},cells:string[],row:number,section:string){
+  const id=cells[0].trim()
+  if(!UNIT_ID.test(id))return
+  const unit=/秒/.test(section)?'second':/张/.test(section)?'image':'request'
+  const kind=/视频/.test(section)||unit==='second'?'video':/图/.test(section)||unit==='image'?'image':'other'
+  const prices:Record<string,string>={}
+  for(const p of h.price){
+    const raw=(cells[p.index]??'').trim()
+    if(!raw)continue
+    let v:string;try{v=normalizeRate(raw)}catch{return}
+    prices[p.variant]=v
+  }
+  if(!Object.keys(prices).length)return
+  const current=units.get(id)
+  if(current){
+    for(const [k,v] of Object.entries(prices))if(current.prices[k]!==undefined&&current.prices[k]!==v)throw new Error('第 '+row+' 行：'+id+' 的规格「'+k+'」价格重复且不一致')
+    Object.assign(current.prices,prices);return
+  }
+  units.set(id,{row,modelId:id,name:h.name>0?(cells[h.name]??'').trim().slice(0,60):'',kind,unit,prices,section})
 }
 export function validateSheet(sheet:SheetRow[]):ExcelRow[]{return parseSheet(sheet).rows}

@@ -12,7 +12,7 @@ export async function previewImport(_prev:ExcelState,form:FormData):Promise<Exce
   if(!(file instanceof File)||!file.name.toLowerCase().endsWith('.xlsx')||file.size>1024*1024||!file.size)return {ok:false,message:'请选择不超过 1MB 的 .xlsx 文件'}
   try{
     const p=await previewExcel(new Uint8Array(await file.arrayBuffer()),user.id)
-    return {ok:true,message:'校验通过，请核对预览。'+(p.skipped.length?'另有 '+p.skipped.length+' 个按张/秒/条计价的模型未导入，见下方列表。':''),batchId:p.id,rows:p.rows,counts:p.counts,skipped:p.skipped}
+    return {ok:true,message:'校验通过，请核对预览。'+(p.unitRows.length?'另有 '+p.unitRows.length+' 个按张/秒/条计价的模型将导入为草稿（在「按次计价」页配置上游与成本后上线）。':''),batchId:p.id,rows:p.rows,counts:p.counts,skipped:p.skipped}
   }catch(e){return {ok:false,message:e instanceof Error?e.message.slice(0,240):'导入校验失败'}}
 }
 export async function confirmImport(_prev:ExcelState,form:FormData):Promise<ExcelState>{

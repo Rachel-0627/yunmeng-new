@@ -178,3 +178,5 @@ export { modelRoutes, modelRouteHistory } from './schema-routes'
 export { rateBuckets,budgetReviews } from './schema-security'
 // 3C 卡密
 export { redeemBatches, redeemCodes } from './schema-redeem'
+// 3D 按张/按秒计费
+export { unitModels, unitCharges } from './schema-unit'
