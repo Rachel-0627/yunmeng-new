@@ -1,20 +1,21 @@
-/**
- * 老站 new-api 用户与余额迁移命令行：
- *   NEWAPI_DATABASE_URL=postgres://只读账号@旧库/new-api npm run migrate:newapi --       （演练）
- *   同上再加 --apply                                                                                                     （写入）
- * 目标库由 YUNMENG_DATABASE_URL（生产）或 YUNMENG_CNY_DEV_DATABASE_URL（开发）决定。
- */
+/** 默认仅演练；apply 仅本机隔离目标，必须提供同一演练指纹。 */
 import postgres from 'postgres'
 import { migrateNewapi } from '../lib/migrate/newapi'
-async function main() {
-  const url = process.env.NEWAPI_DATABASE_URL
-  if (!url) { console.error('用法：NEWAPI_DATABASE_URL=… tsx ops/migrate-newapi.ts [--apply]'); process.exit(2) }
-  const source = postgres(url, { max: 1, onnotice: () => {} })
-  try {
-    await source`set default_transaction_read_only = on`
-    const apply = process.argv.includes('--apply')
-    const r = await migrateNewapi(source, { apply, log: console.log })
-    console.log((apply ? '已写入' : '演练（未写入，加 --apply 执行）') + '：' + JSON.stringify({ ...r, creditedYuan: (r.creditedMicroCny / 1e6).toFixed(2) }, null, 2))
-  } finally { await source.end() }
+import { resolveDatabaseUrl } from '../lib/db/dev-url'
+async function main(){
+ const raw=process.env.NEWAPI_DATABASE_URL
+ const quota=process.env.NEWAPI_QUOTA_PER_YUAN
+ if(!raw||!quota||!/^\d{1,10}$/.test(quota))throw new Error('必须配置只读 NEWAPI_DATABASE_URL 和已核实 NEWAPI_QUOTA_PER_YUAN')
+ const sourceUrl=new URL(raw),targetUrl=new URL(resolveDatabaseUrl())
+ if(sourceUrl.hostname===targetUrl.hostname&&sourceUrl.port===targetUrl.port&&sourceUrl.pathname===targetUrl.pathname)throw new Error('源目标不能为同一数据库')
+ const args=process.argv.slice(2),apply=args[0]==='--apply'
+ if(args.length&&!(apply&&args.length===2&&/^[a-f0-9]{64}$/.test(args[1])))throw new Error('用法：npm run migrate:newapi -- [--apply PLAN_HASH]')
+ if(apply&&process.env.YUNMENG_DEPLOY_MODE==='production')throw new Error('本版禁止生产 apply')
+ const source=postgres(raw,{max:1,onnotice:()=>{}})
+ try{
+  const result=await migrateNewapi(source,{apply,quotaPerYuan:Number(quota),expectedPlan:args[1]})
+  console.log(JSON.stringify(result,null,2))
+  if(result.blockedUsers)process.exitCode=2
+ }finally{await source.end()}
 }
-main().then(() => process.exit(0)).catch(e => { console.error(e instanceof Error ? e.message : e); process.exit(1) })
+main().catch(()=>{console.error('迁移未完成：请核对数据库权限、额度比例、阻塞记录及演练指纹；未输出用户凭据。');process.exitCode=1})

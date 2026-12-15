@@ -31,7 +31,7 @@ export const users = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('users_email_uq').on(t.email)],
+  (t) => [uniqueIndex('users_email_uq').on(t.email), uniqueIndex('users_newapi_user_uq').on(t.newapiUserId)],
 )
 
 /** 支付订单 —— (provider, external_id) 唯一索引是 webhook 幂等的根基 */
@@ -180,3 +180,5 @@ export { rateBuckets,budgetReviews } from './schema-security'
 export { redeemBatches, redeemCodes } from './schema-redeem'
 // 3D 按张/按秒计费
 export { unitModels, unitCharges } from './schema-unit'
+
+export { newapiMigrationReceipts } from './schema-migration'
