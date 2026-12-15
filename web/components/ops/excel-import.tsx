@@ -10,9 +10,14 @@ export function ExcelImport(){
     <form action={upload} className="flex flex-wrap gap-2"><input name="file" type="file" accept=".xlsx" required/><button disabled={pending} className="rounded border px-3">上传并预览</button></form>
     {preview&&<p role="status">{preview.message}</p>}
     {preview?.ok&&preview.rows&&preview.counts&&preview.batchId&&<Batch key={preview.batchId} batchId={preview.batchId} rows={preview.rows} counts={preview.counts}/>}
+    {preview?.ok&&preview.skipped&&preview.skipped.length>0&&<Skipped rows={preview.skipped}/>}
   </section>
 }
-import type { PreviewRow,ImportCounts } from '@/lib/pricing/excel/types'
+import type { PreviewRow,ImportCounts,SkippedRow } from '@/lib/pricing/excel/types'
+function Skipped({rows}:{rows:SkippedRow[]}){
+  return <details className="rounded border p-3 text-sm"><summary>未导入 {rows.length} 个非 Token 计价模型（生图/视频等，现有计费只支持元/百万 Token）</summary>
+    <table className="mt-2 w-full"><thead><tr>{['行号','模型','分节','原因'].map(h=><th className="p-1 text-left" key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr className="border-t" key={r.modelId}><td className="p-1">{r.row}</td><td className="p-1">{r.modelId}</td><td className="p-1">{r.section}</td><td className="p-1">{r.reason}</td></tr>)}</tbody></table></details>
+}
 function Batch({batchId,rows,counts}:{batchId:string;rows:PreviewRow[];counts:ImportCounts}){
   const [result,confirm,busy]=useActionState(confirmImport,undefined)
   const labels={new:'新增',changed:'更新',unchanged:'不变',blocked:'阻止'}

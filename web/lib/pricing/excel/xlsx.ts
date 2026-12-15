@@ -78,7 +78,9 @@ export function readXlsx(data: Uint8Array): SheetRow[] {
       let value=''
       if(type==='s'){if(!/^\d+$/.test(v)||strings[Number(v)]===undefined)throw new Error('共享字符串无效');value=strings[Number(v)]}
       else if(type==='inlineStr')value=allText(child(c,'is')??c)
-      else if(type==='n'||type==='str')value=v
+      // Excel 以二进制浮点存数值（如 8.8 存为 8.800000000000001），按 15 位有效数字还原用户看到的值。
+      else if(type==='n')value=v.trim()&&Number.isFinite(Number(v))?String(Number(Number(v).toPrecision(15))):v
+      else if(type==='str')value=v
       else throw new Error('第 '+index+' 行：不支持的单元格类型')
       if(value.length>200)throw new Error('单元格内容过长')
       cells[col-1]=value.trim()

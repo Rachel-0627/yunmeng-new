@@ -9,12 +9,12 @@ import { readCnyPrices } from '../cny-store'
 import { invalidateModelCache } from '../registry'
 import { invalidateGroupCache } from '../groups'
 import { readXlsx } from './xlsx'
-import { validateSheet } from './validate'
+import { parseSheet } from './validate'
 import { countRows, type PreviewRow } from './types'
 const same=(a:CnyPrices|null,b:CnyPrices)=>a!==null&&(['input','output','cacheRead','cacheWrite'] as const).every(k=>a[k]===b[k])
 export async function previewExcel(data:Uint8Array,actorId:string){
   if(!actorId)throw new Error('未授权')
-  const incoming=validateSheet(readXlsx(data))
+  const {rows:incoming,skipped}=parseSheet(readXlsx(data))
   const existing=await db.select().from(models).where(inArray(models.modelId,incoming.map(r=>r.modelId)))
   const byId=new Map(existing.map(r=>[r.modelId,r]))
   const rows:PreviewRow[]=incoming.map(r=>{
@@ -24,7 +24,7 @@ export async function previewExcel(data:Uint8Array,actorId:string){
   })
   const counts=countRows(rows)
   const [batch]=await db.insert(modelImportBatches).values({actorId,fileHash:createHash('sha256').update(data).digest('hex'),rows,counts,expiresAt:new Date(Date.now()+30*60*1000)}).returning()
-  return {id:batch.id,rows,counts}
+  return {id:batch.id,rows,counts,skipped}
 }
 export async function commitExcel(id:string,actorId:string){
   if(!actorId)throw new Error('未授权')

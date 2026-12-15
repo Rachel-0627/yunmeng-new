@@ -3,8 +3,8 @@ import { getCurrentUser } from '@/lib/auth'
 import { previewExcel, commitExcel } from '@/lib/pricing/excel/store'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
-import type { PreviewRow, ImportCounts } from '@/lib/pricing/excel/types'
-export type ExcelState={ok:boolean;message:string;batchId?:string;rows?:PreviewRow[];counts?:ImportCounts;committed?:boolean}|undefined
+import type { PreviewRow, ImportCounts, SkippedRow } from '@/lib/pricing/excel/types'
+export type ExcelState={ok:boolean;message:string;batchId?:string;rows?:PreviewRow[];counts?:ImportCounts;skipped?:SkippedRow[];committed?:boolean}|undefined
 export async function previewImport(_prev:ExcelState,form:FormData):Promise<ExcelState>{
   const user=await getCurrentUser()
   if(user?.role!=='admin')return {ok:false,message:'未授权'}
@@ -12,7 +12,7 @@ export async function previewImport(_prev:ExcelState,form:FormData):Promise<Exce
   if(!(file instanceof File)||!file.name.toLowerCase().endsWith('.xlsx')||file.size>1024*1024||!file.size)return {ok:false,message:'请选择不超过 1MB 的 .xlsx 文件'}
   try{
     const p=await previewExcel(new Uint8Array(await file.arrayBuffer()),user.id)
-    return {ok:true,message:'校验通过，请核对预览。',batchId:p.id,rows:p.rows,counts:p.counts}
+    return {ok:true,message:'校验通过，请核对预览。'+(p.skipped.length?'另有 '+p.skipped.length+' 个按张/秒/条计价的模型未导入，见下方列表。':''),batchId:p.id,rows:p.rows,counts:p.counts,skipped:p.skipped}
   }catch(e){return {ok:false,message:e instanceof Error?e.message.slice(0,240):'导入校验失败'}}
 }
 export async function confirmImport(_prev:ExcelState,form:FormData):Promise<ExcelState>{
