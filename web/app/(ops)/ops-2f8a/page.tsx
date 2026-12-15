@@ -3,7 +3,8 @@ import { fundSafety, business, userStats, orderStats } from '@/lib/db/queries/op
 export const metadata = { title: 'ops', robots: { index: false, follow: false } }
 export const dynamic = 'force-dynamic'
 
-const usd = (micro: number) => `$${(micro / 1e6).toFixed(2)}`
+import { formatCny } from '@/lib/money'
+const usd = formatCny
 
 function Card({ label, value, hint, warn }: { label: string; value: string; hint?: string; warn?: boolean }) {
   return (
@@ -80,7 +81,7 @@ export default async function Ops() {
                 <tr key={o.status} className="border-t border-[var(--border)]">
                   <td className="px-4 py-3 font-mono text-xs">{o.status}</td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums">{o.count}</td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums">${(o.cents / 100).toFixed(2)}</td>
+                  <td className="px-4 py-3 text-right font-mono tabular-nums">¥{(o.fen / 100).toFixed(2)}</td>
                 </tr>
               ))}
             </tbody>

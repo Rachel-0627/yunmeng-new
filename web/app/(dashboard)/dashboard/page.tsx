@@ -1,8 +1,9 @@
 import Link from 'next/link'
 import { getCurrentUser } from '@/lib/auth'
-import { getBalanceMicroUsd } from '@/lib/credits'
+import { getBalanceMicroCny } from '@/lib/credits'
 import { LowBalance } from '@/components/dashboard/low-balance'
-import { countActiveKeys, spendSinceMicroUsd } from '@/lib/db/queries/usage'
+import { countActiveKeys, spendSinceMicroCny } from '@/lib/db/queries/usage'
+import { formatCny } from '@/lib/money'
 import { site } from '@/lib/site'
 
 export const metadata = { title: `Overview — ${site.name}` }
@@ -12,9 +13,9 @@ export default async function Overview() {
   const user = await getCurrentUser()
   if (!user) return null
   const [balance, keyCount, spend7d] = await Promise.all([
-    getBalanceMicroUsd(user.id),
+    getBalanceMicroCny(user.id),
     countActiveKeys(user.id),
-    spendSinceMicroUsd(user.id, 7),
+    spendSinceMicroCny(user.id, 7),
   ])
 
   return (
@@ -22,14 +23,14 @@ export default async function Overview() {
       <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
 
       <div className="mt-6">
-        <LowBalance balanceMicroUsd={balance} spend7dMicroUsd={spend7d} />
+        <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />
       </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
         <div className="rounded-lg border border-[var(--border)] p-5">
           <div className="text-xs tracking-wide text-[var(--muted)]">BALANCE</div>
           <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">
-            ${(balance / 1_000_000).toFixed(2)}
+            {formatCny(balance)}
           </div>
           <Link
             href="/dashboard/billing"
@@ -41,7 +42,7 @@ export default async function Overview() {
         <div className="rounded-lg border border-[var(--border)] p-5">
           <div className="text-xs tracking-wide text-[var(--muted)]">SPEND · LAST 7 DAYS</div>
           <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">
-            ${(spend7d / 1_000_000).toFixed(spend7d > 0 && spend7d < 10_000 ? 4 : 2)}
+            {formatCny(spend7d)}
           </div>
           <Link
             href="/dashboard/usage"

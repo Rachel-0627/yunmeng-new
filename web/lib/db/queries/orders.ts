@@ -2,13 +2,13 @@
 import { and, eq } from 'drizzle-orm'
 import { db } from '../index'
 import { orders } from '../schema'
-import { centsToMicro } from '../../money'
+import { fenToMicro } from '../../money'
 
 export async function createPendingOrder(input: {
   userId: string
   provider: string
   externalId: string
-  amountCents: number
+  amountFen: number
 }) {
   const [row] = await db
     .insert(orders)
@@ -16,9 +16,10 @@ export async function createPendingOrder(input: {
       userId: input.userId,
       provider: input.provider,
       externalId: input.externalId,
-      amountCents: input.amountCents,
+      amountFen: input.amountFen,
       // 充多少用多少,无赠送 —— 到账额度 = 实付金额
-      creditsMicroUsd: centsToMicro(input.amountCents),
+      creditsMicroCny: fenToMicro(input.amountFen),
+      currency: 'CNY',
       status: 'pending',
     })
     .returning()

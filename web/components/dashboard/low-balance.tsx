@@ -12,16 +12,16 @@
 import Link from 'next/link'
 
 export function LowBalance({
-  balanceMicroUsd,
-  spend7dMicroUsd,
+  balanceMicroCny,
+  spend7dMicroCny,
 }: {
-  balanceMicroUsd: number
-  spend7dMicroUsd: number
+  balanceMicroCny: number
+  spend7dMicroCny: number
 }) {
-  const balance = balanceMicroUsd / 1_000_000
+  const balance = balanceMicroCny / 1_000_000
 
   // 余额为空 —— 最急,直说后果
-  if (balanceMicroUsd <= 0) {
+  if (balanceMicroCny <= 0) {
     return (
       <Banner tone="danger">
         <strong>Your balance is empty.</strong> API requests will return{' '}
@@ -32,17 +32,17 @@ export function LowBalance({
   }
 
   // 还没有用量就预测不了,别用一个瞎猜的天数吓唬人
-  if (spend7dMicroUsd <= 0) return null
+  if (spend7dMicroCny <= 0) return null
 
-  const perDay = spend7dMicroUsd / 7
-  const days = balanceMicroUsd / perDay
+  const perDay = spend7dMicroCny / 7
+  const days = balanceMicroCny / perDay
   if (days > 5) return null
 
   return (
     <Banner tone={days <= 2 ? 'danger' : 'warn'}>
-      At your last 7 days of usage, <strong>${balance.toFixed(2)}</strong> lasts about{' '}
+      At your last 7 days of usage, <strong>¥{balance.toFixed(2)}</strong> lasts about{' '}
       <strong>{days < 1 ? 'less than a day' : `${Math.floor(days)} day${Math.floor(days) === 1 ? '' : 's'}`}</strong>.{' '}
-      Top up before it runs out — <strong>crypto payments cannot auto-recharge</strong>, so a
+      Top up before it runs out — 充值功能尚未开放, so a
       long agent run can stop mid-task. <Add />
     </Banner>
   )

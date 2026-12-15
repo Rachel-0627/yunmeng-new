@@ -6,13 +6,14 @@ import { StatTile, Meter, DailyColumns, ModelBars } from '@/components/dashboard
 export const metadata = { title: `Usage — ${site.name}` }
 
 const DAYS = 30
-const money = (m: number) => (m >= 10_000 ? `$${(m / 1e6).toFixed(2)}` : `$${(m / 1e6).toFixed(4)}`)
+import { formatCny } from '@/lib/money'
+const money = formatCny
 const compact = (n: number) =>
   n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : n >= 1_000 ? `${(n / 1e3).toFixed(1)}K` : String(n)
 
 /** 把有数据的天填进完整的 30 天序列,缺的天补 0 —— 否则柱状图会把时间轴压缩,读起来失真 */
-function fillDays(rows: { day: string; revenueMicroUsd: number }[], days: number) {
-  const byDay = new Map(rows.map((r) => [r.day, r.revenueMicroUsd]))
+function fillDays(rows: { day: string; revenueMicroCny: number }[], days: number) {
+  const byDay = new Map(rows.map((r) => [r.day, r.revenueMicroCny]))
   const out: { day: string; value: number }[] = []
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10)
@@ -35,7 +36,7 @@ export default async function Usage() {
   const promptTotal = totals.input + totals.cacheRead + totals.cacheWrite
   const cacheHitPct = promptTotal > 0 ? (totals.cacheRead / promptTotal) * 100 : 0
 
-  const dayRows = daily.map((d) => ({ day: d.day, revenueMicroUsd: d.revenueMicroUsd }))
+  const dayRows = daily.map((d) => ({ day: d.day, revenueMicroCny: d.revenueMicroCny }))
   const modelRows = byModel.map((m) => ({ model: m.model, value: Number(m.revenue) }))
   const hasData = totals.requests > 0
 
@@ -105,7 +106,7 @@ export default async function Usage() {
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">
                       {compact(d.outputTokens)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">{money(d.revenueMicroUsd)}</td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums">{money(d.revenueMicroCny)}</td>
                   </tr>
                 ))}
               </tbody>

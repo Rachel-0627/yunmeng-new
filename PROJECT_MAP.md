@@ -1,3 +1,17 @@
+# 云梦API · 1A 独立开发分支说明
+
+- 金额与账本改用 micro CNY，订单单位为人民币分；旧 USD 费率仍是未启用的参考代码，1B 替换。
+- 新增 web/lib/db/dev-url.ts：仅接受 YUNMENG_CNY_DEV_DATABASE_URL 指定的本机 yunmeng_cny_dev；Drizzle 同样校验，迁移输出为 drizzle-cny，不改历史 USD migration。
+- 新增 web/ops/verify-cny-foundation.ts，运行 npm run verify:cny-foundation。
+- 网关、旧支付发起/回调/结算及外部支付自检暂时关闭；首页及公开价格页显示开发状态。旧网关/支付测试脚本暂不运行。
+- 用户余额、消费汇总、运营订单及手动调整用人民币；new-api quota 与原上游美元定价仍保留原单位，严禁混入账本。
+- 新建空的本机 PostgreSQL 数据库后在 web 目录生成 CNY 基线：设置 YUNMENG_CNY_DEV_DATABASE_URL，npm run db:generate，审核 SQL 后 npm run db:push；不得指向旧库。历史 drizzle/ 仅留档。
+- 未接入卡密、Excel、实际渠道或线上迁移。1B 完成前禁止部署。本机完整构建和 Postgres 测试待执行。
+
+---
+
+以下是继承自 Router 的历史地图，不代表国内站已上线功能。
+
 # PROJECT_MAP · AI Gateway
 
 > 面向英语国家的 AI API 中转站。上游从泽西同学(zexitongxue.com)进货,

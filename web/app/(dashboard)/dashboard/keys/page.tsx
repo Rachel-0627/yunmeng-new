@@ -4,8 +4,8 @@ import { listKeys } from '@/lib/db/queries/keys'
 import { CreateKey } from '@/components/dashboard/create-key'
 import { deleteKey, toggleKey } from '@/app/actions/keys'
 import { getGroups } from '@/lib/pricing/groups'
-import { getBalanceMicroUsd } from '@/lib/credits'
-import { spendSinceMicroUsd } from '@/lib/db/queries/usage'
+import { getBalanceMicroCny } from '@/lib/credits'
+import { spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { LowBalance } from '@/components/dashboard/low-balance'
 import type { ProductGroupId } from '@/lib/pricing/types'
 
@@ -19,8 +19,8 @@ export default async function Keys() {
   if (!user) return null
   const [keys, balance, spend7d] = await Promise.all([
     listKeys(user.id),
-    getBalanceMicroUsd(user.id),
-    spendSinceMicroUsd(user.id, 7),
+    getBalanceMicroCny(user.id),
+    spendSinceMicroCny(user.id, 7),
   ])
   const allGroups = await getGroups()
   const groups = allGroups
@@ -34,7 +34,7 @@ export default async function Keys() {
 
       {/* 建完 key 正要去调 API,这是最该提醒余额的时刻 */}
       <div className="mt-6">
-        <LowBalance balanceMicroUsd={balance} spend7dMicroUsd={spend7d} />
+        <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />
       </div>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
         Use a key as <code className="font-mono text-[14px]">ANTHROPIC_AUTH_TOKEN</code> with{' '}

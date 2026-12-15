@@ -7,7 +7,7 @@
  *   listPrice 四项用独立数值列 —— 扁平、可直接 SQL 查询和排序
  *   分档和各分组进货价用 jsonb —— 结构是嵌套的,拆成列会爆炸
  *   ⚠️ 这些都是**费率**(每百万 token 多少美元),不是金额。
- *      真实扣款仍然在 calculate.ts 里换算成整数 micro USD,不存浮点金额。
+ *      真实扣款仍然在 calculate.ts 里换算成整数 micro CNY,不存浮点金额。
  */
 import { pgTable, uuid, text, integer, boolean, timestamp, doublePrecision, jsonb, index, uniqueIndex } from 'drizzle-orm/pg-core'
 import type { PriceTier, TokenPrices, UpstreamGroup } from '../pricing/types'

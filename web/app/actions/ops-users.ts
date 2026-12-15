@@ -15,19 +15,21 @@ import { db } from '@/lib/db'
 import { users, creditLedger } from '@/lib/db/schema'
 import { getCurrentUser } from '@/lib/auth'
 import { hasOpsAccess } from '@/lib/auth/ops'
+import { cnyToMicro } from '@/lib/money'
 import { logger } from '@/lib/logger'
 
-/** 单次发放上限($),防手滑。要发更多就多发几次,每次都留痕。 */
-const MAX_GRANT_USD = 500
+/** 单次发放上限(元),防手滑。要发更多就多发几次,每次都留痕。 */
+const MAX_GRANT_CNY = 500
 
 export type GrantState = { ok: boolean; message: string } | undefined
 
 const GrantSchema = z.object({
   userId: z.uuid({ error: '用户无效' }),
-  amountUsd: z.coerce
+  amountCny: z.coerce
     .number()
+    .refine((n) => Number.isSafeInteger(n * 100) || Math.abs(n * 100 - Math.round(n * 100)) < 1e-8, { error: '最多两位小数' })
     .refine((n) => n !== 0, { error: '金额不能为 0' })
-    .refine((n) => Math.abs(n) <= MAX_GRANT_USD, { error: `单次不能超过 $${MAX_GRANT_USD}` }),
+    .refine((n) => Math.abs(n) <= MAX_GRANT_CNY, { error: `单次不能超过 ¥${MAX_GRANT_CNY}` }),
   reason: z.string().trim().min(2, { error: '必须填原因(会写进流水,以后对账要看)' }).max(120),
 })
 
@@ -35,32 +37,32 @@ export async function grantCredits(_prev: GrantState, formData: FormData): Promi
   if (!(await hasOpsAccess())) return { ok: false, message: '未授权' }
   const parsed = GrantSchema.safeParse({
     userId: formData.get('userId'),
-    amountUsd: formData.get('amountUsd'),
+    amountCny: formData.get('amountCny'),
     reason: formData.get('reason'),
   })
   if (!parsed.success) return { ok: false, message: z.prettifyError(parsed.error).slice(0, 160) }
-  const { userId, amountUsd, reason } = parsed.data
+  const { userId, amountCny, reason } = parsed.data
 
   const [target] = await db.select().from(users).where(eq(users.id, userId)).limit(1)
   if (!target) return { ok: false, message: '用户不存在' }
 
   const by = (await getCurrentUser())?.email ?? '?'
-  const micro = Math.round(amountUsd * 1_000_000)
+  const micro = cnyToMicro(amountCny)
 
   await db.insert(creditLedger).values({
     userId,
-    deltaMicroUsd: micro,
+    deltaMicroCny: micro,
     // adjustment 而不是 topup —— 这不是用户付钱买的,对账时要能区分
     type: 'adjustment',
     refType: 'manual_grant',
-    note: `${amountUsd >= 0 ? '+' : ''}$${amountUsd} by ${by} · ${reason}`,
+    note: `${amountCny >= 0 ? '+' : ''}¥${amountCny} by ${by} · ${reason}`,
   })
 
-  logger.info('手动发放额度', { targetUserId: userId, amountUsd, by, reason })
+  logger.info('手动发放额度', { targetUserId: userId, amountCny, by, reason })
   revalidatePath('/ops-2f8a/users')
   return {
     ok: true,
-    message: `已给 ${target.email} ${amountUsd >= 0 ? '发放' : '扣除'} $${Math.abs(amountUsd)}`,
+    message: `已给 ${target.email} ${amountCny >= 0 ? '发放' : '扣除'} ¥${Math.abs(amountCny)}`,
   }
 }
 

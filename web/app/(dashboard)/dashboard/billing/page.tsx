@@ -1,12 +1,13 @@
 import { site } from '@/lib/site'
 import { getCurrentUser } from '@/lib/auth'
-import { getBalanceMicroUsd } from '@/lib/credits'
+import { getBalanceMicroCny } from '@/lib/credits'
 import { listLedger, listOrders } from '@/lib/db/queries/ledger'
 import { Topup } from '@/components/dashboard/topup'
 
 export const metadata = { title: `Billing — ${site.name}` }
 
-const usd = (micro: number) => `${micro < 0 ? '−' : ''}$${Math.abs(micro / 1_000_000).toFixed(micro !== 0 && Math.abs(micro) < 10_000 ? 4 : 2)}`
+import { formatCny } from '@/lib/money'
+const usd = formatCny
 const fmtDate = (d: Date | null) =>
   d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
 
@@ -21,7 +22,7 @@ export default async function Billing() {
   const user = await getCurrentUser()
   if (!user) return null
   const [balance, ledger, orders] = await Promise.all([
-    getBalanceMicroUsd(user.id),
+    getBalanceMicroCny(user.id),
     listLedger(user.id, 100),
     listOrders(user.id, 50),
   ])
@@ -70,10 +71,10 @@ export default async function Billing() {
                   <td className="px-4 py-3 font-mono text-xs text-[var(--muted)]">{row.note ?? '—'}</td>
                   <td
                     className={`px-4 py-3 text-right font-mono tabular-nums ${
-                      row.deltaMicroUsd >= 0 ? 'text-[var(--accent)]' : ''
+                      row.deltaMicroCny >= 0 ? 'text-[var(--accent)]' : ''
                     }`}
                   >
-                    {usd(row.deltaMicroUsd)}
+                    {usd(row.deltaMicroCny)}
                   </td>
                 </tr>
               ))}

@@ -11,8 +11,8 @@
  *   · 每张图都有表格孪生体 —— 数值永远不只能靠悬停才看得到
  */
 
-const money = (micro: number) =>
-  micro >= 10_000 ? `$${(micro / 1e6).toFixed(2)}` : `$${(micro / 1e6).toFixed(4)}`
+import { formatCny } from '@/lib/money'
+const money = formatCny
 
 /** 指标卡。大数字用比例字形不用等宽(等宽在大字号下会显松散)。 */
 export function StatTile({

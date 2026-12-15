@@ -12,13 +12,13 @@ import { SignJWT, jwtVerify } from 'jose'
 import { db } from '../lib/db'
 import { users } from '../lib/db/schema'
 import { hashPassword, verifyPassword } from '../lib/auth/password'
-import { getBalanceMicroUsd } from '../lib/credits'
+import { getBalanceMicroCny } from '../lib/credits'
 import { env } from '../lib/env'
 
 const ok = (m: string) => console.log(`  ✅ ${m}`)
 
 function assertLocalDb() {
-  if (!/@(localhost|127\.0\.0\.1)[:/]/.test(env.DATABASE_URL ?? '')) {
+  if (!/@(localhost|127\.0\.0\.1)[:/]/.test(process.env.YUNMENG_CNY_DEV_DATABASE_URL ?? '')) {
     console.error('\n❌ 拒绝运行:会写测试数据,只允许对本机数据库使用。\n')
     process.exit(2)
   }
@@ -75,9 +75,9 @@ async function main() {
   if (dup.length !== 0) throw new Error('同邮箱竟然能注册两次!')
   ok('同邮箱重复注册 → 被唯一索引挡住,返回空')
 
-  const bal = await getBalanceMicroUsd(u.id)
+  const bal = await getBalanceMicroCny(u.id)
   if (bal !== 0) throw new Error(`新用户余额应为 0,实际 ${bal}`)
-  ok('新用户余额 = $0.00(流水求和,无余额字段)')
+  ok('新用户余额 = ¥0.00(流水求和,无余额字段)')
 
   await db.delete(users).where(eq(users.id, u.id))
   ok('清理测试用户')

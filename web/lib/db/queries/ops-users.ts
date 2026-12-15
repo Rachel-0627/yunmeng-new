@@ -9,9 +9,9 @@ export type OpsUserRow = {
   role: string
   status: string
   createdAt: Date
-  balanceMicroUsd: number
-  toppedUpMicroUsd: number
-  spentMicroUsd: number
+  balanceMicroCny: number
+  toppedUpMicroCny: number
+  spentMicroCny: number
   keyCount: number
   requests: number
   lastUsedAt: Date | null
@@ -25,9 +25,9 @@ export async function listUsersForOps(limit = 200): Promise<OpsUserRow[]> {
       role: users.role,
       status: users.status,
       createdAt: users.createdAt,
-      balance: sql<string>`coalesce((select sum(${creditLedger.deltaMicroUsd}) from ${creditLedger} where ${creditLedger.userId} = ${users.id}), 0)`,
-      toppedUp: sql<string>`coalesce((select sum(${creditLedger.deltaMicroUsd}) from ${creditLedger} where ${creditLedger.userId} = ${users.id} and ${creditLedger.deltaMicroUsd} > 0), 0)`,
-      spent: sql<string>`coalesce((select -sum(${creditLedger.deltaMicroUsd}) from ${creditLedger} where ${creditLedger.userId} = ${users.id} and ${creditLedger.deltaMicroUsd} < 0), 0)`,
+      balance: sql<string>`coalesce((select sum(${creditLedger.deltaMicroCny}) from ${creditLedger} where ${creditLedger.userId} = ${users.id}), 0)`,
+      toppedUp: sql<string>`coalesce((select sum(${creditLedger.deltaMicroCny}) from ${creditLedger} where ${creditLedger.userId} = ${users.id} and ${creditLedger.deltaMicroCny} > 0), 0)`,
+      spent: sql<string>`coalesce((select -sum(${creditLedger.deltaMicroCny}) from ${creditLedger} where ${creditLedger.userId} = ${users.id} and ${creditLedger.deltaMicroCny} < 0), 0)`,
       keys: sql<string>`(select count(*) from ${apiKeys} where ${apiKeys.userId} = ${users.id} and ${apiKeys.status} = 'active')`,
       requests: sql<string>`coalesce((select sum(${usageDaily.requests}) from ${usageDaily} where ${usageDaily.userId} = ${users.id}), 0)`,
       lastUsed: sql<Date | null>`(select max(${apiKeys.lastUsedAt}) from ${apiKeys} where ${apiKeys.userId} = ${users.id})`,
@@ -42,9 +42,9 @@ export async function listUsersForOps(limit = 200): Promise<OpsUserRow[]> {
     role: r.role,
     status: r.status,
     createdAt: r.createdAt,
-    balanceMicroUsd: Number(r.balance),
-    toppedUpMicroUsd: Number(r.toppedUp),
-    spentMicroUsd: Number(r.spent),
+    balanceMicroCny: Number(r.balance),
+    toppedUpMicroCny: Number(r.toppedUp),
+    spentMicroCny: Number(r.spent),
     keyCount: Number(r.keys),
     requests: Number(r.requests),
     lastUsedAt: r.lastUsed,
@@ -65,13 +65,13 @@ export async function getUserDetail(userId: string) {
         output: sql<string>`sum(${usageDaily.outputTokens})`,
         cacheRead: sql<string>`sum(${usageDaily.cacheReadTokens})`,
         cacheWrite: sql<string>`sum(${usageDaily.cacheWriteTokens})`,
-        revenue: sql<string>`sum(${usageDaily.revenueMicroUsd})`,
-        cost: sql<string>`sum(${usageDaily.costMicroUsd})`,
+        revenue: sql<string>`sum(${usageDaily.revenueMicroCny})`,
+        cost: sql<string>`sum(${usageDaily.costMicroCny})`,
       })
       .from(usageDaily)
       .where(sql`${usageDaily.userId} = ${userId}`)
       .groupBy(usageDaily.model)
-      .orderBy(sql`sum(${usageDaily.revenueMicroUsd}) desc`),
+      .orderBy(sql`sum(${usageDaily.revenueMicroCny}) desc`),
     db
       .select()
       .from(creditLedger)
@@ -82,7 +82,7 @@ export async function getUserDetail(userId: string) {
     db
       .select({
         day: usageDaily.day,
-        revenue: sql<string>`sum(${usageDaily.revenueMicroUsd})`,
+        revenue: sql<string>`sum(${usageDaily.revenueMicroCny})`,
         requests: sql<string>`sum(${usageDaily.requests})`,
       })
       .from(usageDaily)

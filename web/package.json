@@ -25,7 +25,8 @@
     "creem:setup": "tsx --env-file=.env.local ops/creem-setup.ts",
     "verify:creem": "tsx --env-file=.env.local ops/verify-creem.ts",
     "ops:backfill-groups": "tsx --env-file=.env.local ops/backfill-group-columns.ts",
-    "ops:backfill-upstreams": "tsx --env-file=.env.local ops/backfill-upstreams.ts"
+    "ops:backfill-upstreams": "tsx --env-file=.env.local ops/backfill-upstreams.ts",
+    "verify:cny-foundation": "tsx ops/verify-cny-foundation.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",

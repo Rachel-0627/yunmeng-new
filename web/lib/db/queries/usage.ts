@@ -14,10 +14,10 @@ export async function countActiveKeys(userId: string): Promise<number> {
   return Number(row?.n ?? 0)
 }
 
-/** 近 N 天花了多少(micro USD) */
-export async function spendSinceMicroUsd(userId: string, days: number): Promise<number> {
+/** 近 N 天花了多少(micro CNY) */
+export async function spendSinceMicroCny(userId: string, days: number): Promise<number> {
   const [row] = await db
-    .select({ total: sql<string>`coalesce(sum(${usageDaily.revenueMicroUsd}), 0)` })
+    .select({ total: sql<string>`coalesce(sum(${usageDaily.revenueMicroCny}), 0)` })
     .from(usageDaily)
     .where(and(eq(usageDaily.userId, userId), gte(usageDaily.day, dayString(days))))
   return Number(row?.total ?? 0)
@@ -38,7 +38,7 @@ export async function usageByModel(userId: string, days = 30) {
     .select({
       model: usageDaily.model,
       requests: sql<string>`sum(${usageDaily.requests})`,
-      revenue: sql<string>`sum(${usageDaily.revenueMicroUsd})`,
+      revenue: sql<string>`sum(${usageDaily.revenueMicroCny})`,
       input: sql<string>`sum(${usageDaily.inputTokens})`,
       cacheRead: sql<string>`sum(${usageDaily.cacheReadTokens})`,
       cacheWrite: sql<string>`sum(${usageDaily.cacheWriteTokens})`,
@@ -47,7 +47,7 @@ export async function usageByModel(userId: string, days = 30) {
     .from(usageDaily)
     .where(and(eq(usageDaily.userId, userId), gte(usageDaily.day, dayString(days))))
     .groupBy(usageDaily.model)
-    .orderBy(desc(sql`sum(${usageDaily.revenueMicroUsd})`))
+    .orderBy(desc(sql`sum(${usageDaily.revenueMicroCny})`))
 }
 
 /** 区间总计 */
@@ -55,7 +55,7 @@ export async function usageTotals(userId: string, days = 30) {
   const [row] = await db
     .select({
       requests: sql<string>`coalesce(sum(${usageDaily.requests}),0)`,
-      revenue: sql<string>`coalesce(sum(${usageDaily.revenueMicroUsd}),0)`,
+      revenue: sql<string>`coalesce(sum(${usageDaily.revenueMicroCny}),0)`,
       input: sql<string>`coalesce(sum(${usageDaily.inputTokens}),0)`,
       output: sql<string>`coalesce(sum(${usageDaily.outputTokens}),0)`,
       cacheRead: sql<string>`coalesce(sum(${usageDaily.cacheReadTokens}),0)`,
