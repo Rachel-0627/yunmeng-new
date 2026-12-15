@@ -58,13 +58,14 @@ export function readXlsx(data: Uint8Array): SheetRow[] {
   const path=target.startsWith('/')?target.slice(1):posix.join('xl',target)
   if(!/^xl\/worksheets\/[\w.-]+\.xml$/.test(path))throw new Error('工作表路径无效')
   const sheet=get(path)
+  if (children(child(sheet,'cols')??sheet,'col').some(c=>['1','true'].includes(c.attrs.hidden))) throw new Error('不支持隐藏列')
   const strings=zip['xl/sharedStrings.xml']?children(get('xl/sharedStrings.xml'),'si').map(allText):[]
   const sheetData=child(sheet,'sheetData')
   if(!sheetData)throw new Error('工作表缺少数据')
   const result:SheetRow[]=[];const seen=new Set<number>()
   for(const row of children(sheetData,'row')){
     const index=Number(row.attrs.r)
-    if(!Number.isInteger(index)||index<1||index>MAX_ROWS+50||seen.has(index)||row.attrs.hidden==='1')throw new Error('行号无效、重复、隐藏或超限')
+    if(!Number.isInteger(index)||index<1||index>MAX_ROWS+50||seen.has(index)||['1','true'].includes(row.attrs.hidden))throw new Error('行号无效、重复、隐藏或超限')
     seen.add(index);const cells:string[]=[];const cols=new Set<number>()
     for(const c of children(row,'c')){
       if(child(c,'f'))throw new Error('第 '+index+' 行：公式不允许，请粘贴为数值')

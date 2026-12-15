@@ -6,7 +6,7 @@ import { models,modelImportBatches,modelPriceHistory } from '../lib/db/schema'
 import { createXlsx } from '../lib/pricing/excel/xlsx'
 import { HEADERS } from '../lib/pricing/excel/validate'
 import { previewExcel,commitExcel } from '../lib/pricing/excel/store'
-const actor=randomUUID(),a='fixture-'+randomUUID(),b='fixture-'+randomUUID()
+const actor=randomUUID(),a='fixture-'+randomUUID(),b='aaa-fixture-'+randomUUID()
 const make=(price:string,extra:string[][]=[])=>createXlsx([HEADERS,[a,price,'55','0',''],...extra])
 async function main(){
  try{
@@ -20,6 +20,7 @@ async function main(){
   assert.equal(created.status,'disabled');assert.equal(created.priceVersion,1);assert.equal(created.sellCacheWriteCny,null);assert.equal(created.productGroup,'unassigned')
   const repeat=await previewExcel(make('11'),actor);assert.equal(repeat.counts.unchanged,1);await commitExcel(repeat.id,actor)
   const update=await previewExcel(make('22'),actor);assert.equal(update.counts.changed,1)
+  // b 字典序早于 a，事务会先插入 b，再因 a 版本冲突整体回滚。
   const stale=await previewExcel(make('33',[[b,'1','2','','']]),actor)
   await commitExcel(update.id,actor)
   await assert.rejects(()=>commitExcel(stale.id,actor),/变化/)
