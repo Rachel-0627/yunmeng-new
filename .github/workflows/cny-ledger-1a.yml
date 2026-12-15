@@ -1,0 +1,57 @@
+name: 1A CNY ledger verification
+on:
+  push:
+    branches: ['dev/cny-ledger-1a']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/dev/cny-ledger-1a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: yunmeng
+          POSTGRES_PASSWORD: dev-only
+          POSTGRES_DB: yunmeng_cny_dev
+        ports:
+          - 55439:5432
+        options: >-
+          --health-cmd "pg_isready -U yunmeng -d yunmeng_cny_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: web
+    env:
+      YUNMENG_CNY_DEV_DATABASE_URL: postgresql://yunmeng:dev-only@127.0.0.1:55439/yunmeng_cny_dev
+      PAYMENT_PROVIDER: disabled
+      AUTH_SECRET: ci-fixture-not-for-production-1234567890
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Foundation assertions
+        run: npm run verify:cny-foundation
+      - name: Generate and apply fresh CNY migration
+        run: |
+          npm run db:generate
+          npm exec -- drizzle-kit migrate
+      - name: PostgreSQL ledger integration
+        run: npm exec -- tsx ops/verify-cny-ledger.ts
+      - name: Authentication regression
+        run: npm exec -- tsx ops/verify-auth.ts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build

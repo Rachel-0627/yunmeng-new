@@ -6,7 +6,10 @@
 - 网关、旧支付发起/回调/结算及外部支付自检暂时关闭；首页及公开价格页显示开发状态。旧网关/支付测试脚本暂不运行。
 - 用户余额、消费汇总、运营订单及手动调整用人民币；new-api quota 与原上游美元定价仍保留原单位，严禁混入账本。
 - 新建空的本机 PostgreSQL 数据库后在 web 目录生成 CNY 基线：设置 YUNMENG_CNY_DEV_DATABASE_URL，npm run db:generate，审核 SQL 后 npm run db:push；不得指向旧库。历史 drizzle/ 仅留档。
-- 未接入卡密、Excel、实际渠道或线上迁移。1B 完成前禁止部署。本机完整构建和 Postgres 测试待执行。
+- 新增 web/ops/verify-cny-ledger.ts：独立 PostgreSQL 验证零余额、微元扣款、并发追加、订单人民币单位、旧支付拒绝；运行 npm exec -- tsx ops/verify-cny-ledger.ts。
+- 新增 .github/workflows/cny-ledger-1a.yml：仅 dev/cny-ledger-1a 分支执行独立 PostgreSQL 服务、基础断言、迁移、账本/认证测试、类型检查和构建，不部署、不使用生产密钥。
+- 2026-12-15：已核对 Git blob 哈希并在隔离 Node 22 / TypeScript 5.8 环境执行 19 项基础断言，全部通过；完整 CI 结果尚待实际验证。
+- 未接入卡密、Excel、实际渠道或线上迁移。1B 完成前禁止部署。
 
 ---
 
