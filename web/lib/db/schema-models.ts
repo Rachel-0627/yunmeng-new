@@ -41,6 +41,7 @@ export const models = pgTable(
     sellCacheReadCny: numeric('sell_cache_read_cny', { precision: 18, scale: 6 }),
     sellCacheWriteCny: numeric('sell_cache_write_cny', { precision: 18, scale: 6 }),
     priceVersion: integer('price_version').notNull().default(0),
+    publicPreviewVersion: integer('public_preview_version'), // 仅公开明确批准的价格版本
     maxPricedPromptTokens: integer('max_priced_prompt_tokens'),
     // ── 官方 list 价(短上下文档) ──
     listInput: rate('list_input'),

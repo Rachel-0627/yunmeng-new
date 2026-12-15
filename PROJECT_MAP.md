@@ -1,3 +1,14 @@
+# 云梦API · 1E 国内站界面与模型目录
+
+- 1D CI Run #8 (49460075277) 全部通过；仅模拟渠道审批，不代表真实上架。
+- schema-models 新增 public_preview_version；catalog.ts/catalog-store.ts：系列分类与路由解耦，数据库只投影公开价格字段，管理员显式公开具体版本，改价自动隐藏。
+- app/actions/catalog.ts、components/ops/model-catalog.tsx、ops 模型页：搜索、系列筛选、批量公开/隐藏预览；保留 Excel 导入和模拟预检。
+- components/marketing/price-table.tsx、营销价格页：人民币四类费率、搜索分类、无 USD 回退；公开预览不等于上架。
+- ops/verify-catalog.ts、verify-catalog-db.ts 和 CI：分类、价格版本失效、公开授权、零价与空值、实际下架状态隔离。待验收。
+- 未连接生产上游、未部署、未导入实际 Excel；真实网关与充值保持关闭。
+
+---
+
 # 云梦API · 1D 渠道校验与模拟上架审批
 
 - 1C 最新 CI Run #7 (49459702321) 核心及类型检查通过，构建尚待核对。
