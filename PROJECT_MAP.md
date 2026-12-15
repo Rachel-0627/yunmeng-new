@@ -1,3 +1,15 @@
+# 云梦API · 1C Excel 批量导入（开发分支）
+
+- 1B 基线修复 TS2367 后创建 dev/cny-excel-1c，1B CI 复验尚在进行。
+- web/lib/pricing/excel/{types,xlsx,validate,store}.ts：单工作表 XLSX、1MB/1000 模型上限、严格五列人民币费率、空白与 0 区分、公式/重复/额外列/宏与外链拒绝；数据库预览、30 分钟有效期、管理员绑定、版本比较、整批事务、重复确认幂等。
+- web/lib/db/schema-imports.ts + schema.ts：model_import_batches 持久化预览及提交状态。新增模型默认 disabled、unassigned 待分配渠道；旧模型价格更新重新清除已验证上下文上限，不覆盖在售模型；缺失行不删除。
+- web/app/actions/excel-import.ts、web/components/ops/excel-import.tsx、ops 模型页与 excel-template route：上传、预览、确认草稿及五列模板。
+- web/package.json 与 package-lock.json：锁定 fflate 0.8.2 / saxes 6.0.0 / xmlchars 2.2.0，CI npm ci 验证依赖完整性。
+- web/ops/verify-excel-import.ts、verify-excel-import-db.ts 与 CI：真实 XLSX 夹具、权限、原子性、版本、幂等、上架阻止测试；结果待实际运行。
+- 未取得用户 Mac 原始价格表，暂按五列格式与明确别名适配；没有导入实际模型、确认 GPT 成本、开放上游、支付或部署。所有新模型暂时未上架。
+
+---
+
 # 云梦API · 1B 人民币独立定价（开发分支）
 
 1A CI Run #2 (49458322781) 已通过所有测试及 Next.js 构建，保留 dev/cny-ledger-1a 作为基线。

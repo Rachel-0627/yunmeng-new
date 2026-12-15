@@ -1,13 +1,13 @@
-name: CNY ledger and pricing verification
+name: CNY Excel import verification
 on:
   push:
-    branches: ['dev/cny-ledger-1a', 'dev/cny-pricing-1b']
+    branches: ['dev/cny-excel-1c']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-pricing-1b' || github.ref == 'refs/heads/dev/cny-ledger-1a'
+    if: github.ref == 'refs/heads/dev/cny-excel-1c'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -55,6 +55,10 @@ jobs:
         run: npm exec -- tsx ops/verify-cny-pricing.ts
       - name: Pricing version and metering integration
         run: npm exec -- tsx ops/verify-cny-pricing-db.ts
+      - name: XLSX parsing and validation
+        run: npm run verify:excel-import
+      - name: Excel preview and transactional import integration
+        run: npm exec -- tsx ops/verify-excel-import-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

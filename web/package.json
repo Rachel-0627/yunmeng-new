@@ -26,7 +26,8 @@
     "verify:creem": "tsx --env-file=.env.local ops/verify-creem.ts",
     "ops:backfill-groups": "tsx --env-file=.env.local ops/backfill-group-columns.ts",
     "ops:backfill-upstreams": "tsx --env-file=.env.local ops/backfill-upstreams.ts",
-    "verify:cny-foundation": "tsx ops/verify-cny-foundation.ts"
+    "verify:cny-foundation": "tsx ops/verify-cny-foundation.ts",
+    "verify:excel-import": "tsx ops/verify-excel-import.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",
@@ -36,7 +37,9 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "server-only": "^0.0.1",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "fflate": "0.8.2",
+    "saxes": "6.0.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
