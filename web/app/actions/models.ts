@@ -41,7 +41,7 @@ export async function setModelStatus(formData: FormData): Promise<ModelActionSta
   invalidateModelCache()
   revalidatePath('/ops-2f8a/models')
   logger.info('模型状态变更', { modelId: row.modelId, status: next })
-  return { ok: true, message: `${row.modelId} 已${next === 'active' ? '上架' : '下架'}` }
+  return { ok: true, message: `${row.modelId} 已下架` }
 }
 
 /** 删除。有用量记录的只能下架,不能删。 */
