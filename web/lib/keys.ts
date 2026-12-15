@@ -47,16 +47,27 @@ export function maskKey(plaintext: string): string {
   return `${PREFIX}${body.slice(0, 4)}…${body.slice(-4)}`
 }
 
-/** 从请求头里取 key。Anthropic 用 x-api-key,OpenAI 用 Authorization: Bearer。 */
+/**
+ * 从请求头里取 key。Anthropic 用 x-api-key,OpenAI 用 Authorization: Bearer。
+ * 除了我们签发的 sk-gr- 密钥,也接受从老站 new-api 迁来的 sk- 密钥;
+ * 老站还接受不带 sk- 的 48 位原串,这里补上 sk- 再查,和迁移时的哈希口径一致。
+ */
 export function extractKey(headers: Headers): string | null {
   const x = headers.get('x-api-key')
-  if (x && x.startsWith(PREFIX)) return x
+  const fromX = x ? normalizeKey(x.trim()) : null
+  if (fromX) return fromX
   const auth = headers.get('authorization')
   if (auth) {
     const m = /^Bearer\s+(.+)$/i.exec(auth.trim())
-    if (m && m[1].startsWith(PREFIX)) return m[1]
+    if (m) return normalizeKey(m[1].trim())
   }
   return null
+}
+
+const LEGACY_BARE = /^[A-Za-z0-9]{48}$/
+function normalizeKey(raw: string): string | null {
+  if (raw.startsWith('sk-')) return raw
+  return LEGACY_BARE.test(raw) ? 'sk-' + raw : null
 }
 
 /** 定长比较,防时序侧信道(虽然哈希查库已经基本免疫,但便宜) */

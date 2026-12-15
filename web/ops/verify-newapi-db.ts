@@ -1,11 +1,14 @@
-/** 老站 new-api 迁移验收：建 new-api 结构夹具库，验证演练不写入、额度 1:1 换人民币、bcrypt 原密码可登录、无邮箱/已删除/邮箱冲突跳过、重复执行不重复入账。 */
+/** 老站 new-api 迁移验收（含 API 密钥）：建 new-api 结构夹具库，验证演练不写入、额度 1:1 换人民币、bcrypt 原密码可登录、无邮箱/已删除/邮箱冲突跳过、重复执行不重复入账。 */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import postgres from 'postgres'
 import bcrypt from 'bcryptjs'
 import { eq, inArray } from 'drizzle-orm'
 import { db } from '../lib/db'
-import { users, creditLedger } from '../lib/db/schema'
+import { users, creditLedger, apiKeys } from '../lib/db/schema'
+import { migrateNewapiKeys } from '../lib/migrate/newapi-keys'
+import { extractKey, hashKey } from '../lib/keys'
+import { findActiveKeyByHash } from '../lib/db/queries/keys'
 import { migrateNewapi, quotaToMicroCny } from '../lib/migrate/newapi'
 import { getBalanceMicroCny } from '../lib/credits'
 import { verifyPassword } from '../lib/auth/password'
@@ -28,27 +31,56 @@ async function main() {
       (${base + 3}, ${'c' + s}, ${hash}, '', 1, 1, 9000000, 1756200000),
       (${base + 4}, ${'d' + s}, ${hash}, ${clashEmail}, 1, 1, 1000000, 1756200000)`
     await old`insert into users (id, username, password, email, quota, deleted_at) values (${base + 5}, ${'e' + s}, ${hash}, ${'gone-' + s + '@test.local'}, 7000000, now())`
+    await old.unsafe(`create table tokens (id bigserial primary key, user_id bigint, key varchar(128), status bigint default 1, name text, created_time bigint, accessed_time bigint, expired_time bigint default -1, remain_quota bigint default 0, unlimited_quota boolean, model_limits_enabled boolean, model_limits text, allow_ips text default '', used_quota bigint default 0, "group" text default '', deleted_at timestamptz)`)
+    const kA = 'A'.repeat(40) + s, kB = 'B'.repeat(40) + s, kC = 'C'.repeat(40) + s, kD = 'D'.repeat(40) + s, kE = 'E'.repeat(40) + s, kF = 'F'.repeat(40) + s
+    await old`insert into tokens (id, user_id, key, status, name, created_time, expired_time, unlimited_quota, "group", deleted_at) values
+      (${base + 11}, ${base + 1}, ${kA}, 1, 'cc', 1756200000, -1, true, 'Claude专属', null),
+      (${base + 12}, ${base + 1}, ${kB}, 1, '', 1756200000, -1, false, '', null),
+      (${base + 13}, ${base + 1}, ${kC}, 1, 'old', 1756200000, 1700000000, true, 'Claude专属', null),
+      (${base + 14}, ${base + 3}, ${kD}, 1, 'noemail', 1756200000, -1, true, 'Claude专属', null),
+      (${base + 15}, ${base + 1}, ${kE}, 1, 'gone', 1756200000, -1, true, 'Claude专属', now()),
+      (${base + 16}, ${base + 1}, ${kF}, 2, 'off', 1756200000, -1, true, 'Claude专属', null)`
+    const groupMap = new Map([['Claude专属', 'claude']])
     await db.insert(users).values({ id: clashOwner, email: clashEmail })
     const dry = await migrateNewapi(old, { apply: false })
     assert.deepEqual([dry.users, dry.created, dry.noEmail.length, dry.conflicts.length, dry.credited, dry.creditedMicroCny], [4, 2, 1, 1, 1, 10_000_000])
     assert.equal((await db.select().from(users).where(eq(users.newapiUserId, base + 1))).length, 0)
+    const dryKeys = await migrateNewapiKeys(old, { apply: false, groupMap, migratableUserIds: new Set(dry.migratableIds) })
+    assert.deepEqual([dryKeys.keys, dryKeys.created, dryKeys.active, dryKeys.disabled, dryKeys.noOwner, dryKeys.quotaLimitedDropped], [5, 4, 1, 3, 1, 1])
+    assert.equal((await db.select().from(apiKeys).where(inArray(apiKeys.newapiTokenId, [base + 11, base + 12]))).length, 0)
     const run = await migrateNewapi(old, { apply: true })
     assert.equal(run.created, 2); assert.equal(run.credited, 1)
     const [ua] = await db.select().from(users).where(eq(users.newapiUserId, base + 1))
+    const ua0 = () => ua.id
     assert.equal(ua.email, 'old-a-' + s + '@test.local'); assert.equal(ua.role, 'user'); assert.equal(ua.status, 'active')
     assert.equal(await verifyPassword('old-pass-123', ua.passwordHash), true); assert.equal(await verifyPassword('wrong-pass', ua.passwordHash), false)
     assert.equal(await getBalanceMicroCny(ua.id), 10_000_000)
     const [ub] = await db.select().from(users).where(eq(users.newapiUserId, base + 2))
     assert.equal(ub.status, 'suspended')
     assert.equal(await getBalanceMicroCny(clashOwner), 0)
+    const runKeys = await migrateNewapiKeys(old, { apply: true, groupMap, migratableUserIds: new Set() })
+    assert.deepEqual([runKeys.created, runKeys.active, runKeys.disabled, runKeys.noOwner], [4, 1, 3, 1])
+    const hdr = (h: Record<string, string>) => extractKey(new Headers(h))
+    assert.equal(hdr({ authorization: 'Bearer sk-' + kA }), 'sk-' + kA)
+    assert.equal(hdr({ 'x-api-key': 'sk-' + kA }), 'sk-' + kA)
+    assert.equal(hdr({ authorization: 'Bearer ' + kA }), 'sk-' + kA)
+    assert.equal(hdr({ 'x-api-key': 'junk', authorization: 'Bearer sk-' + kA }), 'sk-' + kA)
+    assert.equal(hdr({ authorization: 'Bearer junk' }), null)
+    const live = await findActiveKeyByHash(hashKey(hdr({ authorization: 'Bearer ' + kA })!))
+    assert.equal(live?.user.id, ua0()); assert.equal(live?.key.productGroup, 'claude'); assert.equal(live?.key.name, 'cc')
+    for (const k of [kB, kC, kF]) assert.equal(await findActiveKeyByHash(hashKey('sk-' + k)), null)
+    const [unmapped] = await db.select().from(apiKeys).where(eq(apiKeys.newapiTokenId, base + 12))
+    assert.equal(unmapped.productGroup, 'default'); assert.equal(unmapped.status, 'disabled'); assert.equal(unmapped.name, '老站密钥')
+    const keysAgain = await migrateNewapiKeys(old, { apply: true, groupMap, migratableUserIds: new Set() })
+    assert.deepEqual([keysAgain.created, keysAgain.existing], [0, 4])
     const again = await migrateNewapi(old, { apply: true })
     assert.equal(again.credited, 0); assert.equal(again.created, 0); assert.equal(again.existing, 2)
     assert.equal(await getBalanceMicroCny(ua.id), 10_000_000)
-    console.log('newapi migration: dry run, quota→CNY 1:1, bcrypt login, no-email/deleted/conflict skip, idempotent credit passed')
+    console.log('newapi migration: dry run, quota→CNY 1:1, bcrypt login, no-email/deleted/conflict skip, idempotent credit, legacy keys (hash, group map, expired/disabled, bare key) passed')
   } finally {
     const migrated = (await db.select({ id: users.id }).from(users).where(inArray(users.newapiUserId, [base + 1, base + 2, base + 3, base + 4, base + 5]))).map(r => r.id)
     const all = [...migrated, clashOwner]
-    await db.delete(creditLedger).where(inArray(creditLedger.userId, all)); await db.delete(users).where(inArray(users.id, all))
+    await db.delete(apiKeys).where(inArray(apiKeys.userId, all)); await db.delete(creditLedger).where(inArray(creditLedger.userId, all)); await db.delete(users).where(inArray(users.id, all))
     await old.end(); await admin.unsafe('drop database if exists ' + fixture); await admin.end()
   }
 }
