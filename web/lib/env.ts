@@ -14,7 +14,7 @@ const schema = z.object({
   APP_URL: z.string().min(1).default('http://localhost:3000'),
   APP_NAME: z.string().min(1).default('AI Gateway'),
   // 阶段1 营销站不用数据库;阶段3 接认证时改回必填
-  DATABASE_URL: z.string().optional(),
+  YUNMENG_CNY_DEV_DATABASE_URL: z.string().optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
   // ---- 阶段1 起需要 ----
@@ -97,7 +97,7 @@ export const env = load()
 
 /** 某个后续阶段的变量是否已配好,用于功能开关 */
 export const featureReady = {
-  db: () => Boolean(env.DATABASE_URL),
+  db: () => Boolean(env.YUNMENG_CNY_DEV_DATABASE_URL),
   // 令牌或账号密码,二者有其一即可
   newapi: () =>
     Boolean(env.NEWAPI_BASE_URL && (env.NEWAPI_ADMIN_TOKEN || (env.NEWAPI_ADMIN_USER && env.NEWAPI_ADMIN_PASSWORD))),

@@ -13,7 +13,6 @@ import { db } from '../lib/db'
 import { users } from '../lib/db/schema'
 import { hashPassword, verifyPassword } from '../lib/auth/password'
 import { getBalanceMicroCny } from '../lib/credits'
-import { env } from '../lib/env'
 
 const ok = (m: string) => console.log(`  ✅ ${m}`)
 

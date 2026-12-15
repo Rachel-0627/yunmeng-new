@@ -7,21 +7,22 @@ import postgres from 'postgres'
 import { requireCnyDevDatabaseUrl } from './dev-url'
 import * as schema from './schema'
 
-const globalForDb = globalThis as unknown as { __sql?: ReturnType<typeof postgres> }
+const globalForDb = globalThis as unknown as { __yunmengCnySql?: ReturnType<typeof postgres> }
 
 function connectionString(): string {
   return requireCnyDevDatabaseUrl(process.env.YUNMENG_CNY_DEV_DATABASE_URL)
 }
 
+const url = connectionString()
 const sql =
-  globalForDb.__sql ??
-  postgres(connectionString(), {
-    max: env.NODE_ENV === 'production' ? 10 : 3,
+  globalForDb.__yunmengCnySql ??
+  postgres(url, {
+    max: process.env.NODE_ENV === 'production' ? 10 : 3,
     idle_timeout: 20,
     connect_timeout: 10,
   })
 
-if (env.NODE_ENV !== 'production') globalForDb.__sql = sql
+if (process.env.NODE_ENV !== 'production') globalForDb.__yunmengCnySql = sql
 
 export const db = drizzle(sql, { schema })
 export { schema }
