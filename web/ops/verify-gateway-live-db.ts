@@ -88,7 +88,7 @@ async function main() {
   const { handleGateway } = await import('../lib/gateway/gateway')
   const { parseLive } = await import('../lib/gateway/live-request')
   const { appendLedger, getBalanceMicroCny } = await import('../lib/credits')
-  const { generateKey } = await import('../lib/keys')
+  const { generateKey, hashKey } = await import('../lib/keys')
   const { listKeyModels, availableMicroCny } = await import('../lib/gateway/key-info')
   const { clientIp } = await import('../lib/gateway/client-ip')
   const { buildConnect, CC_SWITCH_USAGE_SCRIPT } = await import('../lib/connect/links')
@@ -225,7 +225,7 @@ async function main() {
     assert.equal(race.filter(x=>x.status==='fulfilled').length,1)
     assert.equal((await db.select().from(S.budgetReviews).where(eq(S.budgetReviews.requestId,b.requestId))).length,1)
     // 原 key 保留归属但不再能鉴权；本测试后续还要检查关闭开关，改用另一协议密钥。
-    assert.equal(await findActiveKeyByHash(keys[0].hash),null)
+    assert.equal(await findActiveKeyByHash(hashKey(keys[0].plaintext)),null)
     mode='ok'
     // ⑨ 余额查询与模型列表
     const money = await availableMicroCny(admin.id); assert.equal(money.held, (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.userId, admin.id))).filter(x => x.status === 'review').reduce((n, x) => n + x.reservedMicroCny, 0))

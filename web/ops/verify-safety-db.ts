@@ -68,7 +68,7 @@ async function main(){
   const id=await make(),proof={actorId:admin.id,evidence:'fixture-proof-12345'}
   await assert.rejects(()=>reconcileMockRequest(id,proof,{kind:'release'}),/两分钟/)
   await assert.rejects(()=>finishBudget(user.id,id,'confirmed_no_usage'),/审计/)
-  await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,id))
+  await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000),dispatchedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,id))
   await assert.rejects(()=>reconcileMockRequest(id,{...proof,actorId:user.id},{kind:'release'}),/未授权/)
   await assert.rejects(()=>reconcileMockRequest(id,{...proof,evidence:'bad'},{kind:'release'}),/凭证/)
   const race=await Promise.allSettled([reconcileMockRequest(id,proof,{kind:'release'}),reconcileMockRequest(id,proof,{kind:'release'})])
@@ -76,7 +76,7 @@ async function main(){
   assert.equal((await db.select().from(budgetReviews).where(eq(budgetReviews.requestId,id))).length,1)
   assert.equal(await getBalanceMicroCny(user.id),5000000)
   const next=await make()
-  await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,next))
+  await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000),dispatchedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,next))
   await assert.rejects(()=>reconcileMockRequest(next,proof,{kind:'settle',usage:{input:1001,output:0,cacheRead:0,cacheWrite:0}}))
   assert.equal((await db.select().from(budgetReviews).where(eq(budgetReviews.requestId,next))).length,0)
   const usage={input:100,output:10,cacheRead:0,cacheWrite:0}
@@ -87,7 +87,7 @@ async function main(){
   const [audit]=await db.select().from(budgetReviews).where(eq(budgetReviews.requestId,next))
   assert.equal(audit.actualMicroCny,1650);assert.equal(audit.actorId,admin.id)
   const stale=await reserveBoundMockBudget({...args,requestId:randomUUID()})
-  await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,stale.budget.requestId))
+  await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000),dispatchedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,stale.budget.requestId))
   assert.ok((await listReviewQueue()).some(r=>r.requestId===stale.budget.requestId))
   await moveStaleMockToReview(stale.budget.requestId,admin.id)
   assert.equal((await db.select().from(requestBudgets).where(eq(requestBudgets.requestId,stale.budget.requestId)))[0].status,'review')
