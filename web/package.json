@@ -33,7 +33,8 @@
     "migrate": "node ops/migrate.mjs",
     "migrate:legacy": "tsx ops/migrate-legacy.ts",
     "migrate:newapi": "tsx ops/migrate-newapi.ts",
-    "loadtest": "tsx ops/load-test.ts"
+    "loadtest": "tsx ops/load-test.ts",
+    "migrate:newapi-keys": "tsx ops/migrate-newapi-keys.ts"
   },
   "dependencies": {
     "bcryptjs": "3.0.3",

@@ -98,6 +98,8 @@ jobs:
         run: npm exec -- tsx ops/verify-legacy-db.ts
       - name: new-api user and balance migration
         run: npm exec -- tsx ops/verify-newapi-db.ts
+      - name: Scoped new-api key migration
+        run: npm exec -- tsx --conditions=react-server ops/verify-newapi-keys-db.ts
       - name: Per-image billing (unit models, images gateway)
         run: npm exec -- tsx --conditions=react-server ops/verify-unit-db.ts
       - name: Typecheck
