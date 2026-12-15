@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { db } from '../lib/db'
-import { users,apiKeys,models,modelPriceHistory,modelPublishChecks,productGroupSettings,requestBudgets,usageCharges,usageDaily,creditLedger } from '../lib/db/schema'
+import { users,apiKeys,models,modelPriceHistory,modelPublishChecks,productGroupSettings,requestBudgets,usageCharges,usageDaily,creditLedger,unitModels,unitCharges } from '../lib/db/schema'
 import { saveCnyDraft } from '../lib/pricing/cny-store'
 import { appendLedger,getBalanceMicroCny } from '../lib/credits'
 import { reserveMockBudget,finishBudget } from '../lib/gateway/budget'
 import { recordCnyUsage } from '../lib/gateway/meter'
+import { holdUnits,refundUnits,settleUnits } from '../lib/billing/unit'
 import { maxCharge } from '../lib/gateway/budget-math'
 async function main(){
  const id=randomUUID(),group='fixture-'+id
@@ -46,8 +47,26 @@ async function main(){
   assert.equal(await getBalanceMicroCny(user.id),76075)
   await db.update(apiKeys).set({dailyLimitMicroCny:25000}).where(eq(apiKeys.id,key.id))
   await assert.rejects(()=>reserveMockBudget({...base,maxOutput:500,requestId:randomUUID()}),/每日限额/)
+  // 同一 Key 的文本与图片预算共享每日额度，避免跨接口绕过。
+  await appendLedger({userId:user.id,deltaMicroCny:100000,type:'adjustment'})
+  await db.update(apiKeys).set({dailyLimitMicroCny:100000}).where(eq(apiKeys.id,key.id))
+  await db.insert(unitModels).values({modelId:id+'-image',kind:'image',unit:'image',prices:{standard:'0.025'},costs:{standard:'0.01'},actorId:user.id,status:'live',version:1})
+  const unit={userId:user.id,keyId:key.id,modelId:id+'-image',version:1,variant:'standard',units:1}
+  const first=randomUUID()
+  await holdUnits({...unit,requestId:first})
+  await assert.rejects(()=>reserveMockBudget({...base,maxOutput:500,requestId:randomUUID()}),/每日限额/)
+  await refundUnits(first,'fixture confirmed no usage')
+  const heldText=await reserveMockBudget({...base,maxOutput:500,requestId:randomUUID()})
+  await assert.rejects(()=>holdUnits({...unit,requestId:randomUUID()}),/每日限额/)
+  await finishBudget(user.id,heldText.budget.requestId,'not_dispatched')
+  const second=randomUUID();await holdUnits({...unit,requestId:second})
+  await settleUnits(second,1)
+  await assert.rejects(()=>reserveMockBudget({...base,maxOutput:500,requestId:randomUUID()}),/每日限额/)
+  console.log('跨文本和图片接口统一日限额通过')
   console.log('预算并发、余额隔离、未知结果保留、超额拒绝、结算幂等、释放和日限额通过')
  }finally{
+  await db.delete(unitCharges).where(eq(unitCharges.userId,user.id))
+  await db.delete(unitModels).where(eq(unitModels.modelId,id+'-image'))
   await db.delete(requestBudgets).where(eq(requestBudgets.userId,user.id))
   await db.delete(usageCharges).where(eq(usageCharges.userId,user.id))
   await db.delete(usageDaily).where(eq(usageDaily.userId,user.id))
