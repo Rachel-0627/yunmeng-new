@@ -5,7 +5,7 @@
 - nonstream.ts：内部请求处理器，Key 哈希鉴权、进程内限流、显式路由、全量已验证输入上限预占、固定 mock HTTP 转发、严格用量、先结算后响应；仅传递必要头，不透传用户 Key，不重试或降级，不访问真实上游。
 - schema-budget.ts/budget.ts：原子派发认领 dispatchedAt，已认领不能按未派发释放；异常保留 review；meter.ts 绑定请求需先认领。
 - route-types/store：冻结上下文计价上限，预算按同一绑定版本保存。
-- verify-nonstream-db.ts：本机 HTTP 入口与 mock 上游、OpenAI/Anthropic、鉴权、余额、错误用量、别名、派发一次与账本检查，CI 待验证。
+- verify-nonstream-db.ts：本机 HTTP 入口与 mock 上游、OpenAI/Anthropic、鉴权、余额、错误用量、别名、派发一次与账本检查，CI Run #16 (49467417893) 通过非流式 HTTP 与数据库测试；TypeScript TS7022 失败，测试变量已显式标注 number，待复验。
 - 公开 /v1 路由仍 503；内部 handler 不注册公开端点。真实 Token 上界推导、真实上游地址与密钥、安全限流、异常对账、流式协议和生产环境仍待完成；不得上线。
 
 ---
