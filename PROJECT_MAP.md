@@ -8,7 +8,8 @@
 - 新建空的本机 PostgreSQL 数据库后在 web 目录生成 CNY 基线：设置 YUNMENG_CNY_DEV_DATABASE_URL，npm run db:generate，审核 SQL 后 npm run db:push；不得指向旧库。历史 drizzle/ 仅留档。
 - 新增 web/ops/verify-cny-ledger.ts：独立 PostgreSQL 验证零余额、微元扣款、并发追加、订单人民币单位、旧支付拒绝；运行 npm exec -- tsx ops/verify-cny-ledger.ts。
 - 新增 .github/workflows/cny-ledger-1a.yml：仅 dev/cny-ledger-1a 分支执行独立 PostgreSQL 服务、基础断言、迁移、账本/认证测试、类型检查和构建，不部署、不使用生产密钥。
-- 2026-12-15：已核对 Git blob 哈希并在隔离 Node 22 / TypeScript 5.8 环境执行 19 项基础断言，全部通过；完整 CI 结果尚待实际验证。
+- 2026-12-15：CI Run #1（49457945700）依赖安装、基础测试、PostgreSQL 迁移、账本集成及认证回归均通过；类型检查发现 ops/balance-monitor.ts 仍引用 costMicroUsd，构建未运行。
+- 修复 web/ops/balance-monitor.ts 遗留数据库字段引用，并暂时停用上游余额监控：上游余额币种与人民币成本不得直接相除，1B/1D 完成币种对齐后再恢复。待 CI 复验。
 - 未接入卡密、Excel、实际渠道或线上迁移。1B 完成前禁止部署。
 
 ---
