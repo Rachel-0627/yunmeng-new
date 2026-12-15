@@ -33,3 +33,9 @@ cd /opt/yunmeng-next && sudo docker compose up -d   # 启动时自动建表/迁�
 ## 回退
 删掉 Caddyfile 里 beta 那一段并 reload；`cd /opt/yunmeng-next && sudo docker compose down`。
 彻底删除测试数据：`DROP DATABASE yunmeng_next; DROP ROLE yunmeng_next;`
+
+## 迁移老站用户、余额和密钥（在服务器上跑，别经隧道，跨境连接会卡住）
+1. Mac 上打包：`cd web && npx esbuild ops/migrate-newapi.ts --bundle --platform=node --format=cjs --target=node22 --external:postgres --external:drizzle-orm --external:bcryptjs --outfile=migrate-newapi.cjs`，传到 `/opt/yunmeng-next/`。
+2. 服务器上把老库拷一份成 `newapi_snapshot`（属主 yunmeng_next，pg_dump --no-owner），然后
+   `bash run-migrate-newapi.sh --groups=老分组:新分组,…`（演练），确认后加 `--apply`。可重复执行，不会重复导入。
+3. 用完 `DROP DATABASE newapi_snapshot`。
