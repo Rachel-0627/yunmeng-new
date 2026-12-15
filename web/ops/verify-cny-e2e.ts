@@ -111,13 +111,14 @@ async function main(){
  const visible=await html('/pricing');assert.equal(visible.status,200);assert.ok(visible.body.includes(modelId));assert.ok(visible.body.includes('价格预览'))
  assert.ok(!visible.body.includes('isolated simulated cost fixture'))
  const ops=await html('/ops-2f8a/models',adminCookie);assert.equal(ops.status,200);assert.ok(ops.body.includes(modelId));assert.ok(ops.body.includes('Excel'))
- for(const path of ['/ops-2f8a/models','/ops-2f8a/users','/ops-2f8a/users/'+other.id,'/ops-2f8a/groups','/ops-2f8a/credentials','/ops-2f8a','/ops-2f8a/pricing']){
+ for(const path of ['/ops-2f8a/models','/ops-2f8a/users','/ops-2f8a/users/'+other.id,'/ops-2f8a/groups','/ops-2f8a/credentials','/ops-2f8a','/ops-2f8a/pricing','/ops-2f8a/routes']){
   const denied=await html(path,customerCookie)
   assert.ok(!denied.body.includes(modelId),'运营模型泄漏 '+path)
   assert.ok(!denied.body.includes(other.email),'其他用户资料泄漏 '+path)
   assert.ok(!denied.body.includes(group),'运营分组泄漏 '+path)
   assert.ok(denied.body.includes('不是管理员')||denied.status>=300,'未正确拒绝 '+path)
  }
+ const routePage=await html('/ops-2f8a/routes',adminCookie);assert.equal(routePage.status,200);assert.ok(routePage.body.includes('模型路由绑定'))
  const hiddenOps=await html('/ops-2f8a/models');assert.ok(!hiddenOps.body.includes(modelId))
  const anonymous=await html('/dashboard');assert.ok(anonymous.status>=300&&anonymous.status<400)
  const ledger=await html('/dashboard/billing',customerCookie);assert.equal(ledger.status,200);assert.ok(ledger.body.includes(modelId));assert.ok(ledger.body.includes('资金流水'))
