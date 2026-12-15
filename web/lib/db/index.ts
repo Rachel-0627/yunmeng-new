@@ -4,20 +4,20 @@
  */
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
-import { requireCnyDevDatabaseUrl } from './dev-url'
+import { resolveDatabaseUrl } from './dev-url'
 import * as schema from './schema'
 
 const globalForDb = globalThis as unknown as { __yunmengCnySql?: ReturnType<typeof postgres> }
 
 function connectionString(): string {
-  return requireCnyDevDatabaseUrl(process.env.YUNMENG_CNY_DEV_DATABASE_URL)
+  return resolveDatabaseUrl()
 }
 
 const url = connectionString()
 const sql =
   globalForDb.__yunmengCnySql ??
   postgres(url, {
-    max: process.env.NODE_ENV === 'production' ? 10 : 3,
+    max: Number(process.env.YUNMENG_DB_POOL) || (process.env.NODE_ENV === 'production' ? 20 : 3),
     idle_timeout: 20,
     connect_timeout: 10,
   })

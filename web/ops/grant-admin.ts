@@ -13,7 +13,7 @@ import { users } from '../lib/db/schema'
 import { env } from '../lib/env'
 
 async function main() {
-  if (!env.YUNMENG_CNY_DEV_DATABASE_URL) {
+  if (!env.YUNMENG_CNY_DEV_DATABASE_URL && !process.env.YUNMENG_DATABASE_URL) {
     console.error('❌ DATABASE_URL 未配置')
     process.exit(2)
   }

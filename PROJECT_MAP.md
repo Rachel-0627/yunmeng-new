@@ -1,3 +1,13 @@
+# 云梦API · 3C 卡密充值、老用户迁移、Docker 部署与压测
+
+- 卡密（lib/billing/redeem.ts、后台 /ops-2f8a/cards、账单页兑换）：YM-XXXX-XXXX-XXXX-XXXX，80 位随机，只存哈希与尾号；批量生成（≤1000）、可设有效期、整批作废、下载 CSV；兑换在用户锁内标记并写充值流水，并发重复兑换只成功一次；每用户 10 次/10 分、每 IP 30 次/10 分防爆破。
+- 老用户迁移（lib/migrate/legacy.ts、ops/migrate-legacy.ts）：只读旧库；保留用户 ID/邮箱/密码哈希与 API Key 哈希（老 Key 继续可用）；美元余额按汇率换算为人民币一次性入账（可重复执行不重复入账）；分组映射不到的 Key 禁用；邮箱冲突跳过并报告；默认演练。
+- 部署：YUNMENG_DEPLOY_MODE=production 时使用 YUNMENG_DATABASE_URL；迁移文件提交在 web/drizzle-cny，容器启动时用 ops/migrate.mjs 加咨询锁执行；docker-compose（PostgreSQL + 网站 + Caddy 自动 HTTPS + tools 运维容器）、.env.example、/api/health、docs/部署与上线.md。镜像已在本机构建并启动验证（迁移建表 21 张、健康检查通过）。
+- 压测：ops/load-test.ts 对已部署站点压测（产生真实费用）；ops/bench-gateway.ts 本机基准（假上游 + 真实账本）：单进程 64 并发 2000 次非流式全部 200 且全部结算，约 97 次/秒，p50 626ms / p95 921ms；8 并发流式 p50 105ms。生产实测仍需在服务器上跑。
+- CI：检查迁移已提交并可重复执行；新增卡密、迁移测试。
+
+---
+
 # 云梦API · 3B 公开网关与用户一键连接
 
 - 开关：YUNMENG_PUBLIC_GATEWAY=on 开放 /v1/chat/completions、/v1/messages、/v1/responses、/v1/models、/v1/usage 并允许用户建密钥；YUNMENG_LIVE_GATEWAY=on 才会真正转发到真实上游。

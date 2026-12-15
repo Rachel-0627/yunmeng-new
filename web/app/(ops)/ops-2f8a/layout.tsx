@@ -9,6 +9,7 @@ const NAV = [
   { href: '/ops-2f8a/routes', label: '路由绑定' },
   { href: '/ops-2f8a/groups', label: '产品分组' },
   { href: '/ops-2f8a/pricing', label: '人民币定价' },
+  { href: '/ops-2f8a/cards', label: '卡密' },
   { href: '/ops-2f8a/users', label: '用户' },
 ]
 

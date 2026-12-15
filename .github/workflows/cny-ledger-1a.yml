@@ -44,10 +44,12 @@ jobs:
         run: npm ci
       - name: Foundation assertions
         run: npm run verify:cny-foundation
-      - name: Generate and apply fresh CNY migration
+      - name: Committed migrations are current and apply cleanly
         run: |
           npm run db:generate
-          npm exec -- drizzle-kit migrate
+          test -z "$(git status --porcelain drizzle-cny)" || { git status --porcelain drizzle-cny; echo 'schema changed without committed migration'; exit 1; }
+          npm run migrate
+          npm run migrate
       - name: PostgreSQL ledger integration
         run: npm exec -- tsx ops/verify-cny-ledger.ts
       - name: Authentication regression
@@ -90,6 +92,10 @@ jobs:
         run: npm exec -- tsx --conditions=react-server ops/verify-live-db.ts
       - name: Public gateway (chat, responses, messages, tools, streaming) and one-click connect
         run: npm exec -- tsx --conditions=react-server ops/verify-gateway-live-db.ts
+      - name: Redeem codes (card-key recharge)
+        run: npm exec -- tsx ops/verify-redeem-db.ts
+      - name: Legacy user, key and balance migration
+        run: npm exec -- tsx ops/verify-legacy-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

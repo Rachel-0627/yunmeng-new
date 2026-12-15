@@ -29,7 +29,10 @@
     "verify:cny-foundation": "tsx ops/verify-cny-foundation.ts",
     "verify:excel-import": "tsx ops/verify-excel-import.ts",
     "verify:cny-e2e": "tsx ops/verify-cny-e2e.ts",
-    "check:local-prices": "tsx ops/check-local-prices.ts"
+    "check:local-prices": "tsx ops/check-local-prices.ts",
+    "migrate": "node ops/migrate.mjs",
+    "migrate:legacy": "tsx ops/migrate-legacy.ts",
+    "loadtest": "tsx ops/load-test.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",

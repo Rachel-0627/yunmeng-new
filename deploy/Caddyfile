@@ -1,0 +1,12 @@
+# 自动申请 HTTPS 证书（需域名已解析到本机，80/443 端口开放）。
+{$YUNMENG_DOMAIN} {
+	encode gzip
+	# 流式响应不缓冲
+	reverse_proxy web:3000 {
+		flush_interval -1
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+}

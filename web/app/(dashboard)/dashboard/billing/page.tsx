@@ -37,14 +37,14 @@ export default async function Billing() {
         <div className="mt-2 font-mono text-4xl font-semibold tabular-nums">{money(balance)}</div>
       </div>
 
-      <h2 className="mt-10 text-lg font-semibold">充值</h2>
+      <h2 className="mt-10 text-lg font-semibold">卡密充值</h2>
       <div className="mt-4">
         <Topup />
       </div>
 
       {pending.length > 0 && (
         <p className="mt-6 rounded-md border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm text-[var(--muted)]">
-          有 {pending.length} 笔待处理订单。当前充值功能尚未开放。
+          有 {pending.length} 笔待处理订单。
         </p>
       )}
 
