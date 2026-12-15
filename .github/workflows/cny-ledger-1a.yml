@@ -1,13 +1,14 @@
 name: CNY gateway safety acceptance
 on:
   push:
-    branches: ['dev/cny-safety-2f']
+    branches: ['dev/cny-**']
+  pull_request:
+    branches: ['main']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/dev/cny-safety-2f'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -85,6 +86,8 @@ jobs:
         run: npm exec -- tsx ops/verify-safety-db.ts
       - name: Egress policy assertions
         run: npm exec -- tsx ops/verify-egress.ts
+      - name: Live egress, quick connect ChatGPT and live approval
+        run: npm exec -- tsx --conditions=react-server ops/verify-live-db.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Build

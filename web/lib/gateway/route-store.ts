@@ -3,9 +3,9 @@ import { db } from '../db'
 import { models,productGroupSettings,modelRoutes,modelRouteHistory,modelPublishChecks,apiKeys,users } from '../db/schema'
 import { normalizePrices,checkCnyMargin } from '../pricing/cny'
 import { readCnyPrices } from '../pricing/cny-store'
-import { evaluatePublish } from '../pricing/publish-guard'
+import { evaluatePublish,evaluateLivePublish } from '../pricing/publish-guard'
 import { readDevChannels } from '../newapi/model-availability'
-import { validateRoute,type RouteConfig,type RouteSnapshot,type RouteProtocol } from './route-types'
+import { validateRoute,productionMode,type RouteConfig,type RouteSnapshot,type RouteProtocol } from './route-types'
 const priceEqual=(a:RouteConfig['costs'],b:RouteConfig['costs'])=>{
  const x=normalizePrices(a),y=normalizePrices(b)
  return (['input','output','cacheRead','cacheWrite'] as const).every(k=>x[k]===y[k])
@@ -29,9 +29,10 @@ export async function saveRoute(input:{modelRowId:string;productGroup:string;exp
  const config=validateRoute({...input.config,costs:normalizePrices(input.config.costs)})
  return db.transaction(async tx=>{
   const [model]=await tx.select().from(models).where(eq(models.id,input.modelRowId)).for('update')
-  if(!model||model.status!=='disabled'||model.priceVersion!==input.expectedPriceVersion)throw new Error('模型或价格版本已变化')
+  if(!model||!['disabled','active'].includes(model.status)||model.priceVersion!==input.expectedPriceVersion)throw new Error('模型或价格版本已变化')
   const [group]=await tx.select().from(productGroupSettings).where(eq(productGroupSettings.groupId,input.productGroup))
-  if(!group||group.groupId==='unassigned'||group.protocol!==config.protocol||group.status!=='pending')throw new Error('请配置匹配协议的待验证产品分组')
+  if(!group||group.groupId==='unassigned'||group.protocol!==config.protocol||!['pending','live'].includes(group.status))throw new Error('请配置匹配协议的产品分组')
+ if(config.mode==='mock'&&group.status!=='pending')throw new Error('模拟路由只能绑定待验证分组')
   const prices=readCnyPrices(model)
   if(!prices)throw new Error('请先配置人民币售价')
   const issue=checkCnyMargin(prices,[config.costs]);if(issue)throw new Error(issue)
@@ -65,7 +66,23 @@ export async function approveMockRoute(input:{id:string;revision:number;checkId:
   return updated
  })
 }
-export async function resolveMockRoute(input:{userId:string;keyId:string;modelId:string;protocol:RouteProtocol}):Promise<RouteSnapshot>{
+/** 3A 真实路由：已由真实探测审批、模型在售、产品分组已上线；改价或改路由即失效。 */
+export function assertLiveBinding(binding:RouteRow,model:ModelRow,group:GroupRow,check:CheckRow):RouteSnapshot{
+ const c=validateRoute(binding.config)
+ if(binding.status!=='live'||c.mode!=='real'||binding.checkId!==check.id||check.source!=='live'||check.status!=='live_approved')throw new Error('真实路由未审批或已下线')
+ if(binding.modelRowId!==model.id||binding.productGroup!==group.groupId||check.modelRowId!==model.id||check.productGroup!==group.groupId||group.groupId==='unassigned'||group.protocol!==c.protocol||group.status!=='live')throw new Error('产品分组或协议不匹配')
+ if(model.status!=='active'||model.priceVersion!==binding.priceVersion||model.priceVersion!==check.priceVersion||model.maxPricedPromptTokens!==check.maxPromptTokens||model.contextWindow!==check.contextWindow)throw new Error('模型价格或状态已变化')
+ const p=readCnyPrices(model)
+ if(!p||!priceEqual(p,check.prices)||!priceEqual(c.costs,check.costs)||c.upstreamModel!==check.upstreamModel||c.upstreamGroup!==check.upstreamGroup||c.channelId!==check.channelId)throw new Error('路由与价格或成本审批证据不一致')
+ return {...c,bindingId:binding.id,revision:binding.revision,modelId:model.modelId,productGroup:group.groupId,priceVersion:model.priceVersion,checkId:check.id,maxPromptTokens:check.maxPromptTokens}
+}
+/** 按路由模式选择校验；生产部署模式下拒绝一切模拟路由。 */
+export function assertBinding(binding:RouteRow,model:ModelRow,group:GroupRow,check:CheckRow):RouteSnapshot{
+ if(binding.config.mode==='real')return assertLiveBinding(binding,model,group,check)
+ if(productionMode())throw new Error('生产环境禁止模拟路由')
+ return assertMockBinding(binding,model,group,check)
+}
+export async function resolveRoute(input:{userId:string;keyId:string;modelId:string;protocol:RouteProtocol}):Promise<RouteSnapshot>{
  const [key]=await db.select({key:apiKeys,user:users}).from(apiKeys).innerJoin(users,eq(users.id,apiKeys.userId)).where(and(eq(apiKeys.id,input.keyId),eq(apiKeys.userId,input.userId)))
  if(!key||key.key.status!=='active'||key.user.status!=='active')throw new Error('密钥或用户不可用')
  const [row]=await db.select({binding:modelRoutes,model:models,group:productGroupSettings,check:modelPublishChecks}).from(modelRoutes)
@@ -74,8 +91,11 @@ export async function resolveMockRoute(input:{userId:string;keyId:string;modelId
   .innerJoin(modelPublishChecks,eq(modelPublishChecks.id,modelRoutes.checkId))
   .where(and(eq(models.modelId,input.modelId),eq(modelRoutes.productGroup,key.key.productGroup)))
  if(!row)throw new Error('未配置明确的模型路由')
- const route=assertMockBinding(row.binding,row.model,row.group,row.check)
+ const route=assertBinding(row.binding,row.model,row.group,row.check)
  if(route.protocol!==input.protocol)throw new Error('请求协议不匹配')
- evaluatePublish({prices:row.check.prices,costs:route.costs,version:route.priceVersion,contextWindow:row.model.contextWindow,maxPromptTokens:row.model.maxPricedPromptTokens,productGroup:route.productGroup,upstreamGroup:route.upstreamGroup,upstreamModel:route.upstreamModel,channelId:route.channelId,channels:await readDevChannels()})
+ if(route.mode==='real')evaluateLivePublish({prices:row.check.prices,costs:route.costs,version:route.priceVersion,contextWindow:row.model.contextWindow,maxPromptTokens:row.model.maxPricedPromptTokens,productGroup:route.productGroup})
+ else evaluatePublish({prices:row.check.prices,costs:route.costs,version:route.priceVersion,contextWindow:row.model.contextWindow,maxPromptTokens:row.model.maxPricedPromptTokens,productGroup:route.productGroup,upstreamGroup:route.upstreamGroup,upstreamModel:route.upstreamModel,channelId:route.channelId,channels:await readDevChannels()})
  return route
 }
+/** 兼容 2B–2F 测试入口。 */
+export const resolveMockRoute=resolveRoute

@@ -3,8 +3,8 @@ import { and,eq,inArray,sql,gte } from 'drizzle-orm'
 import { db } from '../db'
 import { users,apiKeys,models,creditLedger,requestBudgets,usageCharges,modelPublishChecks,modelRoutes,productGroupSettings } from '../db/schema'
 import { normalizePrices,type PriceSnapshot } from '../pricing/cny'
-import { assertMockBinding,resolveMockRoute } from './route-store'
-import { validateRoute } from './route-types'
+import { assertBinding,resolveRoute } from './route-store'
+import { validateRoute,liveGatewayEnabled } from './route-types'
 import type { RouteSnapshot,RouteProtocol } from './route-types'
 import { maxCharge } from './budget-math'
 export const heldStates=['pending','review']
@@ -26,15 +26,19 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
   const [charged]=await tx.select({id:usageCharges.requestId}).from(usageCharges).where(eq(usageCharges.requestId,input.requestId))
   if(charged)throw new Error('请求已经结算')
   const [check]=await tx.select().from(modelPublishChecks).where(eq(modelPublishChecks.id,input.checkId))
-  if(!check||check.source!=='mock'||check.status!=='mock_approved'||check.expiresAt.getTime()<=Date.now()||check.productGroup!==key.productGroup)throw new Error('模拟审批无效或已过期')
-  const [model]=await tx.select().from(models).where(eq(models.id,check.modelRowId)).for('update')
-  if(!model||model.priceVersion!==check.priceVersion||model.maxPricedPromptTokens!==check.maxPromptTokens||model.contextWindow!==check.contextWindow||model.status!=='disabled')throw new Error('模型价格或状态已变化')
+  const live=check?.source==='live'
+  // 真实审批没有 5 分钟有效期，由路由绑定、价格版本和在售状态共同约束；模拟审批仍需未过期。
+  if(!check||check.productGroup!==key.productGroup||(live?check.status!=='live_approved'||!input.binding:check.source!=='mock'||check.status!=='mock_approved'||check.expiresAt.getTime()<=Date.now()))throw new Error('模拟审批无效或已过期')
+  // 真实模型在售时多个请求共享行，用共享锁避免串行化；价格变更需要排他锁，仍互斥。
+  const [model]=live?await tx.select().from(models).where(eq(models.id,check.modelRowId)).for('share'):await tx.select().from(models).where(eq(models.id,check.modelRowId)).for('update')
+  if(!model||model.priceVersion!==check.priceVersion||model.maxPricedPromptTokens!==check.maxPromptTokens||model.contextWindow!==check.contextWindow||model.status!==(live?'active':'disabled'))throw new Error('模型价格或状态已变化')
   let route:RouteSnapshot|undefined
   if(input.binding){
-   const [binding]=await tx.select().from(modelRoutes).where(eq(modelRoutes.id,input.binding.id)).for('update')
+   const [binding]=live?await tx.select().from(modelRoutes).where(eq(modelRoutes.id,input.binding.id)).for('share'):await tx.select().from(modelRoutes).where(eq(modelRoutes.id,input.binding.id)).for('update')
    const [group]=await tx.select().from(productGroupSettings).where(eq(productGroupSettings.groupId,key.productGroup))
    if(!binding||binding.revision!==input.binding.revision||!group)throw new Error('路由版本已变化')
-   route=assertMockBinding(binding,model,group,check)
+   route=assertBinding(binding,model,group,check)
+   if((route.mode==='real')!==live)throw new Error('路由模式与审批来源不一致')
   }
   if(route){
    const [counts]=await tx.select({pending:sql<number>`count(*) filter (where ${requestBudgets.status}='pending')::int`,held:sql<number>`count(*)::int`,keyPending:sql<number>`count(*) filter (where ${requestBudgets.status}='pending' and ${requestBudgets.keyId}=${key.id})::int`,keyHeld:sql<number>`count(*) filter (where ${requestBudgets.keyId}=${key.id})::int`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),inArray(requestBudgets.status,heldStates)))
@@ -74,7 +78,7 @@ export async function finishBudget(userId:string,requestId:string,outcome:'not_d
 
 /** 下一阶段统一调用入口：从服务端路由解析结果获得审批 ID，再在预算事务内锁定路由版本。 */
 export async function reserveBoundMockBudget(input:{requestId:string;userId:string;keyId:string;modelId:string;protocol:RouteProtocol;maxInput:number;maxOutput:number}){
- const route=await resolveMockRoute(input)
+ const route=await resolveRoute(input)
  return reserveMockBudget({requestId:input.requestId,userId:input.userId,keyId:input.keyId,checkId:route.checkId,maxInput:input.maxInput,maxOutput:input.maxOutput,binding:{id:route.bindingId,revision:route.revision}})
 }
 
@@ -86,15 +90,16 @@ export async function claimMockDispatch(userId:string,requestId:string){
   const [budget]=await tx.select().from(requestBudgets).where(and(eq(requestBudgets.requestId,requestId),eq(requestBudgets.userId,userId))).for('update')
   if(!budget||budget.status!=='pending'||budget.dispatchedAt||!budget.route)throw new Error('请求已派发或预算不可用')
   const route=validateRoute(budget.route)
-  if(route.mode!=='mock')throw new Error('真实调用仍关闭')
+  if(route.mode==='real'&&!liveGatewayEnabled())throw new Error('真实调用仍关闭')
   const [key]=await tx.select().from(apiKeys).where(and(eq(apiKeys.id,budget.keyId),eq(apiKeys.userId,userId))).for('update')
   if(!key||key.status!=='active'||key.productGroup!==budget.route.productGroup)throw new Error('密钥不可用')
-  const [model]=await tx.select().from(models).where(eq(models.modelId,budget.route.modelId)).for('update')
-  const [binding]=await tx.select().from(modelRoutes).where(eq(modelRoutes.id,budget.route.bindingId)).for('update')
+  const lock=route.mode==='real'?'share' as const:'update' as const
+  const [model]=await tx.select().from(models).where(eq(models.modelId,budget.route.modelId)).for(lock)
+  const [binding]=await tx.select().from(modelRoutes).where(eq(modelRoutes.id,budget.route.bindingId)).for(lock)
   const [group]=await tx.select().from(productGroupSettings).where(eq(productGroupSettings.groupId,key.productGroup))
   const [check]=await tx.select().from(modelPublishChecks).where(eq(modelPublishChecks.id,budget.checkId))
   if(!model||!binding||!group||!check||binding.revision!==budget.route.revision)throw new Error('派发前路由已变化')
-  assertMockBinding(binding,model,group,check)
+  assertBinding(binding,model,group,check)
   const [claimed]=await tx.update(requestBudgets).set({dispatchedAt:new Date(),updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId)).returning()
   return claimed
  })

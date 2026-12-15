@@ -1,3 +1,15 @@
+# 云梦API · 3A 真实上游安全出口与快速连接 ChatGPT
+
+- egress.ts：出口授权只来自代码内置（OpenAI/Anthropic 官方）与服务端环境变量 YUNMENG_EGRESS_ALLOWLIST，不读数据库；DNS 全部结果须为公网 IPv4，连接固定到已校验地址，保留 SNI 并校验证书，不跟随重定向，凭据格式校验防头注入。
+- credentials.ts：路由凭据引用支持 YUNMENG_ROUTE_KEY_*（环境变量）与 secret:ROUTE_KEY_*（后台 AES-GCM 加密存储，需 SECRETS_KEK）。
+- live-check.ts：真实探测（/v1/models + 一次极小对话，校验可信用量）→ 证据 30 分钟有效 → 管理员审批：路由 live、模型 active、分组 live 同事务；下线后无其它在线路由则模型下架。改价/改路由/改成本立即失效。
+- route-store/budget：按路由模式校验（assertBinding）；真实路由需 YUNMENG_LIVE_GATEWAY=on 才能派发；YUNMENG_DEPLOY_MODE=production 禁止模拟路由。上游返回带日期快照名（gpt-4o-2024-08-06）视为同一模型。
+- dispatch.ts：统一派发；Anthropic beta 头白名单（不放行 1M 上下文等改变计价的功能）。
+- 快速连接 ChatGPT（/ops-2f8a/connect）：选出口地址 → 粘贴 OpenAI Key → 测试并列出 GPT 对话模型（标出是否已有人民币售价）→ 勾选并填写成本 → 加密保存 Key、建 openai 产品分组、保存真实路由、真实探测、可选直接上线。路由页新增真实探测/审批上线/下线。
+- verify-live-db.ts 与 CI：本机 HTTPS 假上游 + 自签证书，覆盖白名单、私网/混合解析拒绝、不受信证书拒绝、Key 加密、毛利拒绝、开关关闭拒绝派发、真实派发结算、改价失效、下线。零外网。
+
+---
+
 # 云梦API · 2F 补充：真实价目表导入适配
 
 - 用原始《云梦API模型价格表.xlsx》本机离线检查与隔离库预览/提交验证：16 个文本模型全部解析、新增为下架草稿，重复预览全部「不变」。文件未提交仓库。
