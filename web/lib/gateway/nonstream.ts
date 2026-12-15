@@ -21,7 +21,7 @@ export async function handleMockNonstream(req:Request,protocol:RouteProtocol):Pr
  let found:Awaited<ReturnType<typeof findActiveKeyByHash>>
  try{found=await findActiveKeyByHash(hashKey(plaintext))}catch{return reply(503,'鉴权暂不可用',protocol)}
  if(!found)return reply(401,'无效或禁用 API Key',protocol)
- if(!(await checkRate('mock-nonstream:'+found.key.id,60,60)).ok)return reply(429,'请求过于频繁',protocol)
+ try{if(!(await checkRate('mock-nonstream:'+found.key.id,60,60)).ok)return reply(429,'请求过于频繁',protocol)}catch{return reply(503,'限流服务暂不可用',protocol)}
  let parsed:ReturnType<typeof parseNonstream>
  try{parsed=parseNonstream(await boundedJson(req.body,MAX_REQUEST_BYTES),protocol)}catch{return reply(400,'请求格式无效或参数尚不支持',protocol)}
  let route:Awaited<ReturnType<typeof resolveMockRoute>>

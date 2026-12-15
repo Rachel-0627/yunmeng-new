@@ -4,6 +4,7 @@ import { opsAccessState } from '@/lib/auth/ops'
 const NAV = [
   { href: '/ops-2f8a', label: '总览' },
   { href: '/ops-2f8a/models', label: '模型目录' },
+  { href: '/ops-2f8a/reviews', label: '异常对账' },
   { href: '/ops-2f8a/routes', label: '路由绑定' },
   { href: '/ops-2f8a/groups', label: '产品分组' },
   { href: '/ops-2f8a/pricing', label: '人民币定价' },
