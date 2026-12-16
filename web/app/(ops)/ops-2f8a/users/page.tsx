@@ -1,3 +1,4 @@
+import { hasOpsAccess } from '@/lib/auth/ops'
 import { listUsersForOps } from '@/lib/db/queries/ops-users'
 import { getCurrentUser } from '@/lib/auth'
 import Link from 'next/link'
@@ -6,10 +7,13 @@ import { UserActions } from '@/components/ops/user-actions'
 export const metadata = { title: 'ops · users', robots: { index: false, follow: false } }
 export const dynamic = 'force-dynamic'
 
-const usd = (m: number) => `$${(m / 1_000_000).toFixed(2)}`
+import { formatCny } from '@/lib/money'
+const usd = formatCny
 const date = (d: Date) => new Date(d).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 
 export default async function OpsUsers() {
+  if (!(await hasOpsAccess())) return null
+
   const [rows, me] = await Promise.all([listUsersForOps(), getCurrentUser()])
   const real = rows.filter((r) => !r.email.endsWith('@test.local'))
   const test = rows.length - real.length
@@ -53,11 +57,11 @@ export default async function OpsUsers() {
                     )}
                   </div>
                 </td>
-                <td className={`px-4 py-3 text-right font-mono tabular-nums ${u.balanceMicroUsd <= 0 ? 'text-[var(--muted)]' : ''}`}>
-                  {usd(u.balanceMicroUsd)}
+                <td className={`px-4 py-3 text-right font-mono tabular-nums ${u.balanceMicroCny <= 0 ? 'text-[var(--muted)]' : ''}`}>
+                  {usd(u.balanceMicroCny)}
                 </td>
-                <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">{usd(u.toppedUpMicroUsd)}</td>
-                <td className="px-4 py-3 text-right font-mono tabular-nums">{usd(u.spentMicroUsd)}</td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">{usd(u.toppedUpMicroCny)}</td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums">{usd(u.spentMicroCny)}</td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">{u.keyCount}</td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">{u.requests}</td>
                 <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--muted)]">

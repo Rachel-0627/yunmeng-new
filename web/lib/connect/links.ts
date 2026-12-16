@@ -1,0 +1,83 @@
+/**
+ * 3B 用户一键连接：根据新建的密钥生成各客户端的导入链接与配置文本。
+ * 纯函数，浏览器与服务端都可用；密钥只出现在返回给本人的链接里，不发给任何第三方服务。
+ *
+ * 协议依据：
+ *   CC Switch  ccswitch://v1/import?resource=provider&app=claude|codex&...（官方深链接文档 v1）
+ *   Cherry Studio  cherrystudio://providers/api-keys?v=1&data=base64(JSON{id,baseUrl,apiKey,name,type})
+ */
+export type ConnectProtocol = 'openai' | 'anthropic'
+export type ConnectInput = { origin: string; siteName: string; apiKey: string; protocol: ConnectProtocol; models: string[] }
+export type ImportLink = { id: string; label: string; hint: string; url: string }
+export type Snippet = { id: string; title: string; hint: string; text: string }
+
+const b64 = (text: string) => {
+  const bytes = new TextEncoder().encode(text)
+  let bin = ''; for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin)
+}
+
+/** CC Switch 用量卡片脚本：读取本站 /v1/usage 显示人民币余额（只请求同源 HTTPS）。 */
+export const CC_SWITCH_USAGE_SCRIPT = `({
+  request: {
+    url: "{{baseUrl}}".replace(/\\/+$/, "").replace(/\\/v1$/, "") + "/v1/usage",
+    method: "GET",
+    headers: { "Authorization": "Bearer {{apiKey}}" }
+  },
+  extractor: function (r) {
+    if (r.isValid === false) return { isValid: false, invalidMessage: r.status || "查询失败" };
+    return { isValid: true, planName: r.planName, remaining: r.remaining, unit: r.unit || "CNY" };
+  }
+})`
+
+const NATIVE_CLAUDE = /^claude-(sonnet|opus|haiku|fable)-/
+function claudeTiers(models: string[]) {
+  // 全部是原版 Claude 模型名时不写模型，Claude Code 用自带列表；否则显式映射四档。
+  if (!models.length || models.every(m => NATIVE_CLAUDE.test(m))) return {}
+  const pick = (re: RegExp) => models.find(m => re.test(m)) ?? models[0]
+  return { model: models[0], sonnetModel: pick(/sonnet/i), opusModel: pick(/opus/i), haikuModel: pick(/haiku/i), fableModel: pick(/fable/i) }
+}
+/** Codex 默认模型：优先 codex 专用模型，其次 gpt-5 系列，再其次第一个。 */
+export function preferredCodexModel(models: string[]) {
+  return models.find(m => /codex/i.test(m)) ?? models.find(m => /^gpt-5/i.test(m)) ?? models[0] ?? ''
+}
+
+export function normalizeOrigin(origin: string) {
+  const u = new URL(origin)
+  if (u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') throw new Error('接口地址必须是 HTTPS')
+  return u.origin
+}
+
+export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippets: Snippet[]; baseUrl: string; openaiBaseUrl: string } {
+  const origin = normalizeOrigin(input.origin)
+  const v1 = origin + '/v1'
+  const name = input.siteName
+  const links: ImportLink[] = []
+  const snippets: Snippet[] = []
+  const ccswitch = (params: Record<string, string | undefined>) => {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, v)
+    return 'ccswitch://v1/import?' + q.toString()
+  }
+  const common = { resource: 'provider', name, homepage: origin, apiKey: input.apiKey, notes: name + ' · 人民币计价', usageScript: b64(CC_SWITCH_USAGE_SCRIPT), usageEnabled: 'true', usageAutoInterval: '30' }
+  const cherry = (type: string) => 'cherrystudio://providers/api-keys?v=1&data=' + encodeURIComponent(b64(JSON.stringify({ id: 'yunmeng', name, baseUrl: origin, apiKey: input.apiKey, type })))
+
+  if (input.protocol === 'anthropic') {
+    const tiers = claudeTiers(input.models)
+    links.push({ id: 'ccswitch-claude', label: '一键导入 CC Switch（Claude Code）', hint: '需先安装 CC Switch；导入后在确认框里打开「立即切换」', url: ccswitch({ ...common, app: 'claude', endpoint: origin, apiFormat: 'anthropic', ...tiers }) })
+    links.push({ id: 'cherry', label: '一键导入 Cherry Studio', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('anthropic') })
+    const env = [['ANTHROPIC_BASE_URL', origin], ['ANTHROPIC_AUTH_TOKEN', input.apiKey], ...('model' in tiers && tiers.model ? [['ANTHROPIC_MODEL', tiers.model]] : [])] as const
+    snippets.push({ id: 'claude-env', title: 'Claude Code · macOS / Linux 终端', hint: '粘贴到终端后运行 claude；想长期生效请追加到 ~/.zshrc 或 ~/.bashrc', text: env.map(([k, v]) => `export ${k}="${v}"`).join('\n') })
+    snippets.push({ id: 'claude-ps', title: 'Claude Code · Windows PowerShell', hint: '运行后重新打开终端生效', text: env.map(([k, v]) => `setx ${k} "${v}"`).join('\n') })
+    snippets.push({ id: 'claude-settings', title: 'Claude Code · ~/.claude/settings.json', hint: '不想改环境变量时，把这段合并进设置文件', text: JSON.stringify({ env: Object.fromEntries(env) }, null, 2) })
+  } else {
+    const model = preferredCodexModel(input.models)
+    links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；导入后在确认框里打开「立即切换」', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model }) })
+    links.push({ id: 'cherry', label: '一键导入 Cherry Studio（ChatGPT 式聊天）', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('openai') })
+    snippets.push({ id: 'chat-client', title: 'ChatGPT 式聊天客户端（ChatBox、NextChat、LobeChat 等）', hint: '在客户端设置里选择「OpenAI API 兼容」，填入下面两项；如果客户端要求地址带 /v1，用第二行', text: `API 地址：${origin}\nAPI 地址（带 /v1）：${v1}\nAPI 密钥：${input.apiKey}\n可用模型：${input.models.join('、') || '（见控制台模型列表）'}` })
+    snippets.push({ id: 'codex-toml', title: 'Codex · ~/.codex/config.toml', hint: '保存后在终端执行下一段设置密钥，再运行 codex', text: `model_provider = "yunmeng"\nmodel = "${model}"\n\n[model_providers.yunmeng]\nname = "${name}"\nbase_url = "${v1}"\nwire_api = "responses"\nenv_key = "YUNMENG_API_KEY"` })
+    snippets.push({ id: 'codex-env', title: 'Codex · 设置密钥（macOS / Linux）', hint: 'Windows PowerShell 把 export 换成 setx，并去掉等号两边的空格', text: `export YUNMENG_API_KEY="${input.apiKey}"` })
+    snippets.push({ id: 'openai-sdk', title: 'OpenAI SDK（Python）', hint: '程序里调用时这样写', text: `from openai import OpenAI\nclient = OpenAI(base_url="${v1}", api_key="${input.apiKey}")\nprint(client.chat.completions.create(model="${input.models[0] ?? model}", messages=[{"role": "user", "content": "你好"}]).choices[0].message.content)` })
+  }
+  return { links, snippets, baseUrl: origin, openaiBaseUrl: v1 }
+}

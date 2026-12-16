@@ -1,3 +1,4 @@
+import { hasOpsAccess } from '@/lib/auth/ops'
 import { allSlots } from '@/lib/secrets/slots'
 import { slotStatuses } from '@/lib/secrets/store'
 import { currentFingerprint, hasKek, hasOldKek } from '@/lib/secrets/keys'
@@ -29,6 +30,8 @@ export const maxDuration = 300
 const fmt = (d: Date | null) => (d ? new Date(d).toLocaleString('zh-CN') : null)
 
 export default async function OpsCredentials() {
+  if (!(await hasOpsAccess())) return null
+
   const [defs, statuses, ups, groups, allModels] = await Promise.all([
     allSlots(),
     slotStatuses(),

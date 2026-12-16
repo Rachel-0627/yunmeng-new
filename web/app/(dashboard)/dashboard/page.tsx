@@ -1,72 +1,61 @@
 import Link from 'next/link'
 import { getCurrentUser } from '@/lib/auth'
-import { getBalanceMicroUsd } from '@/lib/credits'
+import { getBalanceMicroCny } from '@/lib/credits'
 import { LowBalance } from '@/components/dashboard/low-balance'
-import { countActiveKeys, spendSinceMicroUsd } from '@/lib/db/queries/usage'
+import { countActiveKeys, spendSinceMicroCny } from '@/lib/db/queries/usage'
+import { formatCny } from '@/lib/money'
 import { site } from '@/lib/site'
+import { PageHeader, card, panel, statLabel, statValue } from '@/components/dashboard/ui'
 
-export const metadata = { title: `Overview — ${site.name}` }
+export const metadata = { title: `账户概览 — ${site.name}` }
 
 /** 余额来自 credit_ledger 求和 —— 没有余额字段,不会对不上账 */
 export default async function Overview() {
   const user = await getCurrentUser()
   if (!user) return null
   const [balance, keyCount, spend7d] = await Promise.all([
-    getBalanceMicroUsd(user.id),
+    getBalanceMicroCny(user.id),
     countActiveKeys(user.id),
-    spendSinceMicroUsd(user.id, 7),
+    spendSinceMicroCny(user.id, 7),
   ])
+
+  const stats = [
+    { label: '账户余额', value: formatCny(balance), href: '/dashboard/billing', link: '查看充值状态' },
+    { label: '近 7 日消费', value: formatCny(spend7d), href: '/dashboard/usage', link: '查看用量' },
+    { label: '启用的密钥', value: String(keyCount), href: '/dashboard/keys', link: keyCount === 0 ? '查看密钥' : '管理密钥' },
+  ]
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+      <PageHeader title="账户概览" desc="余额、消费和密钥都在这里一目了然。" />
 
-      <div className="mt-6">
-        <LowBalance balanceMicroUsd={balance} spend7dMicroUsd={spend7d} />
+      <div className="mt-8">
+        <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />
       </div>
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">BALANCE</div>
-          <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">
-            ${(balance / 1_000_000).toFixed(2)}
+      <div className="mt-8 grid gap-5 sm:grid-cols-3">
+        {stats.map((s) => (
+          <div key={s.label} className={card}>
+            <div className={statLabel}>{s.label}</div>
+            <div className={statValue}>{s.value}</div>
+            <Link
+              href={s.href}
+              className="mt-5 inline-flex items-center gap-1 text-[15px] font-medium text-[var(--accent)] hover:underline hover:underline-offset-4"
+            >
+              {s.link}
+              <span aria-hidden>→</span>
+            </Link>
           </div>
-          <Link
-            href="/dashboard/billing"
-            className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
-          >
-            Add credits
-          </Link>
-        </div>
-        <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">SPEND · LAST 7 DAYS</div>
-          <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">
-            ${(spend7d / 1_000_000).toFixed(spend7d > 0 && spend7d < 10_000 ? 4 : 2)}
-          </div>
-          <Link
-            href="/dashboard/usage"
-            className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
-          >
-            View usage
-          </Link>
-        </div>
-        <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">ACTIVE KEYS</div>
-          <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">{keyCount}</div>
-          <Link
-            href="/dashboard/keys"
-            className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
-          >
-            {keyCount === 0 ? 'Create a key' : 'Manage keys'}
-          </Link>
-        </div>
+        ))}
       </div>
 
-      <div className="mt-10 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5">
-        <h2 className="text-sm font-semibold">Get started</h2>
-        <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-          Create an API key, then point your coding agent at{' '}
-          <code className="font-mono text-[14px]">{site.apiBaseUrl}</code>.
+      <div className={`mt-10 ${panel}`}>
+        <h2 className="flex items-center gap-2.5 text-lg font-semibold">
+          <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-amber-500" />
+          服务状态
+        </h2>
+        <p className="mt-2.5 text-base leading-7 text-[var(--muted)]">
+          当前为开发环境，真实 API 与充值尚未开放。
         </p>
       </div>
     </>

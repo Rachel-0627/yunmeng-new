@@ -2,9 +2,9 @@
  * 数据库表定义(Postgres)
  *
  * 金额单位约定 —— 全项目统一,不要出现浮点数:
- *   micro USD  百万分之一美元。$1 = 1_000_000。用 bigint 存。
- *              选它是因为单次请求可能只花 $0.0001,用「分」精度不够。
- *   cents      美分。只用在支付订单上(支付平台都用美分)。
+ *   micro CNY  百万分之一人民币。¥1 = 1_000_000。用 bigint 存。
+ *              选它是因为单次请求可能只花 ¥0.0001,用「分」精度不够。
+ *   fen        人民币分，仅用于订单。
  *
  * ⚠️ 铁律:credit_ledger 只追加不修改,余额 = 流水求和。
  *    不要加「balance」字段 —— 并发下改余额字段必然对不上账。
@@ -40,11 +40,11 @@ export const orders = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id),
-    provider: text('provider').notNull(),            // creem | paddle
+    provider: text('provider').notNull(), // 国内支付待后续阶段
     externalId: text('external_id').notNull(),       // 支付平台的订单号
-    amountCents: integer('amount_cents').notNull(),  // 用户实付
-    creditsMicroUsd: money('credits_micro_usd').notNull(), // 应到账额度
-    currency: text('currency').notNull().default('USD'),
+    amountFen: integer('amount_fen').notNull(),  // 用户实付
+    creditsMicroCny: money('credits_micro_cny').notNull(), // 应到账额度
+    currency: text('currency').notNull().default('CNY'),
     status: text('status').notNull().default('pending'), // pending|paid|failed|refunded
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     paidAt: timestamp('paid_at', { withTimezone: true }),
@@ -62,7 +62,7 @@ export const creditLedger = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id),
-    deltaMicroUsd: money('delta_micro_usd').notNull(), // 正=充值 负=消费
+    deltaMicroCny: money('delta_micro_cny').notNull(), // 正=充值 负=消费
     type: text('type').notNull(),        // topup | usage | refund | adjustment
     refType: text('ref_type'),           // order | usage_daily | null
     refId: text('ref_id'),
@@ -89,7 +89,7 @@ export const apiKeys = pgTable(
     // ⚠️ 明文 key 只在创建时返回给用户一次,库里只存 SHA-256
     keyHash: text('key_hash').notNull(),
     keyPrefix: text('key_prefix'),                   // 如 sk-gr-ab12...yz89
-    dailyLimitMicroUsd: money('daily_limit_micro_usd'), // 空 = 不限
+    dailyLimitMicroCny: money('daily_limit_micro_cny'), // 空 = 不限
     status: text('status').notNull().default('active'), // active | disabled
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
@@ -114,8 +114,8 @@ export const usageDaily = pgTable(
     outputTokens: money('output_tokens').notNull().default(0),
     cacheReadTokens: money('cache_read_tokens').notNull().default(0),
     cacheWriteTokens: money('cache_write_tokens').notNull().default(0),
-    costMicroUsd: money('cost_micro_usd').notNull().default(0),      // 我们的进货成本
-    revenueMicroUsd: money('revenue_micro_usd').notNull().default(0), // 向用户收的
+    costMicroCny: money('cost_micro_cny').notNull().default(0),      // 我们的进货成本
+    revenueMicroCny: money('revenue_micro_cny').notNull().default(0), // 向用户收的
   },
   (t) => [uniqueIndex('usage_daily_uq').on(t.userId, t.day, t.model)],
 )
@@ -164,3 +164,19 @@ export { appSecrets, type AppSecretRow } from './schema-secrets'
 
 // 上游供应商(地址+鉴权方式)也单独一个文件。
 export { upstreams, type UpstreamRow } from './schema-upstreams'
+
+export { modelPriceHistory, usageCharges } from './schema-price-history'
+
+export { modelImportBatches } from './schema-imports'
+
+export { modelPublishChecks } from './schema-publish'
+
+export { requestBudgets } from './schema-budget'
+
+export { modelRoutes, modelRouteHistory } from './schema-routes'
+
+export { rateBuckets,budgetReviews } from './schema-security'
+// 3C 卡密
+export { redeemBatches, redeemCodes } from './schema-redeem'
+// 3D 按张/按秒计费
+export { unitModels, unitCharges } from './schema-unit'

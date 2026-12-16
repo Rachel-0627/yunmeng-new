@@ -65,6 +65,7 @@ export async function saveGroup(_prev: GroupState, form: FormData): Promise<Grou
   if (!parsed.success) return { ok: false, message: z.prettifyError(parsed.error).slice(0, 160) }
 
   const d = parsed.data
+  if (d.status !== 'pending' || d.groupId === 'unassigned') return { ok: false, message: '真实渠道未验收，只允许待验证分组；unassigned 为保留分组' }
   // 没填就按分组标识自动起名,省得用户还要想一个
   const secretSlot = d.secretSlot || defaultSlotForGroup(d.groupId)
 
@@ -78,8 +79,8 @@ export async function saveGroup(_prev: GroupState, form: FormData): Promise<Grou
     groupId: d.groupId,
     displayName: d.displayName,
     blurb: d.blurb,
-    ratio: d.ratio,
-    status: d.status,
+    ratio: 1,
+    status: 'pending',
     protocol: d.protocol,
     secretSlot,
     upstreamId: d.upstreamId,
@@ -97,7 +98,7 @@ export async function saveGroup(_prev: GroupState, form: FormData): Promise<Grou
   return {
     ok: true,
     message: existed
-      ? '已保存,立刻生效。'
+      ? '已保存待验证分组。'
       : `分组「${d.displayName}」已创建。接下来去密钥配置页填 ${secretSlot},再去模型目录给它加模型。`,
   }
 }

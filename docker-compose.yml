@@ -1,0 +1,66 @@
+# 云梦API 一键部署：PostgreSQL + 网站/网关 + Caddy（自动 HTTPS）。
+# 用法：cp .env.example .env && 编辑 .env && docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: yunmeng
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: yunmeng
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yunmeng -d yunmeng"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      YUNMENG_DEPLOY_MODE: production
+      YUNMENG_DATABASE_URL: postgres://yunmeng:${POSTGRES_PASSWORD}@db:5432/yunmeng
+      YUNMENG_TRUSTED_PROXIES: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "3000"
+
+  # 运维命令（授权管理员、老用户迁移等）：docker compose run --rm tools ops/grant-admin.ts 邮箱
+  tools:
+    build:
+      context: ./web
+      target: build
+    profiles: ["tools"]
+    env_file: .env
+    environment:
+      YUNMENG_DEPLOY_MODE: production
+      YUNMENG_DATABASE_URL: postgres://yunmeng:${POSTGRES_PASSWORD}@db:5432/yunmeng
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["npx", "tsx"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      YUNMENG_DOMAIN: ${YUNMENG_DOMAIN:?请在 .env 设置 YUNMENG_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

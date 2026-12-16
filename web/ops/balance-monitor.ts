@@ -23,11 +23,11 @@ import { featureReady } from '../lib/env'
 /** 按最近几天的消耗算日均,太短会被单日波动带偏 */
 const BURN_WINDOW_DAYS = 7
 
-/** 近 N 天的日均上游成本(美元) */
-async function dailyBurnUsd(): Promise<number> {
+/** 近 N 天的日均上游成本(人民币) */
+async function dailyBurnCny(): Promise<number> {
   const since = new Date(Date.now() - BURN_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10)
   const [row] = await db
-    .select({ cost: sql<string>`coalesce(sum(${usageDaily.costMicroUsd}),0)` })
+    .select({ cost: sql<string>`coalesce(sum(${usageDaily.costMicroCny}),0)` })
     .from(usageDaily)
     .where(sql`${usageDaily.day} >= ${since}`)
   return Number(row?.cost ?? 0) / 1e6 / BURN_WINDOW_DAYS
@@ -40,7 +40,7 @@ function levelFor(days: number): AlertLevel | null {
   return null
 }
 
-async function main() {
+async function runLegacyMonitor() {
   if (!featureReady.newapi()) {
     console.error('❌ new-api 未配置,无法查余额')
     process.exit(2)
@@ -60,7 +60,7 @@ async function main() {
   }
 
   const totalBalance = channels.reduce((sum, c) => sum + (c.balance ?? 0), 0)
-  const burn = await dailyBurnUsd()
+  const burn = await dailyBurnCny()
 
   // 还没有真实用量时算不出天数,别瞎报警
   const days = burn > 0 ? totalBalance / burn : Infinity
@@ -84,6 +84,13 @@ async function main() {
     )
   }
   process.exit(0)
+}
+
+// 1A 不允许把上游 USD 余额和国内 CNY 成本相除，也不访问线上渠道。
+// 1B/1D 确定真实上游币种和成本换算规则后再启用。
+void runLegacyMonitor
+async function main() {
+  console.log('1A: upstream balance monitoring disabled until currency reconciliation is implemented')
 }
 
 main().catch(async (e) => {

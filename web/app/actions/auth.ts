@@ -42,7 +42,8 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
   }
   const { email, password } = parsed.data
 
-  const gate = await checkRate(`signup:${email}`, 5, 60 * 60)
+  const gate = await checkRate(`signup:${email}`, 5, 60 * 60).catch(()=>null)
+  if(!gate)return {error:'服务暂不可用，请稍后重试。'}
   if (!gate.ok) return { error: 'Too many attempts. Please try again later.' }
 
   let userId: string
@@ -77,7 +78,8 @@ export async function signIn(_prev: FormState, formData: FormData): Promise<Form
   if (!parsed.success) return { error: GENERIC_LOGIN_FAIL }
   const { email, password } = parsed.data
 
-  const gate = await checkRate(`login:${email}`, 10, 15 * 60)
+  const gate = await checkRate(`login:${email}`, 10, 15 * 60).catch(()=>null)
+  if(!gate)return {error:'服务暂不可用，请稍后重试。'}
   if (!gate.ok) return { error: 'Too many attempts. Please try again later.' }
 
   let userId: string | null = null

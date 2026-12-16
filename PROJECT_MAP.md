@@ -1,3 +1,211 @@
+# 云梦API · 3D 按张 / 按秒计费
+
+- 价目表导入（lib/pricing/excel）：按张/按秒/按条的模型不再跳过，导入为 unit_models 草稿（规格 → 元/单位，如 {"标准":"0.2"}、{"480p":"0.4"}）；在售模型改价会被阻止。
+- 计费（lib/billing/unit.ts）：上线需配置服务端授权的上游、凭据引用、每个规格成本且毛利 ≥5%；调用时用户锁内校验可用余额（扣除 Token 预占）后预扣 n 个单位，按实际返回数量结算、少出退差；上游明确拒绝全额退款；超时/异常转核对（扣款保留）由管理员按实际数量结算或退款。记录上游返回的 usage，用于核对按 Token 计费上游的成本估算。
+- 接口：POST /v1/images/generations（OpenAI 格式，n ≤10，多规格按 size/quality 匹配）；视频 POST /v1/videos、GET /v1/videos/{id}、GET /v1/videos/{id}/content（OpenAI Videos / Sora 2 格式，lib/gateway/videos.ts）：创建预扣「秒数×单价」，规格按 size / 短边清晰度（720p）/「有参考」匹配；查询到 completed 按上游实际秒数结算、failed 退款；对外只暴露本站任务 ID，仅本人可查；ops/poll-video-jobs.ts 定时补查，超 24 小时转核对。在售生图与视频出现在 /v1/models。
+- 后台 /ops-2f8a/units：配置上游与成本、上线/下架、处理待核对扣款。测试 ops/verify-unit-db.ts。
+
+# 云梦API · 3C 卡密充值、老用户迁移、Docker 部署与压测
+
+- 卡密（lib/billing/redeem.ts、后台 /ops-2f8a/cards、账单页兑换）：YM-XXXX-XXXX-XXXX-XXXX，80 位随机，只存哈希与尾号；批量生成（≤1000）、可设有效期、整批作废、下载 CSV；兑换在用户锁内标记并写充值流水，并发重复兑换只成功一次；每用户 10 次/10 分、每 IP 30 次/10 分防爆破。
+- 老用户迁移（lib/migrate/legacy.ts、ops/migrate-legacy.ts）：只读旧库；保留用户 ID/邮箱/密码哈希与 API Key 哈希（老 Key 继续可用）；美元余额按汇率换算为人民币一次性入账（可重复执行不重复入账）；分组映射不到的 Key 禁用；邮箱冲突跳过并报告；默认演练。
+- 部署：YUNMENG_DEPLOY_MODE=production 时使用 YUNMENG_DATABASE_URL；迁移文件提交在 web/drizzle-cny，容器启动时用 ops/migrate.mjs 加咨询锁执行；docker-compose（PostgreSQL + 网站 + Caddy 自动 HTTPS + tools 运维容器）、.env.example、/api/health、docs/部署与上线.md。镜像已在本机构建并启动验证（迁移建表 21 张、健康检查通过）。
+- 压测：ops/load-test.ts 对已部署站点压测（产生真实费用）；ops/bench-gateway.ts 本机基准（假上游 + 真实账本）：单进程 64 并发 2000 次非流式全部 200 且全部结算，约 97 次/秒，p50 626ms / p95 921ms；8 并发流式 p50 105ms。生产实测仍需在服务器上跑。
+- CI：检查迁移已提交并可重复执行；新增卡密、迁移测试。
+
+---
+
+# 云梦API · 3B 公开网关与用户一键连接
+
+- 开关：YUNMENG_PUBLIC_GATEWAY=on 开放 /v1/chat/completions、/v1/messages、/v1/responses、/v1/models、/v1/usage 并允许用户建密钥；YUNMENG_LIVE_GATEWAY=on 才会真正转发到真实上游。
+- live-request.ts：三种接口白名单；支持工具调用、图片、思考、流式；拒绝托管工具（联网搜索、代码执行等按次计费）、previous_response_id、优先级服务等级、n>1。未给输出上限时注入 32000。输入预算上界 = 请求字节 + 每消息 16 + 每图 3000 + 8192（不超过已验证上下文），不再按整个上下文预占。模型价无缓存写时剥离 cache_control。
+- live-meter.ts：非流式/流式计量；工具、思考等中间帧原样转发，带用量的结束帧扣住到结算后发出；上游带日期快照名视为同一模型；缺用量转对账。
+- gateway.ts：IP 限流（YUNMENG_IP_RPM，默认 600/分；YUNMENG_TRUSTED_PROXIES 指定反代层数才读 X-Forwarded-For）→ 错误密钥按 IP 限 30 次/10 分 → 密钥限流（YUNMENG_KEY_RPM，默认 120/分）→ 预占 → 派发。上游 400/401/403/404/409/413/415/422/429/503/529 视为未产生用量并释放预占，原因（密钥打码）转给客户端；500/502/504、超时、缺用量转人工对账。派发后不随客户端断开中止：继续读完上游并结算。
+- /v1/models 列出密钥分组可用模型（OpenAI 与 Anthropic 字段兼容）；/v1/usage 返回人民币可用余额（CC Switch 用量卡片格式）。
+- 用户一键连接（lib/connect/links.ts、控制台 API 密钥页）：新建密钥后显示「一键导入 CC Switch（Claude Code / Codex）」与「一键导入 Cherry Studio」，附带余额查询脚本；并提供 Claude Code 环境变量、settings.json、Codex config.toml、ChatGPT 式客户端地址与密钥、OpenAI SDK 示例。接口地址取 YUNMENG_API_ORIGIN，否则 APP_URL。
+- verify-gateway-live-db.ts 与 CI：零外网 HTTPS 假上游覆盖上述全部路径。
+
+---
+
+# 云梦API · 3A 真实上游安全出口与快速连接 ChatGPT
+
+- egress.ts：出口授权只来自代码内置（OpenAI/Anthropic 官方）与服务端环境变量 YUNMENG_EGRESS_ALLOWLIST，不读数据库；DNS 全部结果须为公网 IPv4，连接固定到已校验地址，保留 SNI 并校验证书，不跟随重定向，凭据格式校验防头注入。
+- credentials.ts：路由凭据引用支持 YUNMENG_ROUTE_KEY_*（环境变量）与 secret:ROUTE_KEY_*（后台 AES-GCM 加密存储，需 SECRETS_KEK）。
+- live-check.ts：真实探测（/v1/models + 一次极小对话，校验可信用量）→ 证据 30 分钟有效 → 管理员审批：路由 live、模型 active、分组 live 同事务；下线后无其它在线路由则模型下架。改价/改路由/改成本立即失效。
+- route-store/budget：按路由模式校验（assertBinding）；真实路由需 YUNMENG_LIVE_GATEWAY=on 才能派发；YUNMENG_DEPLOY_MODE=production 禁止模拟路由。上游返回带日期快照名（gpt-4o-2024-08-06）视为同一模型。
+- dispatch.ts：统一派发；Anthropic beta 头白名单（不放行 1M 上下文等改变计价的功能）。
+- 快速连接 ChatGPT（/ops-2f8a/connect）：选出口地址 → 粘贴 OpenAI Key → 测试并列出 GPT 对话模型（标出是否已有人民币售价）→ 勾选并填写成本 → 加密保存 Key、建 openai 产品分组、保存真实路由、真实探测、可选直接上线。路由页新增真实探测/审批上线/下线。
+- verify-live-db.ts 与 CI：本机 HTTPS 假上游 + 自签证书，覆盖白名单、私网/混合解析拒绝、不受信证书拒绝、Key 加密、毛利拒绝、开关关闭拒绝派发、真实派发结算、改价失效、下线。零外网。
+
+---
+
+# 云梦API · 2F 补充：真实价目表导入适配
+
+- 用原始《云梦API模型价格表.xlsx》本机离线检查与隔离库预览/提交验证：16 个文本模型全部解析、新增为下架草稿，重复预览全部「不变」。文件未提交仓库。
+- validate.ts：支持标题/说明/分节标题前置、分类行（Anthropic Claude 等）；Token 表之后的生图/视频分节（按张/秒/条）不写库，作为 skipped 清单在预览和离线报告中列出；同一模型跨分节报错。
+- xlsx.ts：数值单元格按 15 位有效数字还原 Excel 浮点误差（8.800000000000001 → 8.8）。
+- 价目表不含渠道、成本、上游分组，准备度仍全部 blocked；非 Token 计价模型需要新的计费模型。
+
+---
+
+# 云梦API · 2F 网关安全与模拟对账
+
+- 2E CI Run #20 (49468416062) 全部通过；原始 Excel 与真实渠道仍未验收。
+- schema-security.ts、rate-limit.ts：使用现有 PostgreSQL 原子共享窗口替换内存限流，登录/注册与两个模拟 handler 失败关闭。Redis 尚未引入，生产负载和清理策略待验证。
+- review-policy.ts、reconcile.ts、meter.ts：仅待对账且超过两分钟的模拟请求可人工裁决，管理员校验、证据编号、用户锁、唯一审计记录；结算/释放与审计同事务。
+- egress-policy.ts：纯配置和 DNS 结果校验，精确服务端授权、拒绝非公网 IPv4、固定地址计划；无真实 DNS/HTTPS/凭据读取，不是可用传输实现。
+- 绑定请求新增每 Key 8 个 pending / 20 个未结清、每用户 16/50 上限（隔离默认值）；绑定请求禁止绕过审计直接释放；超时 pending 仅转 review。新增管理员异常对账页、操作接口与权限测试。
+- CI 新增并发共享限流、审计及出口策略测试；仍需完整构建验收。
+- 禁止生产调用。实际文件、真实渠道和账单、Responses API、工具调用、生产限流负载及正式安全传输待完成。
+
+---
+
+# 云梦API · 2E 本地价格及渠道测试准备
+
+- 2C 修复后 CI Run #18 (49467926655) 与 2D CI Run #19 (49467941903) 全部通过。
+- 原始 Excel 未取得、GPT 分组待确认；未执行实际导入或任何真实上游请求。
+- web/lib/pricing/excel/readiness.ts：逐模型匹配本地清单，严格字段校验、待定状态、真实草稿配置、四类成本与 5% 毛利护栏、45.45% 目标提示。ready_for_manual_test 仅配置准备，不是渠道已验证。
+- web/ops/check-local-prices.ts 与 package.json：本地有界 XLSX/JSON 读取、离线 SHA256 和准备度报告；无数据库、网络或密钥读取。
+- web/ops/verify-price-readiness.ts 与 CI：模拟工作簿、分类表头、缺失/重复/未知模型、待定分组、成本、凭据字段及报告隔离测试。
+- docs/2E本地价格与真实渠道测试清单.md：本机检查、隔离库导入、真实测试前置条件。真实凭据安全传输、真实请求和账单对账仍阻塞；公共 API 保持关闭。
+- 不将真实价格与渠道清单提交仓库；不使用生产密钥、未修改线上服务。
+
+---
+
+# 云梦API · 2D 流式模拟网关
+
+- 基于 2C 7e9f554，2C CI Run #16 (49467417893) 非流式真实测试库及全部前置回归通过；TS7022 测试变量推断错误已在本分支同步修复，待复验。
+- stream-request.ts：基础纯文本 stream:true，OpenAI 强制 include_usage；不支持工具/多模态。
+- sse.ts：有界 UTF-8 增量解析、跨分片、CRLF、多行 data，严格终止；2MB/10000 事件/64KB 帧。
+- stream-usage.ts：OpenAI 单 choice、最终 usage 与 DONE；Anthropic 文本块、message_start/delta/stop，验证模型别名及累计用量。保留成功终止帧直到数据库结算。
+- stream.ts：内部流式 handler，复用鉴权、路由、预算、派发；逐帧输出，失败发送 SSE error，不发成功结束信号；断线/异常保留预占待对账，30 秒模拟总超时。已输出文本无法撤回，生产流式计费策略仍需确认。
+- verify-stream.ts、verify-stream-db.ts 与 CI：协议分片、错误用量、缺失终止、逐帧交付、真实测试库扣费与取消测试，待验收。
+- 公开 API 仍 503；无真实渠道连接、无生产密钥、无上线。Responses API、工具、真实流式断线对账、Redis 及实际 Excel/GPT 分组待完成。
+
+---
+
+# 云梦API · 2C 非流式模拟网关
+
+- 2B CI Run #15 (49466267755) 全部通过。
+- nonstream-request.ts：有界 JSON 流读取，纯文本请求参数白名单，显式输出上限；不支持工具、图片、流式及任意扩展参数。
+- nonstream.ts：内部请求处理器，Key 哈希鉴权、进程内限流、显式路由、全量已验证输入上限预占、固定 mock HTTP 转发、严格用量、先结算后响应；仅传递必要头，不透传用户 Key，不重试或降级，不访问真实上游。
+- schema-budget.ts/budget.ts：原子派发认领 dispatchedAt，已认领不能按未派发释放；异常保留 review；meter.ts 绑定请求需先认领。
+- route-types/store：冻结上下文计价上限，预算按同一绑定版本保存。
+- verify-nonstream-db.ts：本机 HTTP 入口与 mock 上游、OpenAI/Anthropic、鉴权、余额、错误用量、别名、派发一次与账本检查，CI 待验证。
+- 公开 /v1 路由仍 503；内部 handler 不注册公开端点。真实 Token 上界推导、真实上游地址与密钥、安全限流、异常对账、流式协议和生产环境仍待完成；不得上线。
+
+---
+
+# 云梦API · 2B 模型路由绑定（隔离开发）
+
+- 2A CI Run #14 (49461924272) 全部通过。
+- schema-routes.ts：model_routes 每模型/产品分组一条当前绑定，model_route_history 保留版本；schema-budget.ts 增加绑定快照。
+- route-types.ts / route-store.ts：显式供应商、根地址、上游分组、模型别名、渠道、协议、鉴权及四类 CNY 成本；真实配置仅草稿，密钥只允许专用环境变量名称，不读取真实值。模拟固定本机地址，无旧默认渠道兜底。
+- 模拟审批必须匹配同一管理员的模型、价格版本、产品分组、上游组、模型、渠道、成本，且目录复核有效；改路由新版本重新审批。resolveMockRoute 按 Key 分组解析，拒绝错误协议、失效价格与渠道。
+- budget.ts：reserveBoundMockBudget 解析后在事务内锁定路由版本并写入请求快照；旧隔离测试入口保留，不供生产。
+- app/actions/routes.ts、components/ops/route-form.tsx、ops/routes/page.tsx 与导航：管理员草稿及模拟绑定配置；真实 API 仍返回 503。
+- verify-routes-db.ts 与 CI：精确别名、分组、版本、成本、渠道变化、真实草稿拒绝、预算绑定、历史记录。CI Run #15 全部通过。
+- 真实地址网络安全/凭据读取、真实渠道证明、派发与流式结算、实际 Excel 和 GPT 分组、生产上线仍未完成。禁止使用真实密钥或连接线上服务。
+
+---
+
+# 云梦API · 2A 请求预算预占基础（独立开发分支）
+
+- 基于 1F 权限修复 501b54b，1F 复验尚待结果。
+- schema-budget.ts：request_budgets 记录请求 ID、价格成本快照、输入输出上限、预占额及审计状态；pending/review 计入冻结额度，settled/released 不再占用。
+- budget-math.ts：最大输入费率（含缓存）× 输入上限 + 输出费率 × 输出上限，向上取整到 micro CNY。
+- budget.ts：仅接受有效模拟审批、当前价格及匹配的启用用户/密钥；用户锁内计算可用余额与密钥日限额；并发预占、重复请求防护；未知结果保留 review，明确无用量才释放。
+- meter.ts：验证预占快照和 Token 上限，结算与流水同事务；非预占旧测试路径也不能侵占其他预占额。credits.ts 与管理员额度调整共享用户锁、禁止扣减预占额度。
+- verify-budget-db.ts 和 CI：真实数据库并发预占、未知保留、超额拒绝、重复结算、释放、日限额。CI Run #14 全部通过。
+- 尚未实现真实请求派发和持久化执行状态、输入 Token 保守上限推导、流式及异常对账、跨日限额策略、可用余额 UI；无自动超时释放。现有非预占结算入口只供隔离测试，生产必须强制预算。未确认实际 Excel/GPT 成本、未开放 API、未修改线上。
+
+---
+
+# 云梦API · 1F 完整业务集成验收
+
+- 1E CI Run #11 (49460868747) 所有自动化验收通过，包括构建。
+- web/lib/gateway/strict-usage.ts：严格非流式用量解析，缺失用量、混合协议、错模型、非法数字拒绝；仅模拟验收使用，不启用真实网关。
+- web/ops/verify-strict-usage.ts：协议与错误用量断言。
+- web/ops/verify-cny-e2e.ts：XLSX 导入、公开版本、模拟渠道审批、HTTP 模拟用量、价格快照、幂等扣费、账单查询及构建后 HTTP 验收，独立测试库和本机端口；测试数据清理。
+- CI Run #12 (49461358497)：业务闭环、严格用量、类型检查和构建通过；HTTP 验收发现普通用户响应包含运营模型数据。修复全部七个运营页面查询前鉴权，新增全页面泄漏测试，待复验。
+- docs/1F验收与上线边界.md：测试方式、示例对账与未上线功能。
+- 真实渠道、GPT 分组、原始 Excel、预算预占、流式完整性、卡密支付、老用户迁移、生产部署及视觉验收仍待完成；真实 API 不开放。
+
+---
+
+# 云梦API · 1E 国内站界面与模型目录
+
+- 1D CI Run #8 (49460075277) 全部通过；仅模拟渠道审批，不代表真实上架。
+- schema-models 新增 public_preview_version；catalog.ts/catalog-store.ts：系列分类与路由解耦，数据库只投影公开价格字段，管理员显式公开具体版本，改价自动隐藏。
+- app/actions/catalog.ts、components/ops/model-catalog.tsx、ops 模型页：搜索、系列筛选、批量公开/隐藏预览；保留 Excel 导入和模拟预检。
+- components/marketing/price-table.tsx、营销价格页：人民币四类费率、搜索分类、无 USD 回退；公开预览不等于上架。
+- ops/verify-catalog.ts、verify-catalog-db.ts 和 CI：分类、价格版本失效、公开授权、零价与空值、实际下架状态隔离。待验收。
+- 中文品牌首页、接入说明、状态、登录注册、账单/用量/密钥及导航；移除旧海外域名和支付提示。旧法务页面为待审核占位。真实调用关闭，浏览器视觉验收待执行。
+- ops 分组页面、GroupForm 与 saveGroup 只保存 pending，不再提供倍率销售；createKey 服务端安全锁，运营总览标注开发账面差额。真实调用与充值保持关闭。
+- 未连接生产上游、未部署、未导入实际 Excel；真实网关与充值保持关闭。
+
+---
+
+# 云梦API · 1D 渠道校验与模拟上架审批
+
+- 1C 最新 CI Run #7 (49459702321) 核心及类型检查通过，构建尚待核对。
+- web/lib/newapi/model-availability.ts：独立模拟渠道目录只读 GET，固定 127.0.0.1:55440，无生产凭据；精确匹配上游模型、分组、启用状态、24h 内模型测试记录；多个可路由渠道一律阻止，不能假定实际成本。
+- web/lib/pricing/publish-guard.ts：确认四类人民币成本、售价版本、上下文上限；硬底线 5%，目标约 45.45% 单独提示。
+- web/lib/db/schema-publish.ts 与 schema.ts：模型预检证据、管理员、版本、模拟来源、5 分钟过期、审批状态。
+- web/lib/pricing/publish-store.ts：检查后再次读取渠道；审批前核对价格、模型状态、权限和版本。不把模拟审批标为真实 active。
+- web/app/actions/publish.ts、components/ops/publish-check.tsx、ops/models/page.tsx：管理员预检和模拟审批界面；models action 继续阻止真实上架。
+- web/ops/verify-publish.ts、verify-publish-db.ts：模拟 HTTP 服务、渠道状态与精确匹配、成本护栏、版本冲突、重复审批及生产地址拒绝；CI 待验证。
+- 仍需真实上游只读目录及实际调用证据、路由绑定（含多渠道）、GPT 成本分组、真实使用前预算预占和流式完整性。未接触生产 new-api、未部署、未启用真实网关；模拟审批不代表真实可售。
+
+---
+
+# 云梦API · 1C Excel 批量导入（开发分支）
+
+- 1B 基线修复 TS2367 后创建 dev/cny-excel-1c，1B CI Run #5 (49459274569) 所有验收通过，包括数据库计价、全项目类型检查和 Next.js 构建。
+- web/lib/pricing/excel/{types,xlsx,validate,store}.ts：单工作表 XLSX、1MB/1000 模型上限、严格五列人民币费率、空白与 0 区分、公式/重复/额外列/宏与外链拒绝；数据库预览、30 分钟有效期、管理员绑定、版本比较、整批事务、重复确认幂等。
+- web/lib/db/schema-imports.ts + schema.ts：model_import_batches 持久化预览及提交状态。新增模型默认 disabled、unassigned 待分配渠道；旧模型价格更新重新清除已验证上下文上限，不覆盖在售模型；缺失行不删除。
+- web/app/actions/excel-import.ts、web/components/ops/excel-import.tsx、ops 模型页与 excel-template route：上传、预览、确认草稿及五列模板。
+- web/package.json 与 package-lock.json：锁定 fflate 0.8.2 / saxes 6.0.0 / xmlchars 2.2.0，CI npm ci 验证依赖完整性。
+- web/ops/verify-excel-import.ts、verify-excel-import-db.ts 与 CI：真实 XLSX 夹具、权限、原子性、版本、幂等、上架阻止测试；结果待实际运行。新增隐藏行列拒绝、数字单元格测试、确定性回滚测试；web/next.config.ts 将 action 请求上限设为 2MB，文件仍限制 1MB，模板仅表头防误导入。
+- 未取得用户 Mac 原始价格表，暂按五列格式与明确别名适配；没有导入实际模型、确认 GPT 成本、开放上游、支付或部署。所有新模型暂时未上架。
+
+---
+
+# 云梦API · 1B 人民币独立定价（开发分支）
+
+1A CI Run #2 (49458322781) 已通过所有测试及 Next.js 构建，保留 dev/cny-ledger-1a 作为基线。
+
+1B 核心改动：
+- web/lib/db/schema-models.ts：独立 CNY 四类价格 numeric(18,6)，priceVersion、maxPricedPromptTokens；默认下架。
+- web/lib/db/schema-price-history.ts：价格历史与请求计费快照/幂等记录，schema.ts 导出。
+- web/lib/pricing/cny.ts：十进制校验、整数计算、上下文范围与成本毛利检查；null 缓存不支持，与零价不同。
+- web/lib/pricing/cny-store.ts：乐观版本校验、历史事务保存、改价默认下架；registry/types 增加独立价格字段。
+- web/lib/gateway/usage.ts：OpenAI prompt_tokens 减去 cached_tokens，避免重复计费。
+- web/lib/gateway/meter.ts：内部人民币计费，明确价格与成本快照、核对不可变价格历史、锁用户、余额检查、单请求幂等；公开网关保持 503。生产前需真实渠道、请求预算预占、流式完整性校验。
+- web/app/actions/cny-pricing.ts、web/components/ops/cny-price-form.tsx、ops/models/page.tsx、ops/pricing/page.tsx：最小可用草稿管理；旧上游导入、倍率、上架操作停用；seed-models 默认禁用旧模型。旧 calculate.ts 仅为历史兼容，不参与 CNY 入账。
+- web/ops/verify-cny-pricing.ts、verify-cny-pricing-db.ts 与 CI：纯计算、真实数据库价格版本/并发幂等测试。CI Run #4 (49458908105)：1A 回归、独立计价、价格版本及并发数据库计费均通过；类型检查发现 setModelStatus 的不可达分支（TS2367），已删除该冗余比较，待复验。成本快照必须由 1D 的可信渠道验证产生，测试仅使用模拟成本；真实 API 暂不开放。
+- 未导入实际 Excel、未确认 GPT 成本分组、未启用真实渠道、未接支付、未部署。历史模型清单不代表实际可售模型。
+
+---
+
+# 云梦API · 1A 独立开发分支说明
+
+- 金额与账本改用 micro CNY，订单单位为人民币分；旧 USD 费率仍是未启用的参考代码，1B 替换。
+- 新增 web/lib/db/dev-url.ts：仅接受 YUNMENG_CNY_DEV_DATABASE_URL 指定的本机 yunmeng_cny_dev；Drizzle 同样校验，迁移输出为 drizzle-cny，不改历史 USD migration。
+- 新增 web/ops/verify-cny-foundation.ts，运行 npm run verify:cny-foundation。
+- 网关、旧支付发起/回调/结算及外部支付自检暂时关闭；首页及公开价格页显示开发状态。旧网关/支付测试脚本暂不运行。
+- 用户余额、消费汇总、运营订单及手动调整用人民币；new-api quota 与原上游美元定价仍保留原单位，严禁混入账本。
+- 新建空的本机 PostgreSQL 数据库后在 web 目录生成 CNY 基线：设置 YUNMENG_CNY_DEV_DATABASE_URL，npm run db:generate，审核 SQL 后 npm run db:push；不得指向旧库。历史 drizzle/ 仅留档。
+- 新增 web/ops/verify-cny-ledger.ts：独立 PostgreSQL 验证零余额、微元扣款、并发追加、订单人民币单位、旧支付拒绝；运行 npm exec -- tsx ops/verify-cny-ledger.ts。
+- 新增 .github/workflows/cny-ledger-1a.yml：仅 dev/cny-ledger-1a 分支执行独立 PostgreSQL 服务、基础断言、迁移、账本/认证测试、类型检查和构建，不部署、不使用生产密钥。
+- 2026-12-15：CI Run #1（49457945700）依赖安装、基础测试、PostgreSQL 迁移、账本集成及认证回归均通过；类型检查发现 ops/balance-monitor.ts 仍引用 costMicroUsd，构建未运行。
+- 修复 web/ops/balance-monitor.ts 遗留数据库字段引用，并暂时停用上游余额监控：上游余额币种与人民币成本不得直接相除，1B/1D 完成币种对齐后再恢复。待 CI 复验。
+- 未接入卡密、Excel、实际渠道或线上迁移。1B 完成前禁止部署。
+
+---
+
+以下是继承自 Router 的历史地图，不代表国内站已上线功能。
+
 # PROJECT_MAP · AI Gateway
 
 > 面向英语国家的 AI API 中转站。上游从泽西同学(zexitongxue.com)进货,

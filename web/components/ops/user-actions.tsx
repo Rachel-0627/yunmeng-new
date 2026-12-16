@@ -36,10 +36,10 @@ export function UserActions({
       {open && (
         <form action={grantAction} className="mt-2 space-y-2 rounded-md border border-[var(--border)] p-3 text-left">
           <input type="hidden" name="userId" value={userId} />
-          <div className="text-xs text-[var(--muted)]">给 {email} 发额度（负数为扣除）</div>
+          <div className="text-xs text-[var(--muted)]">给 {email} 调整人民币额度（负数为扣除）</div>
           <div className="flex gap-2">
             <input
-              name="amountUsd" type="number" step="0.01" required placeholder="20"
+              name="amountCny" type="number" step="0.01" required placeholder="20"
               className="w-24 rounded-md border border-[var(--border)] bg-transparent px-2 py-1.5 text-right font-mono text-xs"
             />
             <input

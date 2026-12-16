@@ -1,0 +1,106 @@
+name: CNY gateway safety acceptance
+on:
+  push:
+    branches: ['dev/cny-**']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: yunmeng
+          POSTGRES_PASSWORD: dev-only
+          POSTGRES_DB: yunmeng_cny_dev
+        ports:
+          - 55439:5432
+        options: >-
+          --health-cmd "pg_isready -U yunmeng -d yunmeng_cny_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: web
+    env:
+      YUNMENG_CNY_DEV_DATABASE_URL: postgresql://yunmeng:dev-only@127.0.0.1:55439/yunmeng_cny_dev
+      PAYMENT_PROVIDER: disabled
+      AUTH_SECRET: ci-fixture-not-for-production-1234567890
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Foundation assertions
+        run: npm run verify:cny-foundation
+      - name: Committed migrations are current and apply cleanly
+        run: |
+          npm run db:generate
+          test -z "$(git status --porcelain drizzle-cny)" || { git status --porcelain drizzle-cny; echo 'schema changed without committed migration'; exit 1; }
+          npm run migrate
+          npm run migrate
+      - name: PostgreSQL ledger integration
+        run: npm exec -- tsx ops/verify-cny-ledger.ts
+      - name: Authentication regression
+        run: npm exec -- tsx ops/verify-auth.ts
+      - name: Independent CNY pricing assertions
+        run: npm exec -- tsx ops/verify-cny-pricing.ts
+      - name: Pricing version and metering integration
+        run: npm exec -- tsx ops/verify-cny-pricing-db.ts
+      - name: XLSX parsing and validation
+        run: npm run verify:excel-import
+      - name: Excel preview and transactional import integration
+        run: npm exec -- tsx ops/verify-excel-import-db.ts
+      - name: Channel and margin guard assertions
+        run: npm exec -- tsx ops/verify-publish.ts
+      - name: Mock HTTP channel and publish integration
+        run: npm exec -- tsx ops/verify-publish-db.ts
+      - name: Price catalog assertions
+        run: npm exec -- tsx ops/verify-catalog.ts
+      - name: Public preview authorization and version integration
+        run: npm exec -- tsx ops/verify-catalog-db.ts
+      - name: Strict non-stream usage assertions
+        run: npm exec -- tsx ops/verify-strict-usage.ts
+      - name: Request budget concurrency and settlement
+        run: npm exec -- tsx ops/verify-budget-db.ts
+      - name: Explicit model route binding and budget integration
+        run: npm exec -- tsx ops/verify-routes-db.ts
+      - name: Nonstream authenticated HTTP gateway
+        run: npm exec -- tsx ops/verify-nonstream-db.ts
+      - name: Strict fragmented SSE protocol
+        run: npm exec -- tsx ops/verify-stream.ts
+      - name: Streaming gateway and settlement integration
+        run: npm exec -- tsx ops/verify-stream-db.ts
+      - name: Offline price and route readiness assertions
+        run: npm exec -- tsx ops/verify-price-readiness.ts
+      - name: Distributed rate and audited reconciliation integration
+        run: npm exec -- tsx ops/verify-safety-db.ts
+      - name: Egress policy assertions
+        run: npm exec -- tsx ops/verify-egress.ts
+      - name: Live egress, quick connect ChatGPT and live approval
+        run: npm exec -- tsx --conditions=react-server ops/verify-live-db.ts
+      - name: Public gateway (chat, responses, messages, tools, streaming) and one-click connect
+        run: npm exec -- tsx --conditions=react-server ops/verify-gateway-live-db.ts
+      - name: Redeem codes (card-key recharge)
+        run: npm exec -- tsx ops/verify-redeem-db.ts
+      - name: Legacy user, key and balance migration
+        run: npm exec -- tsx ops/verify-legacy-db.ts
+      - name: Per-image billing (unit models, images gateway)
+        run: npm exec -- tsx --conditions=react-server ops/verify-unit-db.ts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Full business and built HTTP acceptance
+        run: npm exec -- tsx ops/verify-cny-e2e.ts

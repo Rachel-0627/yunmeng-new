@@ -14,7 +14,7 @@ import { env } from '../env'
 import { logger } from '../logger'
 import { extractKey, hashKey } from '../keys'
 import { findActiveKeyByHash, touchKeyUsed } from '../db/queries/keys'
-import { getBalanceMicroUsd } from '../credits'
+import { getBalanceMicroCny } from '../credits'
 import { checkRate } from '../rate-limit'
 import { recordUsage, type MeterContext } from './meter'
 import { getModelById } from '../pricing/registry'
@@ -23,6 +23,7 @@ import type { ProductGroupId } from '../pricing/types'
 import { SseUsageCollector, usageFromJson } from './usage'
 import { getSecret } from '../secrets/store'
 import { getUpstream, authHeaders, envFallbackBaseUrl } from '../upstreams'
+import { handleGateway, gatewayError, publicGatewayEnabled } from './gateway'
 
 /** 每个 key 每分钟最多多少次请求 */
 const RPM_PER_KEY = 120
@@ -74,7 +75,16 @@ function passthroughHeaders(upstream: Response): Headers {
   return h
 }
 
+/** 3B：公开网关开关打开后走人民币计费网关；旧实现保留但不执行。 */
 export async function handleProxy(req: Request, upstreamPath: string): Promise<Response> {
+  void legacyHandleProxy
+  const kind = upstreamPath === '/v1/messages' ? 'messages' : upstreamPath === '/v1/responses' ? 'responses' : 'chat'
+  if (publicGatewayEnabled()) return handleGateway(req, kind)
+  return gatewayError(kind, 503, '服务暂未开放', { 'Retry-After': '60' })
+}
+
+/** 保留旧路由实现供 1B 重构；禁止从公开入口调用。 */
+async function legacyHandleProxy(req: Request, upstreamPath: string): Promise<Response> {
   // ── 1. 取 key ──
   const plaintext = extractKey(req.headers)
   if (!plaintext) {
@@ -97,7 +107,7 @@ export async function handleProxy(req: Request, upstreamPath: string): Promise<R
   }
 
   // ── 4. 余额 ──
-  const balance = await getBalanceMicroUsd(user.id)
+  const balance = await getBalanceMicroCny(user.id)
   if (balance <= 0) {
     return apiError(
       402,

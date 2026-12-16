@@ -1,0 +1,222 @@
+/**
+ * 3D 生视频网关（OpenAI Videos / Sora 2 格式），按秒（或按条）计费，异步任务。
+ *
+ *   POST /v1/videos                  创建：预扣「秒数 × 单价」→ 上游创建任务 → 返回任务（id 为本站 ID）
+ *   GET  /v1/videos/{id}             查询：转查上游；completed 按实际秒数结算（少出退差），failed 全额退款
+ *   GET  /v1/videos/{id}/content     下载：仅已完成并已结算的任务，转发上游内容（variant=video|thumbnail|spritesheet）
+ *
+ * 用户不来查询时，由 reconcileVideoJobs()（后台页面打开时、或 ops/poll-video-jobs.ts 定时）补查结算；
+ * 超过 24 小时仍未完成或上游查不到的任务转人工核对，扣款保留。
+ * 上游任务 ID、凭据与地址不回传；查询只允许下单用户本人。
+ */
+import { randomUUID } from 'node:crypto'
+import { and, eq, isNotNull, lt } from 'drizzle-orm'
+import { db } from '../db'
+import { unitCharges, unitModels, type UnitUpstream } from '../db/schema-unit'
+import { touchKeyUsed } from '../db/queries/keys'
+import { logger } from '../logger'
+import { readCredential } from './credentials'
+import { egressFetch } from './egress'
+import { gatewayError, readBody, upstreamMessage } from './gateway'
+import { NO_USAGE_STATUSES } from './budget'
+import { RequestFault } from './nonstream-request'
+import { authUnitRequest } from './images'
+import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, attachJob, findCharge, recordUnitUsage } from '../billing/unit'
+
+const MAX_REQUEST_BYTES = 24 * 1024 * 1024 // input_reference 可为 base64 图片（上游上限 20MB）
+const MAX_SECONDS = 60
+const JOB_TIMEOUT_MS = 24 * 60 * 60 * 1000
+const kind = 'chat' as const
+
+export type ParsedVideo = { model: string; seconds: number; hasReference: boolean; payload: Record<string, unknown> }
+export function parseVideoRequest(body: unknown): ParsedVideo {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestFault('请求体必须是 JSON 对象')
+  const b = body as Record<string, unknown>
+  if (typeof b.model !== 'string' || !b.model || b.model.length > 128) throw new RequestFault('缺少 model')
+  if (typeof b.prompt !== 'string' || !b.prompt.trim() || b.prompt.length > 32000) throw new RequestFault('prompt 必须是 1–32000 字的文本')
+  const raw = b.seconds === undefined || b.seconds === null ? '4' : String(b.seconds)
+  if (!/^[1-9][0-9]?$/.test(raw) || Number(raw) > MAX_SECONDS) throw new RequestFault('seconds 必须是 1–' + MAX_SECONDS + ' 的整数')
+  const payload: Record<string, unknown> = { prompt: b.prompt, seconds: raw }
+  if (b.size !== undefined && b.size !== null) {
+    if (typeof b.size !== 'string' || !/^[0-9]{2,5}x[0-9]{2,5}$/.test(b.size)) throw new RequestFault('size 格式应为 宽x高，如 1280x720')
+    payload.size = b.size
+  }
+  let hasReference = false
+  if (b.input_reference !== undefined && b.input_reference !== null) {
+    const r = b.input_reference as Record<string, unknown>
+    const keys = r && typeof r === 'object' && !Array.isArray(r) ? Object.keys(r) : []
+    const ok = keys.length === 1 && ((keys[0] === 'file_id' && typeof r.file_id === 'string' && r.file_id.length <= 200) || (keys[0] === 'image_url' && typeof r.image_url === 'string' && r.image_url.length <= 20971520 && /^(https:\/\/|data:image\/)/.test(r.image_url)))
+    if (!ok) throw new RequestFault('input_reference 需为 {"image_url": "https://… 或 data:image/…"} 或 {"file_id": "…"}')
+    payload.input_reference = keys[0] === 'file_id' ? { file_id: r.file_id } : { image_url: r.image_url }
+    hasReference = true
+  }
+  for (const k of Object.keys(b)) if (!['model', 'prompt', 'seconds', 'size', 'input_reference'].includes(k)) throw new RequestFault('不支持的参数：' + k.slice(0, 40))
+  return { model: b.model, seconds: Number(raw), hasReference, payload }
+}
+/**
+ * 规格：价目表的列名可以是 size（1280x720）、清晰度（720p，按短边换算）或「标准」，
+ * 带参考图时优先匹配「<规格> 有参考」。只有一个规格时直接使用。
+ */
+export function pickVideoVariant(prices: Record<string, string>, p: Pick<ParsedVideo, 'hasReference' | 'payload'>) {
+  const keys = Object.keys(prices)
+  const size = typeof p.payload.size === 'string' ? p.payload.size : null
+  const bases = size ? [size, Math.min(...size.split('x').map(Number)) + 'p'] : []
+  bases.push('标准')
+  const tries = p.hasReference ? bases.flatMap(b => [b + ' 有参考', b]) : bases
+  for (const t of tries) if (prices[t] !== undefined) return t
+  if (keys.length === 1) return keys[0]
+  if (!size) throw new RequestFault('请通过 size 指定规格（如 1280x720），可选：' + keys.join('、'))
+  throw new RequestFault('size ' + size + ' 没有对应价格，可选：' + keys.join('、'))
+}
+
+const publicId = (requestId: string) => 'video_' + requestId.replace(/-/g, '')
+function requestIdOf(id: string) {
+  const m = /^video_([0-9a-f]{32})$/.exec(id)
+  if (!m) return null
+  const h = m[1]
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+type UpstreamVideo = { id?: unknown; status?: unknown; seconds?: unknown; progress?: unknown; size?: unknown; error?: unknown; created_at?: unknown; completed_at?: unknown; expires_at?: unknown; usage?: unknown }
+function present(v: UpstreamVideo, requestId: string, model: string) {
+  const err = v.error && typeof v.error === 'object' ? { code: String((v.error as { code?: unknown }).code ?? 'error').slice(0, 64), message: String((v.error as { message?: unknown }).message ?? '').replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').slice(0, 500) } : null
+  return { id: publicId(requestId), object: 'video', model, status: v.status, progress: v.progress ?? null, seconds: v.seconds ?? null, size: v.size ?? null, created_at: v.created_at ?? null, completed_at: v.completed_at ?? null, expires_at: v.expires_at ?? null, error: err }
+}
+const jobIdOk = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)
+async function upstreamCall(u: UnitUpstream, init: { method: 'GET' | 'POST'; path: string; body?: string; timeoutMs: number }) {
+  const credential = await readCredential(u.credentialRef)
+  return egressFetch(unitRouteConfig(u), { method: init.method, path: init.path, body: init.body, signal: AbortSignal.timeout(init.timeoutMs), credential })
+}
+
+export async function createVideo(req: Request): Promise<Response> {
+  const auth = await authUnitRequest(req); if (auth instanceof Response) return auth
+  const { key, user } = auth
+  let parsed: ParsedVideo, variant: string
+  let model: NonNullable<Awaited<ReturnType<typeof liveUnitModel>>>
+  try {
+    if (!req.headers.get('content-type')?.toLowerCase().includes('application/json')) throw new RequestFault('请使用 JSON 请求体（参考图请用 input_reference.image_url）')
+    parsed = parseVideoRequest((await readBody(req.body, MAX_REQUEST_BYTES)).value)
+    const m = await liveUnitModel(parsed.model, 'video')
+    if (!m || !m.upstream) return gatewayError(kind, 404, '模型 ' + parsed.model.slice(0, 80) + ' 不存在或未开放')
+    model = m
+    variant = pickVideoVariant(m.prices, parsed)
+  } catch (e) { return e instanceof RequestFault ? gatewayError(kind, 400, e.message) : gatewayError(kind, 503, '服务暂不可用') }
+
+  const units = model.unit === 'second' ? parsed.seconds : 1
+  const requestId = randomUUID(), idHeader = { 'x-request-id': requestId }
+  let upstream: UnitUpstream
+  try {
+    const held = await holdUnits({ requestId, userId: user.id, keyId: key.id, modelId: model.modelId, version: model.version, variant, units })
+    upstream = held.upstream!
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : ''
+    if (/余额不足/.test(msg)) return gatewayError(kind, 402, '可用余额不足，请充值后再试', idHeader)
+    if (/下架|变化|未定价/.test(msg)) return gatewayError(kind, 409, '模型价格刚刚更新，请重试', idHeader)
+    return gatewayError(kind, 503, '计费服务暂不可用', idHeader)
+  }
+  const review = async (reason: string) => {
+    try { await reviewUnits(requestId, reason) } catch { /* 扣款保留 */ }
+    return gatewayError(kind, 503, '上游结果待核对，费用将在核对后结算或退回，请勿自动重试', idHeader)
+  }
+  let res: Response
+  try { res = await upstreamCall(upstream, { method: 'POST', path: '/v1/videos', body: JSON.stringify({ ...parsed.payload, model: upstream.upstreamModel }), timeoutMs: 120_000 }) } catch (e) {
+    logger.error('视频上游创建失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
+    return review('上游创建请求失败')
+  }
+  if (!res.ok) {
+    const status = res.status, message = await upstreamMessage(res)
+    if (!NO_USAGE_STATUSES.has(status)) { logger.error('视频上游异常状态', { requestId, status }); return review('上游状态 ' + status) }
+    try { await refundUnits(requestId, '上游拒绝 ' + status) } catch { return review('退款失败') }
+    if (status === 401 || status === 403) { logger.error('视频上游鉴权失败', { requestId, status }); return gatewayError(kind, 503, '上游渠道暂不可用', { ...idHeader, 'Retry-After': '30' }) }
+    if (status === 429 || status === 503 || status === 529) return gatewayError(kind, status === 429 ? 429 : 503, message || '上游繁忙，请稍后重试', { ...idHeader, 'Retry-After': res.headers.get('retry-after') ?? '10' })
+    return gatewayError(kind, status, message || '上游拒绝了请求', idHeader)
+  }
+  try {
+    const v = (await readBody(res.body, 1024 * 1024)).value as UpstreamVideo
+    if (!v || typeof v !== 'object' || !jobIdOk(v.id)) throw new Error('上游未返回任务 ID')
+    await attachJob(requestId, v.id)
+    try { await touchKeyUsed(key.id) } catch { /* 已记录 */ }
+    const final = await applyStatus(requestId, v)
+    return Response.json({ ...present(v, requestId, model.modelId), ...(final ? { status: final } : {}) }, { headers: { 'Cache-Control': 'no-store', ...idHeader } })
+  } catch (e) {
+    logger.error('视频任务记录失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
+    return review('上游响应无法识别')
+  }
+}
+
+/** 根据上游状态结算：completed 按实际秒数（不超过预扣），failed 退款。返回终态或 null。 */
+async function applyStatus(requestId: string, v: UpstreamVideo): Promise<string | null> {
+  const charge = await findCharge(requestId)
+  if (!charge || charge.status !== 'pending') return null
+  if (v.status === 'failed') { await refundUnits(requestId, '上游生成失败'); return 'failed' }
+  if (v.status !== 'completed') return null
+  const [m] = await db.select({ unit: unitModels.unit }).from(unitModels).where(eq(unitModels.modelId, charge.modelId))
+  const actualSeconds = Number.parseInt(String(v.seconds ?? ''), 10)
+  // 按秒：以上游实际时长为准（不超过预扣）；读不到时长按预扣结算。按条：预扣数量（1）。
+  const units = m?.unit === 'second' && Number.isSafeInteger(actualSeconds) && actualSeconds > 0 ? Math.min(charge.units, actualSeconds) : charge.units
+  await settleUnits(requestId, units)
+  try { await recordUnitUsage(requestId, v.usage) } catch { /* 仅用于核对 */ }
+  return 'completed'
+}
+
+async function ownCharge(req: Request, id: string) {
+  const auth = await authUnitRequest(req); if (auth instanceof Response) return auth
+  const requestId = requestIdOf(id)
+  const charge = requestId ? await findCharge(requestId) : null
+  if (!charge || charge.userId !== auth.user.id || !charge.upstreamJobId || !charge.upstreamRoute) return gatewayError(kind, 404, '视频任务不存在')
+  return charge
+}
+
+export async function retrieveVideo(req: Request, id: string): Promise<Response> {
+  let charge: Awaited<ReturnType<typeof ownCharge>>
+  try { charge = await ownCharge(req, id) } catch { return gatewayError(kind, 503, '服务暂不可用') }
+  if (charge instanceof Response) return charge
+  try {
+    const res = await upstreamCall(charge.upstreamRoute!, { method: 'GET', path: '/v1/videos/' + charge.upstreamJobId, timeoutMs: 30_000 })
+    if (!res.ok) { await res.body?.cancel(); return gatewayError(kind, 503, '暂时查询不到任务状态，请稍后再试', { 'Retry-After': '10' }) }
+    const v = (await readBody(res.body, 1024 * 1024)).value as UpstreamVideo
+    const final = await applyStatus(charge.requestId, v)
+    const now = await findCharge(charge.requestId)
+    // 已退款的任务对外一律显示 failed；已结算才显示 completed。
+    const status = final ?? (now?.status === 'refunded' ? 'failed' : now?.status === 'settled' ? 'completed' : v.status === 'completed' || v.status === 'failed' ? 'in_progress' : v.status)
+    return Response.json({ ...present(v, charge.requestId, charge.modelId), status }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch (e) {
+    logger.error('视频任务查询失败', { requestId: charge.requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
+    return gatewayError(kind, 503, '暂时查询不到任务状态，请稍后再试', { 'Retry-After': '10' })
+  }
+}
+
+export async function downloadVideo(req: Request, id: string): Promise<Response> {
+  let charge: Awaited<ReturnType<typeof ownCharge>>
+  try { charge = await ownCharge(req, id) } catch { return gatewayError(kind, 503, '服务暂不可用') }
+  if (charge instanceof Response) return charge
+  if (charge.status !== 'settled') return gatewayError(kind, 409, '视频尚未生成完成，请先查询任务状态')
+  const variant = new URL(req.url).searchParams.get('variant') ?? 'video'
+  if (!['video', 'thumbnail', 'spritesheet'].includes(variant)) return gatewayError(kind, 400, 'variant 只能是 video、thumbnail 或 spritesheet')
+  try {
+    const res = await upstreamCall(charge.upstreamRoute!, { method: 'GET', path: '/v1/videos/' + charge.upstreamJobId + '/content' + (variant === 'video' ? '' : '?variant=' + variant), timeoutMs: 10 * 60 * 1000 })
+    if (!res.ok || !res.body) { await res.body?.cancel(); return gatewayError(kind, res.status === 404 ? 404 : 503, res.status === 404 ? '视频已过期或不存在' : '暂时无法下载，请稍后再试') }
+    const type = res.headers.get('content-type') ?? 'application/octet-stream'
+    if (!/^(video|image)\/[a-z0-9.+-]+$|^application\/octet-stream$/i.test(type.split(';')[0].trim())) { await res.body.cancel(); return gatewayError(kind, 503, '上游返回的内容类型异常') }
+    return new Response(res.body, { headers: { 'Content-Type': type, 'Cache-Control': 'no-store' } })
+  } catch { return gatewayError(kind, 503, '暂时无法下载，请稍后再试') }
+}
+
+/** 补查：用户不查询时由后台定时结算；超过 24 小时未完成转人工核对。 */
+export async function reconcileVideoJobs(limit = 50) {
+  const rows = await db.select().from(unitCharges).where(and(eq(unitCharges.status, 'pending'), isNotNull(unitCharges.upstreamJobId), lt(unitCharges.updatedAt, new Date(Date.now() - 30_000)))).limit(limit)
+  const out = { checked: 0, settled: 0, refunded: 0, review: 0 }
+  for (const c of rows) {
+    out.checked++
+    try {
+      const res = await upstreamCall(c.upstreamRoute!, { method: 'GET', path: '/v1/videos/' + c.upstreamJobId, timeoutMs: 30_000 })
+      if (res.ok) {
+        const final = await applyStatus(c.requestId, (await readBody(res.body, 1024 * 1024)).value as UpstreamVideo)
+        if (final === 'completed') { out.settled++; continue }
+        if (final === 'failed') { out.refunded++; continue }
+      } else await res.body?.cancel()
+    } catch (e) { logger.error('视频补查失败', { requestId: c.requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' }) }
+    if (Date.now() - c.createdAt.getTime() > JOB_TIMEOUT_MS) { await reviewUnits(c.requestId, '超过 24 小时未完成'); out.review++ }
+    else await db.update(unitCharges).set({ updatedAt: new Date() }).where(eq(unitCharges.requestId, c.requestId))
+  }
+  return out
+}

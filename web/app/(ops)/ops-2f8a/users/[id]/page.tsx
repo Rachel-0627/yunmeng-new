@@ -1,3 +1,4 @@
+import { hasOpsAccess } from '@/lib/auth/ops'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getUserDetail } from '@/lib/db/queries/ops-users'
@@ -7,7 +8,8 @@ import { UserActions } from '@/components/ops/user-actions'
 export const metadata = { title: 'ops · user', robots: { index: false, follow: false } }
 export const dynamic = 'force-dynamic'
 
-const usd = (m: number) => `${m < 0 ? '−' : ''}$${Math.abs(m / 1_000_000).toFixed(Math.abs(m) > 0 && Math.abs(m) < 10_000 ? 4 : 2)}`
+import { formatCny } from '@/lib/money'
+const usd = formatCny
 const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n))
 const dt = (d: Date | null) =>
   d ? new Date(d).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
@@ -17,11 +19,13 @@ const LEDGER_LABEL: Record<string, string> = {
 }
 
 export default async function UserDetail({ params }: { params: Promise<{ id: string }> }) {
+  if (!(await hasOpsAccess())) return null
+
   const { id } = await params
   const [d, me] = await Promise.all([getUserDetail(id), getCurrentUser()])
   if (!d) notFound()
 
-  const balance = d.ledger.reduce((s, r) => s + r.deltaMicroUsd, 0)
+  const balance = d.ledger.reduce((s, r) => s + r.deltaMicroCny, 0)
   const revenue = d.byModel.reduce((s, m) => s + m.revenue, 0)
   const cost = d.byModel.reduce((s, m) => s + m.cost, 0)
   const requests = d.byModel.reduce((s, m) => s + m.requests, 0)
@@ -133,8 +137,8 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
                       <td className="px-3 py-2.5 font-mono text-xs text-[var(--muted)]">{dt(r.createdAt)}</td>
                       <td className="px-3 py-2.5 text-xs">{LEDGER_LABEL[r.type] ?? r.type}</td>
                       <td className="px-3 py-2.5 text-xs text-[var(--muted)]">{r.note ?? '—'}</td>
-                      <td className={`px-3 py-2.5 text-right font-mono text-xs tabular-nums ${r.deltaMicroUsd >= 0 ? 'text-[var(--accent)]' : ''}`}>
-                        {usd(r.deltaMicroUsd)}
+                      <td className={`px-3 py-2.5 text-right font-mono text-xs tabular-nums ${r.deltaMicroCny >= 0 ? 'text-[var(--accent)]' : ''}`}>
+                        {usd(r.deltaMicroCny)}
                       </td>
                     </tr>
                   ))}

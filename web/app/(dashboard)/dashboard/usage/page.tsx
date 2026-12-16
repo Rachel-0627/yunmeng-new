@@ -1,18 +1,20 @@
 import { site } from '@/lib/site'
+import { PageHeader, SectionTitle, card, panel, tableWrap, table, thead, th, td, note } from '@/components/dashboard/ui'
 import { getCurrentUser } from '@/lib/auth'
 import { listUsage, usageByModel, usageTotals } from '@/lib/db/queries/usage'
 import { StatTile, Meter, DailyColumns, ModelBars } from '@/components/dashboard/charts'
 
-export const metadata = { title: `Usage — ${site.name}` }
+export const metadata = { title: `用量 — ${site.name}` }
 
 const DAYS = 30
-const money = (m: number) => (m >= 10_000 ? `$${(m / 1e6).toFixed(2)}` : `$${(m / 1e6).toFixed(4)}`)
+import { formatCny } from '@/lib/money'
+const money = formatCny
 const compact = (n: number) =>
   n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : n >= 1_000 ? `${(n / 1e3).toFixed(1)}K` : String(n)
 
 /** 把有数据的天填进完整的 30 天序列,缺的天补 0 —— 否则柱状图会把时间轴压缩,读起来失真 */
-function fillDays(rows: { day: string; revenueMicroUsd: number }[], days: number) {
-  const byDay = new Map(rows.map((r) => [r.day, r.revenueMicroUsd]))
+function fillDays(rows: { day: string; revenueMicroCny: number }[], days: number) {
+  const byDay = new Map(rows.map((r) => [r.day, r.revenueMicroCny]))
   const out: { day: string; value: number }[] = []
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10)
@@ -35,84 +37,82 @@ export default async function Usage() {
   const promptTotal = totals.input + totals.cacheRead + totals.cacheWrite
   const cacheHitPct = promptTotal > 0 ? (totals.cacheRead / promptTotal) * 100 : 0
 
-  const dayRows = daily.map((d) => ({ day: d.day, revenueMicroUsd: d.revenueMicroUsd }))
+  const dayRows = daily.map((d) => ({ day: d.day, revenueMicroCny: d.revenueMicroCny }))
   const modelRows = byModel.map((m) => ({ model: m.model, value: Number(m.revenue) }))
   const hasData = totals.requests > 0
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Usage</h1>
-      <p className="mt-2 text-sm text-[var(--muted)]">Last {DAYS} days.</p>
+      <PageHeader title="用量" desc={`最近 ${DAYS} 天（UTC 统计日）。`} />
 
       {!hasData ? (
-        <p className="mt-10 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 text-sm text-[var(--muted)]">
-          No usage yet. Once you make requests with an API key, this page shows what you spent, on
-          which models, and how much prompt caching saved you.
+        <p className={`mt-10 ${panel} text-base text-[var(--muted)]`}>
+          暂无用量记录。真实 API 尚未开放。
         </p>
       ) : (
         <>
-          <div className="mt-8 grid gap-4 sm:grid-cols-3">
-            <StatTile label="SPEND" value={money(totals.revenue)} hint={`${totals.requests} requests`} />
+          <div className="mt-8 grid gap-5 sm:grid-cols-3">
+            <StatTile label="消费" value={money(totals.revenue)} hint={`${totals.requests} 次请求`} />
             <StatTile
-              label="TOKENS"
+              label="Token 数量"
               value={compact(promptTotal + totals.output)}
-              hint={`${compact(promptTotal)} in · ${compact(totals.output)} out`}
+              hint={`${compact(promptTotal)} 输入 · ${compact(totals.output)} 输出`}
             />
             <Meter
-              label="CACHE HIT RATE"
+              label="缓存命中率"
               pct={cacheHitPct}
-              hint="Cached input costs one tenth of fresh input."
+              hint="缓存读写费率按各模型独立价格计算。"
             />
           </div>
 
-          <h2 className="mt-12 text-lg font-semibold">Spend per day</h2>
-          <div className="mt-4 rounded-lg border border-[var(--border)] p-5">
+          <SectionTitle className="mt-14">每日消费</SectionTitle>
+          <div className={`mt-5 ${card}`}>
             <DailyColumns rows={fillDays(dayRows, DAYS)} />
           </div>
 
-          <h2 className="mt-12 text-lg font-semibold">Spend by model</h2>
-          <div className="mt-4 rounded-lg border border-[var(--border)] p-5">
+          <SectionTitle className="mt-14">按模型消费</SectionTitle>
+          <div className={`mt-5 ${card}`}>
             <ModelBars rows={modelRows} />
           </div>
 
           {/* 表格孪生体:图上读不到的精确值都在这儿,数值永远不只靠悬停 */}
-          <h2 className="mt-12 text-lg font-semibold">Breakdown</h2>
-          <div className="mt-4 overflow-x-auto rounded-lg border border-[var(--border)]">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead className="bg-[var(--card)] text-left text-xs tracking-wide text-[var(--muted)]">
+          <SectionTitle className="mt-14">消费明细</SectionTitle>
+          <div className={`mt-5 ${tableWrap}`}>
+            <table className={`${table} min-w-[720px]`}>
+              <thead className={thead}>
                 <tr>
-                  <th className="px-4 py-3 font-medium">DAY</th>
-                  <th className="px-4 py-3 font-medium">MODEL</th>
-                  <th className="px-4 py-3 text-right font-medium">REQUESTS</th>
-                  <th className="px-4 py-3 text-right font-medium">INPUT</th>
-                  <th className="px-4 py-3 text-right font-medium">CACHED</th>
-                  <th className="px-4 py-3 text-right font-medium">OUTPUT</th>
-                  <th className="px-4 py-3 text-right font-medium">SPEND</th>
+                  <th className={th}>日期</th>
+                  <th className={th}>模型</th>
+                  <th className={`${th} text-right`}>请求次数</th>
+                  <th className={`${th} text-right`}>输入</th>
+                  <th className={`${th} text-right`}>缓存读取</th><th className={`${th} text-right`}>缓存写入</th>
+                  <th className={`${th} text-right`}>输出</th>
+                  <th className={`${th} text-right`}>消费</th>
                 </tr>
               </thead>
               <tbody>
                 {daily.map((d) => (
                   <tr key={d.id} className="border-t border-[var(--border)]">
-                    <td className="px-4 py-3 font-mono text-xs tabular-nums text-[var(--muted)]">{d.day}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{d.model}</td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">{d.requests}</td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">
+                    <td className={`${td} font-mono text-sm tabular-nums text-[var(--muted)]`}>{d.day}</td>
+                    <td className={`${td} font-mono text-sm`}>{d.model}</td>
+                    <td className={`${td} text-right font-mono tabular-nums`}>{d.requests}</td>
+                    <td className={`${td} text-right font-mono tabular-nums text-[var(--muted)]`}>
                       {compact(d.inputTokens)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--accent)]">
+                    <td className={`${td} text-right font-mono tabular-nums text-[var(--accent)]`}>
                       {compact(d.cacheReadTokens)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">
+                    </td><td className={`${td} text-right font-mono tabular-nums`}>{compact(d.cacheWriteTokens)}</td>
+                    <td className={`${td} text-right font-mono tabular-nums text-[var(--muted)]`}>
                       {compact(d.outputTokens)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">{money(d.revenueMicroUsd)}</td>
+                    <td className={`${td} text-right font-mono tabular-nums`}>{money(d.revenueMicroCny)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-xs text-[var(--muted)]">
-            We record token counts only — never the contents of your prompts or responses.
+          <p className={note}>
+            账单记录 Token 数量与人民币消费。
           </p>
         </>
       )}

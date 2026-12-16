@@ -17,13 +17,13 @@ export const metadata: Metadata = {
     siteName: site.name,
     type: 'website',
   },
-  robots: { index: true, follow: true },
+  robots: { index: false, follow: false },
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
-      lang="en"
+      lang="zh-CN"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col">{children}</body>

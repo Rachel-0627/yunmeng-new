@@ -7,9 +7,9 @@
  *   listPrice 四项用独立数值列 —— 扁平、可直接 SQL 查询和排序
  *   分档和各分组进货价用 jsonb —— 结构是嵌套的,拆成列会爆炸
  *   ⚠️ 这些都是**费率**(每百万 token 多少美元),不是金额。
- *      真实扣款仍然在 calculate.ts 里换算成整数 micro USD,不存浮点金额。
+ *      真实扣款仍然在 calculate.ts 里换算成整数 micro CNY,不存浮点金额。
  */
-import { pgTable, uuid, text, integer, boolean, timestamp, doublePrecision, jsonb, index, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, uuid, text, integer, boolean, timestamp, doublePrecision, numeric, jsonb, index, uniqueIndex } from 'drizzle-orm/pg-core'
 import type { PriceTier, TokenPrices, UpstreamGroup } from '../pricing/types'
 
 const rate = (name: string) => doublePrecision(name).notNull()
@@ -32,9 +32,17 @@ export const models = pgTable(
     recommended: boolean('recommended').notNull().default(false),
     legacy: boolean('legacy').notNull().default(false),
     /** active = 可售;disabled = 下架但保留(历史账单还要查模型名) */
-    status: text('status').notNull().default('active'),
+    status: text('status').notNull().default('disabled'),
     sortOrder: integer('sort_order').notNull().default(100),
 
+    // 国内独立售价：人民币/百万 token，精确十进制；null 表示未配置或不支持。
+    sellInputCny: numeric('sell_input_cny', { precision: 18, scale: 6 }),
+    sellOutputCny: numeric('sell_output_cny', { precision: 18, scale: 6 }),
+    sellCacheReadCny: numeric('sell_cache_read_cny', { precision: 18, scale: 6 }),
+    sellCacheWriteCny: numeric('sell_cache_write_cny', { precision: 18, scale: 6 }),
+    priceVersion: integer('price_version').notNull().default(0),
+    publicPreviewVersion: integer('public_preview_version'), // 仅公开明确批准的价格版本
+    maxPricedPromptTokens: integer('max_priced_prompt_tokens'),
     // ── 官方 list 价(短上下文档) ──
     listInput: rate('list_input'),
     listOutput: rate('list_output'),

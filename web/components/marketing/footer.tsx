@@ -1,31 +1,3 @@
 import Link from 'next/link'
 import { site } from '@/lib/site'
-
-export function Footer() {
-  return (
-    <footer className="mt-24 border-t border-[var(--border)]">
-      <div className="mx-auto max-w-5xl px-5 py-10">
-        <div className="flex flex-wrap items-center justify-between gap-4 text-sm">
-          <span className="font-mono font-semibold">{site.name}</span>
-          <nav className="flex flex-wrap gap-x-5 gap-y-2 text-[var(--muted)]">
-            {[...site.nav, ...site.legalNav].map((i) => (
-              <Link key={i.href} href={i.href} className="hover:text-[var(--fg)]">
-                {i.label}
-              </Link>
-            ))}
-            <a href={`mailto:${site.supportEmail}`} className="hover:text-[var(--fg)]">
-              Contact
-            </a>
-          </nav>
-        </div>
-
-        <p className="mt-6 max-w-3xl text-xs leading-6 text-[var(--muted)]">
-          {site.disclosure}
-        </p>
-        <p className="mt-3 text-xs text-[var(--muted)]">
-          © {new Date().getFullYear()} {site.legalEntity}. All rights reserved.
-        </p>
-      </div>
-    </footer>
-  )
-}
+export function Footer(){return <footer className="border-t border-border"><div className="mx-auto max-w-5xl px-6 py-10 text-[15px]"><div className="flex flex-wrap justify-between gap-4"><strong>{site.name}</strong><nav className="flex gap-4 text-muted">{site.nav.map(n=><Link key={n.href} href={n.href}>{n.label}</Link>)}</nav></div><p className="mt-5 text-xs text-muted">{site.disclosure}</p><p className="mt-2 text-xs text-muted">© {new Date().getFullYear()} 云梦API · 开发预览</p></div></footer>}

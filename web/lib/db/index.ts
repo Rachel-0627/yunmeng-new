@@ -4,30 +4,25 @@
  */
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
-import { env } from '../env'
+import { resolveDatabaseUrl } from './dev-url'
 import * as schema from './schema'
 
-const globalForDb = globalThis as unknown as { __sql?: ReturnType<typeof postgres> }
+const globalForDb = globalThis as unknown as { __yunmengCnySql?: ReturnType<typeof postgres> }
 
 function connectionString(): string {
-  if (!env.DATABASE_URL) {
-    throw new Error(
-      'DATABASE_URL 未配置。营销站不需要数据库,但认证/计费/用量模块需要 —— ' +
-        '请在 Supabase 或 Neon 开一个 Postgres,把连接串填进环境变量。',
-    )
-  }
-  return env.DATABASE_URL
+  return resolveDatabaseUrl()
 }
 
+const url = connectionString()
 const sql =
-  globalForDb.__sql ??
-  postgres(connectionString(), {
-    max: env.NODE_ENV === 'production' ? 10 : 3,
+  globalForDb.__yunmengCnySql ??
+  postgres(url, {
+    max: Number(process.env.YUNMENG_DB_POOL) || (process.env.NODE_ENV === 'production' ? 20 : 3),
     idle_timeout: 20,
     connect_timeout: 10,
   })
 
-if (env.NODE_ENV !== 'production') globalForDb.__sql = sql
+if (process.env.NODE_ENV !== 'production') globalForDb.__yunmengCnySql = sql
 
 export const db = drizzle(sql, { schema })
 export { schema }
