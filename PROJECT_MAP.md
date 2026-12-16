@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- `web/lib/gateway/image-task.ts` — 异步生图：上游先回 202 + task_id 时轮询 `/v1/images/tasks/{id}` 到出图再结算；明确失败退款，超时转人工核对。测试 `web/ops/verify-image-task.ts`。
 - `web/ops/verify-live-meter.ts` — 真实流量用量解析测试：中转站同时给 prompt_tokens/input_tokens 两套字段时，数值一致才接受（`lib/gateway/live-meter.ts` 的 `assertMirror`），不一致仍拒绝转人工对账。
 - deploy/coexist/：新版本在香港服务器与老站 new-api 共存的部署文件。docker-compose.yml（只有网站一个容器 yunmeng-next，加入老站 deploy_edge / deploy_backend 两个网络，内存封顶 400M、连接池 5）；Caddyfile.snippet（追加到老站 Caddyfile 的 beta 子域名一段）；create-db.sh（在老 postgres 容器里建独立账号和库 yunmeng_next，可重复执行）；.env.example；README.md（发布、接入 Caddy、授权管理员、回退步骤）。镜像在 Mac 上用 --platform linux/amd64 构建后传到服务器。
 - 老站 API 密钥迁移：web/lib/migrate/newapi-keys.ts（读 new-api tokens 表，按 "sk-"+key 的 SHA-256 入新站 api_keys，newapi_token_id 防重复；--groups 映射老分组→新产品分组，映射不到/已过期/已禁用的迁为禁用）；ops/migrate-newapi.ts 先迁用户余额再迁密钥；lib/keys.ts 的 extractKey 同时接受 sk-gr- 新密钥、老站 sk- 密钥和老站不带 sk- 的 48 位原串；ops/verify-newapi-db.ts 夹具验收。

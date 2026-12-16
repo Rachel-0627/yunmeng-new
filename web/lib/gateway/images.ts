@@ -13,6 +13,7 @@ import { logger } from '../logger'
 import { clientIp } from './client-ip'
 import { readCredential } from './credentials'
 import { egressFetch } from './egress'
+import { pendingTaskId, pollImageTask } from './image-task'
 import { liveGatewayEnabled } from './route-types'
 import { gatewayError, readBody, upstreamMessage } from './gateway'
 import { NO_USAGE_STATUSES } from './budget'
@@ -103,10 +104,10 @@ export async function handleImages(req: Request): Promise<Response> {
   }
   const upstream = model.upstream!
   const route = unitRouteConfig(upstream)
-  const signal = AbortSignal.timeout(TIMEOUT_MS)
-  let res: Response
+  const started = Date.now(), signal = AbortSignal.timeout(TIMEOUT_MS)
+  let res: Response, credential: string
   try {
-    const credential = await readCredential(upstream.credentialRef)
+    credential = await readCredential(upstream.credentialRef)
     res = await egressFetch(route, { method: 'POST', path: '/v1/images/generations', body: JSON.stringify({ ...parsed.payload, model: upstream.upstreamModel }), signal, credential })
   } catch (e) {
     logger.error('生图上游请求失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
@@ -122,7 +123,10 @@ export async function handleImages(req: Request): Promise<Response> {
   }
   try {
     if (!res.headers.get('content-type')?.includes('application/json')) throw new Error('上游响应不是 JSON')
-    const body = (await readBody(res.body, MAX_RESPONSE_BYTES)).value as { data?: unknown; usage?: unknown }
+    let body = (await readBody(res.body, MAX_RESPONSE_BYTES)).value as { data?: unknown; usage?: unknown }
+    // 异步上游（202 + task_id）：轮询到出图再结算，见 image-task.ts
+    const taskId = pendingTaskId(body)
+    if (taskId) body = await pollImageTask(async (path, ms) => egressFetch(route, { method: 'GET', path, signal: AbortSignal.timeout(ms), credential }), taskId, started + TIMEOUT_MS)
     if (!body || typeof body !== 'object' || !Array.isArray(body.data)) throw new Error('上游响应缺少 data')
     const count = body.data.length
     if (count > parsed.n) throw new Error('上游返回张数超过请求')
