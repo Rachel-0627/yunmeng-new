@@ -15,18 +15,18 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)]">
-      <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2">
-        <span className="font-mono text-xs text-[var(--muted)]">{label ?? 'shell'}</span>
+    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-3">
+        <span className="font-mono text-sm text-[var(--muted)]">{label ?? 'shell'}</span>
         <button
           onClick={copy}
-          className="rounded px-2 py-1 text-xs text-[var(--muted)] transition-colors hover:text-[var(--fg)]"
+          className="rounded-md px-2.5 py-1 text-sm text-[var(--muted)] transition-colors hover:text-[var(--fg)]"
         >
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? '已复制' : '复制'}
         </button>
       </div>
-      <pre className="overflow-x-auto px-4 py-3.5">
-        <code className="font-mono text-[14px] leading-6">{code}</code>
+      <pre className="overflow-x-auto px-6 py-5">
+        <code className="font-mono text-[15px] leading-8">{code}</code>
       </pre>
     </div>
   )

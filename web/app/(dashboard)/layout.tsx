@@ -4,6 +4,7 @@ import { site } from '@/lib/site'
 import { getCurrentUser } from '@/lib/auth'
 import { signOut } from '@/app/actions/auth'
 import { displayName } from '@/lib/auth/identity'
+import { DashboardNav } from '@/components/dashboard/nav'
 
 const NAV = [
   { href: '/dashboard', label: '概览' },
@@ -17,33 +18,28 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const user = await getCurrentUser()
   if (!user) redirect('/login')
 
+  const items = [...NAV, ...(user.role === 'admin' ? [{ href: '/ops-2f8a', label: '运营后台' }] : [])]
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-[var(--border)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <Link href="/dashboard" className="font-mono text-sm font-medium">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 pt-5 pb-2">
+          <Link href="/dashboard" className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
+            <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />
             {site.name}
           </Link>
-          <div className="flex items-center gap-4">
-            <span className="hidden text-xs text-[var(--muted)] sm:inline">{displayName(user)}</span>
+          <div className="flex items-center gap-5">
+            <span className="hidden text-sm text-[var(--muted)] sm:inline">{displayName(user)}</span>
             <form action={signOut}>
-              <button className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">退出登录</button>
+              <button className="rounded-md border border-[var(--border)] px-3.5 py-1.5 text-sm text-[var(--muted)] transition-colors hover:text-[var(--fg)]">
+                退出登录
+              </button>
             </form>
           </div>
         </div>
-        <nav className="mx-auto flex flex-wrap max-w-5xl gap-6 px-5">
-          {[...NAV, ...(user.role === 'admin' ? [{ href: '/ops-2f8a', label: '运营后台' }] : [])].map((n) => (
-            <Link
-              key={n.href}
-              href={n.href}
-              className="-mb-px border-b-2 border-transparent py-2.5 text-sm text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--fg)]"
-            >
-              {n.label}
-            </Link>
-          ))}
-        </nav>
+        <DashboardNav items={items} />
       </header>
-      <main className="mx-auto max-w-5xl px-5 py-10">{children}</main>
+      <main className="mx-auto max-w-5xl px-6 py-12">{children}</main>
     </div>
   )
 }

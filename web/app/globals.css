@@ -52,8 +52,9 @@
   --color-border: var(--border);
   --color-card: var(--card);
   --color-accent: var(--accent);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* 中文回退到各平台的黑体,避免 Windows 默认落到宋体 */
+  --font-sans: var(--font-geist-sans), "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  --font-mono: var(--font-geist-mono), "PingFang SC", "Microsoft YaHei", "Noto Sans Mono CJK SC", monospace;
 }
 
 body {

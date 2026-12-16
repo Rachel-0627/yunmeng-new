@@ -9,6 +9,7 @@ import { isPlaceholderEmail } from '@/lib/auth/identity'
 import { BindEmail } from '@/components/dashboard/bind-email'
 import { ChangePassword } from '@/components/dashboard/change-password'
 import { publicGatewayEnabled } from '@/lib/gateway/gateway'
+import { PageHeader, card, panel, statLabel, statValue } from '@/components/dashboard/ui'
 
 export const metadata = { title: `账户概览 — ${site.name}` }
 
@@ -22,61 +23,49 @@ export default async function Overview() {
     spendSinceMicroCny(user.id, 7),
   ])
 
+  const stats = [
+    { label: '账户余额', value: formatCny(balance), href: '/dashboard/billing', link: '查看充值状态' },
+    { label: '近 7 日消费', value: formatCny(spend7d), href: '/dashboard/usage', link: '查看用量' },
+    { label: '启用的密钥', value: String(keyCount), href: '/dashboard/keys', link: keyCount === 0 ? '查看密钥' : '管理密钥' },
+  ]
+
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">账户概览</h1>
+      <PageHeader title="账户概览" desc="余额、消费和密钥都在这里一目了然。" />
 
       {isPlaceholderEmail(user.email) && (
-        <div className="mt-6">
+        <div className="mt-8">
           <BindEmail username={user.username ?? ''} />
         </div>
       )}
 
-      <div className="mt-6">
+      <div className="mt-8">
         <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />
       </div>
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">账户余额</div>
-          <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">
-            {formatCny(balance)}
+      <div className="mt-8 grid gap-5 sm:grid-cols-3">
+        {stats.map((s) => (
+          <div key={s.label} className={card}>
+            <div className={statLabel}>{s.label}</div>
+            <div className={statValue}>{s.value}</div>
+            <Link
+              href={s.href}
+              className="mt-5 inline-flex items-center gap-1 text-[15px] font-medium text-[var(--accent)] hover:underline hover:underline-offset-4"
+            >
+              {s.link}
+              <span aria-hidden>→</span>
+            </Link>
           </div>
-          <Link
-            href="/dashboard/billing"
-            className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
-          >
-            查看充值状态
-          </Link>
-        </div>
-        <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">近 7 日消费</div>
-          <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">
-            {formatCny(spend7d)}
-          </div>
-          <Link
-            href="/dashboard/usage"
-            className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
-          >
-            查看用量
-          </Link>
-        </div>
-        <div className="rounded-lg border border-[var(--border)] p-5">
-          <div className="text-xs tracking-wide text-[var(--muted)]">启用的密钥</div>
-          <div className="mt-2 font-mono text-3xl font-semibold tabular-nums">{keyCount}</div>
-          <Link
-            href="/dashboard/keys"
-            className="mt-3 inline-block text-sm text-[var(--accent)] underline underline-offset-2"
-          >
-            {keyCount === 0 ? '查看密钥' : '管理密钥'}
-          </Link>
-        </div>
+        ))}
       </div>
 
       {!publicGatewayEnabled() && (
-        <div className="mt-10 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5">
-          <h2 className="text-sm font-semibold">服务状态</h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">API 暂未开放，开放后即可调用。</p>
+        <div className={`mt-10 ${panel}`}>
+          <h2 className="flex items-center gap-2.5 text-lg font-semibold">
+            <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-amber-500" />
+            服务状态
+          </h2>
+          <p className="mt-2.5 text-base leading-7 text-[var(--muted)]">API 暂未开放，开放后即可调用。</p>
         </div>
       )}
 
