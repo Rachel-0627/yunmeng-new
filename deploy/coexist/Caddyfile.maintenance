@@ -1,0 +1,42 @@
+# 三个子域名,各管各的。Caddy 自动申请并续期 Let's Encrypt 证书。
+
+{
+	email {$ACME_EMAIL}
+}
+
+# 通用安全响应头
+(secure) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# 切换维护中：营销站照常，控制台与 API 暂停（老站容器仍在运行）
+yunmengapi.com, www.yunmengapi.com {
+	import secure
+	reverse_proxy web:3001
+	encode gzip zstd
+}
+
+console.yunmengapi.com, api.yunmengapi.com {
+	import secure
+	header Retry-After "900"
+	header Content-Type "text/plain; charset=utf-8"
+	respond "云梦API 正在升级维护，约 15 分钟后恢复。Service under maintenance, back in about 15 minutes." 503
+}
+
+beta.yunmengapi.com {
+	import secure
+	encode gzip
+	reverse_proxy yunmeng-next:3000 {
+		flush_interval -1
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+}

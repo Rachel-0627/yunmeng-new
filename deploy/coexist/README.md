@@ -39,3 +39,14 @@ cd /opt/yunmeng-next && sudo docker compose up -d   # 启动时自动建表/迁�
 2. 服务器上把老库拷一份成 `newapi_snapshot`（属主 yunmeng_next，pg_dump --no-owner），然后
    `bash run-migrate-newapi.sh --groups=老分组:新分组,…`（演练），确认后加 `--apply`。可重复执行，不会重复导入。
 3. 用完 `DROP DATABASE newapi_snapshot`。
+
+## 正式切换（2026-12-16 已执行）
+
+1. `Caddyfile.maintenance`：营销站照常，console / api 返回 503 维护页；先备份现有 Caddyfile（`Caddyfile.bak-cutover-时间`）。
+2. 备份两个库到 `/opt/yunmeng/backups/`（pg_dump -Fc，root 600）。
+3. 停 yunmeng-next，清掉演练迁移的数据（只留管理员账号和分组 / 价格 / 路由 / 上游 Key 配置）。
+4. 老库拷成 `newapi_snapshot`，`bash run-migrate-newapi.sh`（演练）→ `--apply`（用户、余额、密钥、未用卡密），删掉 snapshot。
+5. `.env`：`APP_URL=https://yunmengapi.com`，`YUNMENG_PUBLIC_GATEWAY=on`，`YUNMENG_LIVE_GATEWAY=on`，重建容器。
+6. `Caddyfile.cutover` 覆盖 Caddyfile（保持 inode），`caddy reload`。yunmengapi.com 与 api. 指向新站；www、console、beta 跳转。
+
+**回退**：`sudo sh -c "cat Caddyfile.bak-cutover-时间 > Caddyfile"` 后 `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`。老站容器一直在运行。注意切换后新站上的消费和充值不会回到老站。

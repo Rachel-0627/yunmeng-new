@@ -1,0 +1,44 @@
+# 三个子域名,各管各的。Caddy 自动申请并续期 Let's Encrypt 证书。
+
+{
+	email {$ACME_EMAIL}
+}
+
+# 通用安全响应头
+(secure) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# 2026-12-16 正式切换到新版本（yunmeng-next）。老站容器保留用于回退：
+# 回退 = 用切换前的备份 Caddyfile.bak-cutover-* 覆盖本文件，再 caddy reload。
+yunmengapi.com, api.yunmengapi.com {
+	import secure
+	encode gzip
+	# 流式响应不缓冲
+	reverse_proxy yunmeng-next:3000 {
+		flush_interval -1
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+}
+
+www.yunmengapi.com {
+	redir https://yunmengapi.com{uri} permanent
+}
+
+# 老站控制台（new-api 界面）已下线，统一去新站登录
+console.yunmengapi.com {
+	redir https://yunmengapi.com/login 302
+}
+
+beta.yunmengapi.com {
+	redir https://yunmengapi.com{uri} 302
+}
