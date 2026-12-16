@@ -13,6 +13,9 @@ import { findUserForLogin, displayName, isPlaceholderEmail } from '../lib/auth/i
 import { migrateNewapi, quotaToMicroCny } from '../lib/migrate/newapi'
 import { getBalanceMicroCny } from '../lib/credits'
 import { verifyPassword } from '../lib/auth/password'
+import { migrateNewapiCards } from '../lib/migrate/newapi-cards'
+import { redeemCode, hashCode } from '../lib/billing/redeem'
+import { redeemBatches, redeemCodes } from '../lib/db/schema-redeem'
 const target = new URL(process.env.YUNMENG_CNY_DEV_DATABASE_URL!)
 const fixture = 'yunmeng_newapi_fixture'
 async function main() {
@@ -24,6 +27,8 @@ async function main() {
   const s = randomUUID().slice(0, 8), base = 900_000_000 + Math.floor(Math.random() * 1_000_000)
   const clashOwner = randomUUID(), clashEmail = 'clash-' + s + '@test.local'
   const hash = bcrypt.hashSync('old-pass-123', 10)
+  const hex = () => randomUUID().replace(/-/g, '')
+  const cards = [hex(), hex(), hex(), hex(), hex()]
   try {
     await old.unsafe(`create table users (id bigserial primary key, username text unique, password text not null, display_name text, role bigint default 1, status bigint default 1, email text, quota bigint default 0, used_quota bigint default 0, "group" varchar(64) default 'default', deleted_at timestamptz, created_at bigint)`)
     await old`insert into users (id, username, password, email, role, status, quota, created_at) values
@@ -92,11 +97,28 @@ async function main() {
     const again = await migrateNewapi(old, { apply: true })
     assert.equal(again.credited, 0); assert.equal(again.created, 0); assert.equal(again.existing, 6)
     assert.equal(await getBalanceMicroCny(ua.id), 10_000_000)
-    console.log('newapi migration: dry run, quota→CNY 1:1, bcrypt login, username login + placeholder email, email-taken fallback, deleted skip, idempotent credit, legacy keys (hash, group map, expired/disabled, bare key) passed')
+    // 未使用卡密：只迁未用、未删、未过期的；原卡号（大小写、空格不敏感）在新站兑换；幂等
+    await old.unsafe(`create table redemptions (id bigserial primary key, user_id bigint, key char(32), status bigint default 1, name text, quota bigint default 100, created_time bigint, redeemed_time bigint, used_user_id bigint, deleted_at timestamptz, expired_time bigint default 0)`)
+    await old`insert into redemptions (key, status, quota, expired_time, deleted_at) values
+      (${cards[0]}, 1, 50000000, 0, null), (${cards[1]}, 1, 25000000, 0, null), (${cards[2]}, 1, 50000000, 1700000000, null),
+      (${cards[3]}, 3, 50000000, 0, null), (${cards[4]}, 1, 50000000, 0, now())`
+    const dryCards = await migrateNewapiCards(old, { apply: false })
+    assert.deepEqual([dryCards.unused, dryCards.created, dryCards.invalid, dryCards.totalYuan], [2, 2, 0, '150.00'])
+    const runCards = await migrateNewapiCards(old, { apply: true })
+    assert.equal(runCards.created, 2)
+    const r1 = await redeemCode(ua.id, ' ' + cards[0].toUpperCase().replace(/(.{8})/g, '$1 ') + ' ')
+    assert.equal(r1.amountMicroCny, 100_000_000)
+    await assert.rejects(redeemCode(ua.id, cards[0]), /已兑换过/)
+    await assert.rejects(redeemCode(ua.id, cards[3]), /无效/)
+    const cardsAgain = await migrateNewapiCards(old, { apply: true })
+    assert.deepEqual([cardsAgain.created, cardsAgain.existing], [0, 2])
+    console.log('newapi migration: dry run, quota→CNY 1:1, bcrypt login, username login + placeholder email, email-taken fallback, deleted skip, idempotent credit, legacy keys (hash, group map, expired/disabled, bare key), unused cards passed')
   } finally {
     const migrated = (await db.select({ id: users.id }).from(users).where(inArray(users.newapiUserId, [base + 1, base + 2, base + 3, base + 4, base + 5, base + 6, base + 7]))).map(r => r.id)
     const all = [...migrated, clashOwner]
     await db.delete(apiKeys).where(inArray(apiKeys.userId, all)); await db.delete(creditLedger).where(inArray(creditLedger.userId, all)); await db.delete(users).where(inArray(users.id, all))
+    const codeRows = await db.select({ id: redeemCodes.id, batchId: redeemCodes.batchId }).from(redeemCodes).where(inArray(redeemCodes.codeHash, cards.map(c => hashCode(c))))
+    if (codeRows.length) { await db.delete(redeemCodes).where(inArray(redeemCodes.id, codeRows.map(r => r.id))); await db.delete(redeemBatches).where(inArray(redeemBatches.id, [...new Set(codeRows.map(r => r.batchId))])) }
     await old.end(); await admin.unsafe('drop database if exists ' + fixture); await admin.end()
   }
 }

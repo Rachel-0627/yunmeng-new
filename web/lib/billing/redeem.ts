@@ -1,7 +1,7 @@
 /**
  * 3C 卡密充值。
  * 格式 YM-XXXX-XXXX-XXXX-XXXX（Crockford Base32，80 位随机），去掉易混字符；输入时忽略大小写、空格和连字符。
- * 库里只存 SHA-256 与尾号。兑换在用户锁内：校验 → 标记已用 → 写充值流水，同一事务，重复兑换只成功一次。
+ * 也接受老站迁来的 32 位十六进制卡号。库里只存 SHA-256 与尾号。兑换在用户锁内：校验 → 标记已用 → 写充值流水，同一事务，重复兑换只成功一次。
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { and, eq, sql } from 'drizzle-orm'
@@ -14,7 +14,15 @@ export function normalizeCode(input: string) {
   const s = input.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
   return s.startsWith('YM') ? s.slice(2) : s
 }
+/** 老站 new-api 的兑换码是 32 位十六进制，迁过来的未使用卡密按原卡号兑换（见 lib/migrate/newapi-cards.ts）。 */
+const LEGACY_HEX = /^[0-9a-f]{32}$/
+export function legacyCodeBody(input: string): string | null {
+  const raw = input.replace(/\s/g, '').toLowerCase()
+  return LEGACY_HEX.test(raw) ? raw : null
+}
 export function hashCode(input: string) {
+  const legacy = legacyCodeBody(input)
+  if (legacy) return createHash('sha256').update('yunmeng-redeem-legacy:' + legacy).digest('hex')
   const body = normalizeCode(input)
   if (!/^[0-9A-HJKMNP-TV-Z]{16}$/.test(body)) throw new Error('卡密格式不正确')
   return createHash('sha256').update('yunmeng-redeem:' + body).digest('hex')

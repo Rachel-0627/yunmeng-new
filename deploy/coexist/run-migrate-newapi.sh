@@ -6,6 +6,6 @@ sudo docker run --rm --network deploy_backend --env-file .env -e YUNMENG_DEPLOY_
 python3 - <<'PY'
 import json
 s=open('/tmp/mig.log').read(); j=json.loads(s[s.index('{',s.index('：')):])
-print(j['users']); k=j['keys']; k.pop('byGroup'); print(k)
+print(j['users']); k=j['keys']; k.pop('byGroup'); print(k); print('cards', j.get('cards'))
 PY
 rm -f /tmp/mig.log
