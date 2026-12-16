@@ -47,7 +47,7 @@ export default async function Usage() {
 
       {!hasData ? (
         <p className="mt-10 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 text-sm text-[var(--muted)]">
-          暂无用量记录。真实 API 尚未开放。
+          暂无用量记录。
         </p>
       ) : (
         <>

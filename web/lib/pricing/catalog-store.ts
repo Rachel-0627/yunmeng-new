@@ -4,7 +4,7 @@ import { models } from '../db/schema-models'
 import { readCnyPrices } from './cny-store'
 import { publicPrice, type PublicPrice } from './catalog'
 export async function listPublicPrices():Promise<PublicPrice[]>{
- const rows=await db.select({modelId:models.modelId,displayName:models.displayName,priceVersion:models.priceVersion,publicPreviewVersion:models.publicPreviewVersion,sellInputCny:models.sellInputCny,sellOutputCny:models.sellOutputCny,sellCacheReadCny:models.sellCacheReadCny,sellCacheWriteCny:models.sellCacheWriteCny}).from(models).where(sql`${models.publicPreviewVersion} = ${models.priceVersion} and ${models.priceVersion} > 0`).orderBy(models.modelId)
+ const rows=await db.select({modelId:models.modelId,displayName:models.displayName,priceVersion:models.priceVersion,publicPreviewVersion:models.publicPreviewVersion,status:models.status,sellInputCny:models.sellInputCny,sellOutputCny:models.sellOutputCny,sellCacheReadCny:models.sellCacheReadCny,sellCacheWriteCny:models.sellCacheWriteCny}).from(models).where(sql`${models.priceVersion} > 0 and (${models.publicPreviewVersion} = ${models.priceVersion} or ${models.status} = 'active')`).orderBy(models.modelId)
  return rows.flatMap(r=>{const p=publicPrice(r);return p?[p]:[]})
 }
 /** 仅改变展示授权，整批提交，不改变价格、路由或真实上架。 */
