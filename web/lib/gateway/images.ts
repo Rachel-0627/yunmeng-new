@@ -14,6 +14,7 @@ import { clientIp } from './client-ip'
 import { readCredential } from './credentials'
 import { egressFetch } from './egress'
 import { pendingTaskId, pollImageTask } from './image-task'
+import { rewriteImageUrls } from './image-link'
 import { liveGatewayEnabled } from './route-types'
 import { gatewayError, readBody, upstreamMessage } from './gateway'
 import { NO_USAGE_STATUSES } from './budget'
@@ -130,11 +131,14 @@ export async function handleImages(req: Request): Promise<Response> {
     if (!body || typeof body !== 'object' || !Array.isArray(body.data)) throw new Error('上游响应缺少 data')
     const count = body.data.length
     if (count > parsed.n) throw new Error('上游返回张数超过请求')
+    // 图片链接改成本站地址，不暴露上游（见 image-link.ts）
+    const { data, foreign } = rewriteImageUrls(body.data, upstream.origin, model.modelId, process.env.APP_URL ?? '')
+    if (foreign) logger.error('生图链接非上游同源，未改写', { requestId, foreign })
     // 先结算后交付：少出的张数立即退差，0 张全额退款。
     await settleUnits(requestId, count)
     try { await recordUnitUsage(requestId, body.usage) } catch { /* 仅用于成本核对 */ }
     try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
-    return Response.json({ ...body, model: parsed.model }, { headers: { 'Cache-Control': 'no-store', ...idHeader } })
+    return Response.json({ ...body, data, model: parsed.model }, { headers: { 'Cache-Control': 'no-store', ...idHeader } })
   } catch (e) {
     logger.error('生图结算失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
     return review('响应无法计量')

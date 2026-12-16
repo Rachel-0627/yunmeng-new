@@ -90,12 +90,16 @@ export function upstreamAuthHeaders(credential: string, style: RouteAuth): Recor
 const agent = new Agent({ keepAlive: true, maxSockets: 512, timeout: 15 * 60 * 1000 })
 const DROP_RESPONSE_HEADERS = new Set(['set-cookie', 'connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding'])
 
-export type EgressInit = { method: 'GET' | 'POST'; path: string; headers?: Record<string, string>; body?: string; signal: AbortSignal; credential: string }
+export type EgressInit = { method: 'GET' | 'POST'; path: string; headers?: Record<string, string>; body?: string; signal: AbortSignal; credential: string; download?: boolean }
+/** 上游接口路径只允许 /v1/…；下载（如生图结果链接）放宽到同源任意路径 + 查询串，但只许 GET。 */
+const API_PATH = /^\/v1\/[A-Za-z0-9/_.-]{1,160}(\?variant=(video|thumbnail|spritesheet))?$/
+const DOWNLOAD_PATH = /^\/[A-Za-z0-9/_.-]{1,200}(\?[A-Za-z0-9_.~%=&+-]{0,2048})?$/
 
 /** 发起一次真实上游请求；返回的 Response 状态码原样保留，由调用方判断。 */
 export async function egressFetch(config: RouteConfig, init: EgressInit): Promise<Response> {
   const grant = authorizeEgress(config)
-  if (!/^\/v1\/[A-Za-z0-9/_.-]{1,160}(\?variant=(video|thumbnail|spritesheet))?$/.test(init.path) || init.path.includes('..')) throw new Error('上游路径无效')
+  const pathOk = init.download ? init.method === 'GET' && init.body === undefined && DOWNLOAD_PATH.test(init.path) : API_PATH.test(init.path)
+  if (!pathOk || init.path.includes('..')) throw new Error('上游路径无效')
   const url = new URL(grant.origin)
   const address = await resolvePinned(url.hostname)
   init.signal.throwIfAborted()
