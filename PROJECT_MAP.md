@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- `web/ops/verify-live-meter.ts` — 真实流量用量解析测试：中转站同时给 prompt_tokens/input_tokens 两套字段时，数值一致才接受（`lib/gateway/live-meter.ts` 的 `assertMirror`），不一致仍拒绝转人工对账。
 - deploy/coexist/：新版本在香港服务器与老站 new-api 共存的部署文件。docker-compose.yml（只有网站一个容器 yunmeng-next，加入老站 deploy_edge / deploy_backend 两个网络，内存封顶 400M、连接池 5）；Caddyfile.snippet（追加到老站 Caddyfile 的 beta 子域名一段）；create-db.sh（在老 postgres 容器里建独立账号和库 yunmeng_next，可重复执行）；.env.example；README.md（发布、接入 Caddy、授权管理员、回退步骤）。镜像在 Mac 上用 --platform linux/amd64 构建后传到服务器。
 - 老站 API 密钥迁移：web/lib/migrate/newapi-keys.ts（读 new-api tokens 表，按 "sk-"+key 的 SHA-256 入新站 api_keys，newapi_token_id 防重复；--groups 映射老分组→新产品分组，映射不到/已过期/已禁用的迁为禁用）；ops/migrate-newapi.ts 先迁用户余额再迁密钥；lib/keys.ts 的 extractKey 同时接受 sk-gr- 新密钥、老站 sk- 密钥和老站不带 sk- 的 48 位原串；ops/verify-newapi-db.ts 夹具验收。
 - 老站用户名登录：users.username（drizzle-cny/0002_legacy_username.sql，唯一索引）；lib/auth/identity.ts（占位邮箱 legacy-<老站ID>@users.invalid、displayName 界面显示用户名、findUserForLogin 邮箱或用户名查人）；登录框改为"邮箱或用户名"（components/auth/credentials-form.tsx mode=login）；app/actions/account.ts + components/dashboard/bind-email.tsx 让占位邮箱的老用户在概览页输入密码补填邮箱；lib/migrate/newapi.ts 不再跳过无邮箱用户（用户名是邮箱就用它，否则占位；邮箱被占用改用占位）。
