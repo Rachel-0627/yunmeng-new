@@ -14,10 +14,20 @@ type Obj = Record<string, unknown>
 const int = (v: unknown, name: string) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('用量字段无效：' + name); return v }
 const optInt = (v: unknown, name: string) => v === undefined || v === null ? 0 : int(v, name)
 
+/**
+ * 一些中转站（new-api 系）会在 usage 里同时给两套字段名。只有另一套字段与本协议字段**数值完全一致**
+ * （或缓存写入/读取为 0）时才接受；任何不一致仍按"混合协议用量"拒绝，转人工对账，绝不猜。
+ */
+export function assertMirror(u: Obj, expected: Record<string, number>) {
+  for (const [k, v] of Object.entries(expected)) {
+    if (!(k in u) || u[k] === null) continue
+    if (typeof u[k] !== 'number' || u[k] !== v) throw new Error('混合协议用量')
+  }
+}
 export function chatUsage(raw: unknown): TokenUsage {
   const u = object(raw)
-  if ('input_tokens' in u || 'cache_creation_input_tokens' in u) throw new Error('混合协议用量')
   const prompt = int(u.prompt_tokens, 'prompt_tokens'), output = int(u.completion_tokens, 'completion_tokens')
+  assertMirror(u, { input_tokens: prompt, output_tokens: output, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 })
   const cached = u.prompt_tokens_details == null ? 0 : optInt(object(u.prompt_tokens_details).cached_tokens, 'cached_tokens')
   if (cached > prompt) throw new Error('缓存用量超过输入总量')
   return { input: prompt - cached, cacheRead: cached, cacheWrite: 0, output }
@@ -29,8 +39,8 @@ export function anthropicUsage(raw: unknown): TokenUsage {
 }
 export function responsesUsage(raw: unknown): TokenUsage {
   const u = object(raw)
-  if ('prompt_tokens' in u) throw new Error('混合协议用量')
   const input = int(u.input_tokens, 'input_tokens'), output = int(u.output_tokens, 'output_tokens')
+  assertMirror(u, { prompt_tokens: input, completion_tokens: output })
   const cached = u.input_tokens_details == null ? 0 : optInt(object(u.input_tokens_details).cached_tokens, 'cached_tokens')
   if (cached > input) throw new Error('缓存用量超过输入总量')
   return { input: input - cached, cacheRead: cached, cacheWrite: 0, output }
