@@ -1,6 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
-- `web/lib/pricing/unit-catalog.ts` + `web/components/marketing/unit-price-table.tsx` — 价格页「生图与视频」在售价格表。价格页规则：在售模型（status=active）自动公开并标「在售」，未在售的仍需后台「公开价格预览」。注册页、文档页、状态页、余额提醒的「开发环境 / 未开放」文字改为跟随 YUNMENG_PUBLIC_GATEWAY。
+- `web/lib/pricing/unit-catalog.ts`（查库）+ `unit-label.ts`（纯展示）+ `web/components/marketing/unit-price-table.tsx` — 价格页「生图与视频」作为单独分类，跟随分类筛选和搜索。价格页规则：在售模型（status=active）自动公开并标「在售」，未在售的仍需后台「公开价格预览」。注册页、文档页、状态页、余额提醒的「开发环境 / 未开放」文字改为跟随 YUNMENG_PUBLIC_GATEWAY。
 - `deploy/coexist/Caddyfile.maintenance` / `Caddyfile.cutover` — 正式切换用的两版 Caddy 配置（维护页、切到新站），步骤与回退见 `deploy/coexist/README.md`。
 - `web/lib/migrate/newapi-cards.ts` — 迁移老站没用过的兑换码（未删、未过期），每种面额一个批次；`lib/billing/redeem.ts` 兑换时认老站 32 位十六进制原卡号。已接入 `ops/migrate-newapi.ts`，测试在 `ops/verify-newapi-db.ts`。
 - `web/app/actions/password.ts` + `web/components/dashboard/change-password.tsx` + `web/components/ops/reset-password.tsx` — 密码：用户在账户概览自己改密码；后台用户详情页「重置密码」生成 12 位临时密码（只显示一次）。`web/lib/card-shop.ts` — 充值页「去购买卡密」按钮地址（环境变量 YUNMENG_CARD_SHOP_URL）。账户概览「开发环境」提示改为只在 API 未开放时显示。
