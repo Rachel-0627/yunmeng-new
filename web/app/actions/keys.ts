@@ -95,7 +95,10 @@ export async function deleteKey(formData: FormData): Promise<void> {
   revalidatePath('/dashboard/keys')
 }
 
-/** 启用/禁用。禁用后网关立刻拒绝该 key(findActiveKeyByHash 只查 active)。 */
+/**
+ * 启用/禁用。禁用后网关立刻拒绝该 key(findActiveKeyByHash 只查 active)。
+ * 启用时分组必须是当前可购买的:老站迁来的密钥分组是老站名字,要先用 chooseKeyGroup 选新分组。
+ */
 export async function toggleKey(formData: FormData): Promise<void> {
   const user = await getCurrentUser()
   if (!user) return
@@ -103,10 +106,37 @@ export async function toggleKey(formData: FormData): Promise<void> {
   const next = formData.get('next') === 'active' ? 'active' : 'disabled'
   if (!z.uuid().safeParse(id).success) return
 
+  if (next === 'active') {
+    const [k] = await db.select({ group: apiKeys.productGroup }).from(apiKeys).where(and(eq(apiKeys.id, id), eq(apiKeys.userId, user.id)))
+    if (!k || !(await liveGroups()).some((g) => g.id === k.group)) return
+  }
   await db
     .update(apiKeys)
     .set({ status: next })
     .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, user.id)))
   logger.info('切换 API key 状态', { userId: user.id, status: next })
+  revalidatePath('/dashboard/keys')
+}
+
+/**
+ * 老站迁来的密钥:老站分组和新站对不上,由用户自己选一个新分组并启用。密钥本身不变,客户端不用改配置。
+ * 只对分组不是当前可购买分组的密钥生效(正常新建的密钥分组不在这里改)。
+ */
+export async function chooseKeyGroup(formData: FormData): Promise<void> {
+  const user = await getCurrentUser()
+  if (!user) return
+  const id = String(formData.get('id') ?? '')
+  if (!z.uuid().safeParse(id).success) return
+  const groups = await liveGroups()
+  const group = groups.find((g) => g.id === String(formData.get('group') ?? ''))
+  if (!group) return
+
+  const [k] = await db.select({ group: apiKeys.productGroup }).from(apiKeys).where(and(eq(apiKeys.id, id), eq(apiKeys.userId, user.id)))
+  if (!k || groups.some((g) => g.id === k.group)) return
+  await db
+    .update(apiKeys)
+    .set({ productGroup: group.id, status: 'active' })
+    .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, user.id)))
+  logger.info('老密钥选择分组', { userId: user.id, group: group.id })
   revalidatePath('/dashboard/keys')
 }

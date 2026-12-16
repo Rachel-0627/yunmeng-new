@@ -1,13 +1,12 @@
 import { site } from '@/lib/site'
 import { getCurrentUser } from '@/lib/auth'
 import { listKeys } from '@/lib/db/queries/keys'
-import { deleteKey, toggleKey } from '@/app/actions/keys'
+import { chooseKeyGroup, deleteKey, toggleKey } from '@/app/actions/keys'
 import { getGroups, liveGroups } from '@/lib/pricing/groups'
 import { CreateKey } from '@/components/dashboard/create-key'
 import { getBalanceMicroCny } from '@/lib/credits'
 import { spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { LowBalance } from '@/components/dashboard/low-balance'
-import type { ProductGroupId } from '@/lib/pricing/types'
 
 export const metadata = { title: `API 密钥 — ${site.name}` }
 
@@ -26,6 +25,8 @@ export default async function Keys() {
   const open = process.env.YUNMENG_PUBLIC_GATEWAY === 'on'
   const live = open ? await liveGroups() : []
   const nameOf = (id: string) => allGroups.find((g) => g.id === id)?.displayName ?? id
+  // 老站迁来的密钥分组是老站名字,不在当前可购买分组里:让用户自己选一个新分组再启用
+  const needsGroup = (group: string) => !live.some((g) => g.id === group)
 
   return (
     <>
@@ -72,22 +73,32 @@ export default async function Keys() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="rounded bg-[var(--accent)]/12 px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent)]">
-                      {nameOf(k.productGroup)}
-                    </span>
+                    {open && live.length > 0 && needsGroup(k.productGroup) ? (
+                      <form action={chooseKeyGroup} className="flex items-center gap-2">
+                        <input type="hidden" name="id" value={k.id} />
+                        <select name="group" aria-label="选择分组" className="rounded border border-[var(--border)] bg-transparent px-1.5 py-0.5 text-xs">
+                          {live.map((g) => <option key={g.id} value={g.id}>{g.displayName}</option>)}
+                        </select>
+                        <button className="text-xs text-[var(--accent)] underline underline-offset-2">选分组并启用</button>
+                      </form>
+                    ) : (
+                      <span className="rounded bg-[var(--accent)]/12 px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent)]">
+                        {nameOf(k.productGroup)}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-[var(--muted)]">{k.keyPrefix}</td>
                   <td className="px-4 py-3 text-[var(--muted)]">{fmtDate(k.createdAt)}</td>
                   <td className="px-4 py-3 text-[var(--muted)]">{fmtDate(k.lastUsedAt)}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-3">
-                      <form action={toggleKey}>
+                      {!(k.status !== 'active' && needsGroup(k.productGroup)) && <form action={toggleKey}>
                         <input type="hidden" name="id" value={k.id} />
                         <input type="hidden" name="next" value={k.status === 'active' ? 'disabled' : 'active'} />
                         <button className="text-xs text-[var(--muted)] underline underline-offset-2 hover:text-[var(--fg)]">
                           {k.status === 'active' ? '禁用' : '启用'}
                         </button>
-                      </form>
+                      </form>}
                       <form action={deleteKey}>
                         <input type="hidden" name="id" value={k.id} />
                         <button className="text-xs text-red-500 underline underline-offset-2">删除</button>
