@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { pendingTaskId, pollImageTask, type TaskFetcher } from '../lib/gateway/image-task'
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } })
 const noSleep = async () => {}
-const seq = (rs: (() => Response)[]): TaskFetcher & { paths: string[] } => { const paths: string[] = []; let i = 0; const f = (async (p: string) => { paths.push(p); return rs[Math.min(i++, rs.length - 1)]() }) as TaskFetcher & { paths: string[] }; f.paths = paths; return f }
+const seq = (rs: (() => Response)[]) => { const paths: string[] = []; let i = 0; const f: TaskFetcher = async (p: string) => { paths.push(p); return rs[Math.min(i++, rs.length - 1)]() }; return Object.assign(f, { paths }) }
 async function main() {
   assert.equal(pendingTaskId({ id: 'aiimg_1_a', task_id: 'aiimg_1_a', status: 'queued', data: [] }), 'aiimg_1_a')
   assert.equal(pendingTaskId({ task_id: 'x1', status: 'success', deduplicated: true, data: [] }), 'x1')
