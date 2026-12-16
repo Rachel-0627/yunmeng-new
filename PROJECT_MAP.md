@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- `web/app/actions/password.ts` + `web/components/dashboard/change-password.tsx` + `web/components/ops/reset-password.tsx` — 密码：用户在账户概览自己改密码；后台用户详情页「重置密码」生成 12 位临时密码（只显示一次）。`web/lib/card-shop.ts` — 充值页「去购买卡密」按钮地址（环境变量 YUNMENG_CARD_SHOP_URL）。账户概览「开发环境」提示改为只在 API 未开放时显示。
 - `web/lib/gateway/image-link.ts` + `image-file.ts` + `web/app/v1/images/file/[token]/route.ts` — 生图链接转发：上游图片地址改写成本站 `/v1/images/file/{加密token}`（24 小时有效），用户下载时本站向上游取图转发，不暴露上游。测试 `web/ops/verify-image-link.ts`。
 - `web/lib/gateway/image-task.ts` — 异步生图：上游先回 202 + task_id 时轮询 `/v1/images/tasks/{id}` 到出图再结算；明确失败退款，超时转人工核对。测试 `web/ops/verify-image-task.ts`。
 - `web/ops/verify-live-meter.ts` — 真实流量用量解析测试：中转站同时给 prompt_tokens/input_tokens 两套字段时，数值一致才接受（`lib/gateway/live-meter.ts` 的 `assertMirror`），不一致仍拒绝转人工对账。

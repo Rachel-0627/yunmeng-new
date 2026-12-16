@@ -3,6 +3,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { getBalanceMicroCny } from '@/lib/credits'
 import { listLedger, listOrders } from '@/lib/db/queries/ledger'
 import { Topup } from '@/components/dashboard/topup'
+import { cardShopUrl } from '@/lib/card-shop'
 
 export const metadata = { title: `账单 — ${site.name}` }
 
@@ -39,7 +40,7 @@ export default async function Billing() {
 
       <h2 className="mt-10 text-lg font-semibold">卡密充值</h2>
       <div className="mt-4">
-        <Topup />
+        <Topup shopUrl={cardShopUrl()} />
       </div>
 
       {pending.length > 0 && (

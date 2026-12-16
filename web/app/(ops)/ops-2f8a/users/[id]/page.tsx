@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { getUserDetail } from '@/lib/db/queries/ops-users'
 import { getCurrentUser } from '@/lib/auth'
 import { UserActions } from '@/components/ops/user-actions'
+import { ResetPassword } from '@/components/ops/reset-password'
 
 export const metadata = { title: 'ops · user', robots: { index: false, follow: false } }
 export const dynamic = 'force-dynamic'
@@ -48,6 +49,8 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
         </div>
         <UserActions userId={d.user.id} email={d.user.email} status={d.user.status} isSelf={me?.id === d.user.id} />
       </div>
+
+      {me?.id !== d.user.id && <div className="mt-4"><ResetPassword userId={d.user.id} /></div>}
 
       <div className="mt-8 grid gap-4 sm:grid-cols-4">
         {[

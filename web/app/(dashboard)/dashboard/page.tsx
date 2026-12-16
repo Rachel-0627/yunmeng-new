@@ -7,6 +7,8 @@ import { formatCny } from '@/lib/money'
 import { site } from '@/lib/site'
 import { isPlaceholderEmail } from '@/lib/auth/identity'
 import { BindEmail } from '@/components/dashboard/bind-email'
+import { ChangePassword } from '@/components/dashboard/change-password'
+import { publicGatewayEnabled } from '@/lib/gateway/gateway'
 
 export const metadata = { title: `账户概览 — ${site.name}` }
 
@@ -71,12 +73,18 @@ export default async function Overview() {
         </div>
       </div>
 
-      <div className="mt-10 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5">
-        <h2 className="text-sm font-semibold">服务状态</h2>
-        <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-          当前为开发环境，真实 API 与充值尚未开放。
-        </p>
-      </div>
+      {!publicGatewayEnabled() && (
+        <div className="mt-10 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5">
+          <h2 className="text-sm font-semibold">服务状态</h2>
+          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">API 暂未开放，开放后即可调用。</p>
+        </div>
+      )}
+
+      {user.passwordHash && (
+        <div className="mt-10">
+          <ChangePassword />
+        </div>
+      )}
     </>
   )
 }
