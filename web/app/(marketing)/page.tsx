@@ -1,4 +1,81 @@
 import Link from 'next/link'
-export default function Home(){return <section className="mx-auto max-w-6xl px-5 py-20">
- <div className="grid gap-10 lg:grid-cols-[1.2fr_1fr] lg:items-center"><div><p className="text-sm font-medium text-accent">云梦API · 国内站开发预览</p><h1 className="mt-5 text-4xl sm:text-5xl font-semibold tracking-tight">统一模型入口，<br/>清晰的人民币价格。</h1><p className="mt-5 max-w-xl text-muted leading-8">面向开发者和 AI 应用，按模型独立配置输入、输出与缓存费率。一个控制台管理价格、密钥与用量。</p><div className="mt-7 flex flex-wrap gap-3"><Link href="/pricing" className="rounded-lg bg-fg text-bg px-5 py-3 font-medium">查看模型价格</Link><Link href="/dashboard" className="rounded-lg border border-border px-5 py-3">进入控制台</Link></div></div><div className="rounded-2xl border border-border bg-card p-6"><p className="text-sm text-muted">服务状态</p><h2 className="mt-2 text-2xl font-semibold">开发预览</h2><div className="mt-5 space-y-4">{[['人民币账本','已完成基础验收'],['独立模型定价','已完成基础验收'],['Excel 批量导入','已完成基础验收'],['真实 API / 充值','尚未开放']].map(([a,b])=><div className="flex justify-between gap-3 border-t border-border pt-3 text-sm" key={a}><span>{a}</span><span className="text-muted">{b}</span></div>)}</div></div></div>
- <div className="mt-16 grid gap-4 sm:grid-cols-3">{[['多模型分类','Claude、GPT、Gemini 与国产模型独立管理。'],['人民币四类费率','输入、输出、缓存读写分别配置。'],['可核对的账单','按价格版本记录消费，便于追踪。']].map(([a,b])=><article key={a} className="rounded-xl border border-border p-5"><h2 className="font-semibold">{a}</h2><p className="mt-2 text-sm text-muted">{b}</p></article>)}</div></section>}
+import { connection } from 'next/server'
+import { CodeBlock } from '@/components/marketing/code-block'
+import { site } from '@/lib/site'
+
+/** 首页接入示例里展示的地址:与新建密钥后给用户的地址一致(YUNMENG_API_ORIGIN,否则 APP_URL) */
+function apiOrigin() {
+  return (process.env.YUNMENG_API_ORIGIN || process.env.APP_URL || site.apiBaseUrl).replace(/\/+$/, '')
+}
+
+const CLIENTS = ['CLAUDE CODE', 'CODEX', 'CHERRY STUDIO']
+
+const FEATURES = [
+  { title: '原生接口，照常工作', body: 'Anthropic Messages 与 OpenAI 兼容接口，流式输出、工具调用、提示缓存保持原样。' },
+  { title: '人民币计价，按量扣费', body: '每个模型独立配置输入、输出与缓存读写四类费率，预付余额，没有订阅。' },
+  { title: '每一笔都对得上', body: '消费按价格版本记入账本，控制台里随时查看用量、流水与余额。' },
+]
+
+export default async function Home() {
+  await connection() // 运行时读取环境变量里的接口地址,不在构建时写死
+  const origin = apiOrigin()
+  const snippet = `export ANTHROPIC_BASE_URL=${origin}\nexport ANTHROPIC_AUTH_TOKEN=sk-你的密钥\n\nclaude`
+
+  return (
+    <>
+      <section className="mx-auto max-w-5xl px-6 pt-20 pb-16 sm:pt-28">
+        <div className="max-w-3xl">
+          <p className="font-mono text-sm tracking-wider text-[var(--accent)]">
+            适用于 {CLIENTS.join(' · ')}
+          </p>
+          <h1 className="mt-6 text-4xl font-semibold leading-[1.15] tracking-tight sm:text-6xl sm:leading-[1.12]">
+            把编程助手接到云梦，
+            <br className="hidden sm:block" />
+            <span className="text-[var(--accent)]">其他什么都不用改。</span>
+          </h1>
+          <p className="mt-7 max-w-2xl text-lg leading-8 text-[var(--muted)] sm:text-xl sm:leading-9">
+            只需改一个环境变量。原生 Anthropic Messages 接口、流式输出、工具调用和提示缓存都和原来一样工作。
+            人民币计价，预付余额，按量扣费，没有订阅。
+          </p>
+
+          <div className="mt-10">
+            <CodeBlock label="Claude Code" code={snippet} />
+          </div>
+
+          <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-6 py-4 text-[15px] leading-7 text-[var(--muted)]">
+            {site.disclosure}{' '}
+            <Link href="/docs" className="whitespace-nowrap underline underline-offset-4 hover:text-[var(--fg)]">
+              了解接入说明
+            </Link>
+          </div>
+
+          <div className="mt-9 flex flex-wrap gap-3">
+            <Link
+              href="/register"
+              className="rounded-lg bg-[var(--fg)] px-6 py-3 text-base font-medium text-[var(--bg)] transition-opacity hover:opacity-85"
+            >
+              开始使用 →
+            </Link>
+            <Link
+              href="/pricing"
+              className="rounded-lg border border-[var(--border)] px-6 py-3 text-base font-medium transition-colors hover:bg-[var(--card)]"
+            >
+              查看模型价格
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="border-t border-[var(--border)] bg-[var(--card)]">
+        <div className="mx-auto grid max-w-5xl gap-5 px-6 py-16 sm:grid-cols-3">
+          {FEATURES.map((f) => (
+            <article key={f.title} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6">
+              <h2 className="text-lg font-semibold">{f.title}</h2>
+              <p className="mt-2.5 text-[15px] leading-7 text-[var(--muted)]">{f.body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+    </>
+  )
+}

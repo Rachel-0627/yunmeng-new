@@ -12,6 +12,7 @@
  */
 
 import { formatCny } from '@/lib/money'
+import { card, statLabel, statValue } from './ui'
 const money = formatCny
 
 /** 指标卡。大数字用比例字形不用等宽(等宽在大字号下会显松散)。 */
@@ -25,10 +26,10 @@ export function StatTile({
   hint?: string
 }) {
   return (
-    <div className="rounded-lg border border-[var(--border)] p-5">
-      <div className="text-xs tracking-wide text-[var(--muted)]">{label}</div>
-      <div className="mt-2 font-mono text-3xl font-semibold">{value}</div>
-      {hint && <div className="mt-2 text-sm text-[var(--muted)]">{hint}</div>}
+    <div className={card}>
+      <div className={statLabel}>{label}</div>
+      <div className={statValue}>{value}</div>
+      {hint && <div className="mt-3 text-[15px] text-[var(--muted)]">{hint}</div>}
     </div>
   )
 }
@@ -40,9 +41,9 @@ export function StatTile({
 export function Meter({ label, pct, hint }: { label: string; pct: number; hint?: string }) {
   const safe = Math.max(0, Math.min(100, pct))
   return (
-    <div className="rounded-lg border border-[var(--border)] p-5">
-      <div className="text-xs tracking-wide text-[var(--muted)]">{label}</div>
-      <div className="mt-2 font-mono text-3xl font-semibold">{safe.toFixed(1)}%</div>
+    <div className={card}>
+      <div className={statLabel}>{label}</div>
+      <div className={statValue}>{safe.toFixed(1)}%</div>
       <div
         className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--accent)]/15"
         role="meter"
@@ -53,7 +54,7 @@ export function Meter({ label, pct, hint }: { label: string; pct: number; hint?:
       >
         <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${safe}%` }} />
       </div>
-      {hint && <div className="mt-2 text-sm text-[var(--muted)]">{hint}</div>}
+      {hint && <div className="mt-3 text-[15px] text-[var(--muted)]">{hint}</div>}
     </div>
   )
 }
@@ -80,7 +81,7 @@ export function DailyColumns({ rows }: { rows: { day: string; value: number }[] 
             return (
               <div key={r.day} className="group relative flex h-full flex-1 items-end justify-center">
                 {isPeak && (
-                  <span className="absolute -top-1 whitespace-nowrap font-mono text-[12px] tabular-nums text-[var(--muted)]">
+                  <span className="absolute -top-1 whitespace-nowrap font-mono text-[13px] tabular-nums text-[var(--muted)]">
                     {money(r.value)}
                   </span>
                 )}
@@ -94,7 +95,7 @@ export function DailyColumns({ rows }: { rows: { day: string; value: number }[] 
           })}
         </div>
       </div>
-      <div className="mt-2 flex justify-between font-mono text-[12px] tabular-nums text-[var(--muted)]">
+      <div className="mt-2 flex justify-between font-mono text-[13px] tabular-nums text-[var(--muted)]">
         <span>{rows[0]?.day.slice(5)}</span>
         <span>{rows[rows.length - 1]?.day.slice(5)}</span>
       </div>
@@ -108,10 +109,10 @@ export function ModelBars({ rows }: { rows: { model: string; value: number }[] }
   const max = Math.max(...rows.map((r) => r.value), 1)
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3.5">
       {rows.map((r) => (
         <div key={r.model} className="flex items-center gap-3">
-          <div className="w-40 shrink-0 truncate font-mono text-xs text-[var(--muted)]" title={r.model}>
+          <div className="w-48 shrink-0 truncate font-mono text-sm text-[var(--muted)]" title={r.model}>
             {r.model}
           </div>
           <div className="flex-1">
@@ -121,7 +122,7 @@ export function ModelBars({ rows }: { rows: { model: string; value: number }[] }
               title={`${r.model} · ${money(r.value)}`}
             />
           </div>
-          <div className="w-20 shrink-0 text-right font-mono text-xs tabular-nums">{money(r.value)}</div>
+          <div className="w-24 shrink-0 text-right font-mono text-sm tabular-nums">{money(r.value)}</div>
         </div>
       ))}
     </div>

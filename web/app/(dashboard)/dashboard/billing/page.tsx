@@ -1,4 +1,5 @@
 import { site } from '@/lib/site'
+import { PageHeader, SectionTitle, card, panel, statLabel, statValue, tableWrap, table, thead, th, td, note } from '@/components/dashboard/ui'
 import { getCurrentUser } from '@/lib/auth'
 import { getBalanceMicroCny } from '@/lib/credits'
 import { listLedger, listOrders } from '@/lib/db/queries/ledger'
@@ -30,46 +31,46 @@ export default async function Billing() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">账单</h1>
+      <PageHeader title="账单" />
 
-      <div className="mt-6 rounded-lg border border-[var(--border)] p-5">
-        <div className="text-xs tracking-wide text-[var(--muted)]">当前余额</div>
-        <div className="mt-2 font-mono text-4xl font-semibold tabular-nums">{money(balance)}</div>
+      <div className={`mt-8 ${card}`}>
+        <div className={statLabel}>当前余额</div>
+        <div className={`${statValue} sm:text-5xl`}>{money(balance)}</div>
       </div>
 
-      <h2 className="mt-10 text-lg font-semibold">卡密充值</h2>
-      <div className="mt-4">
+      <SectionTitle className="mt-12">卡密充值</SectionTitle>
+      <div className={`mt-5 ${card}`}>
         <Topup />
       </div>
 
       {pending.length > 0 && (
-        <p className="mt-6 rounded-md border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm text-[var(--muted)]">
+        <p className={`mt-6 ${panel} py-4 text-base text-[var(--muted)]`}>
           有 {pending.length} 笔待处理订单。
         </p>
       )}
 
-      <h2 className="mt-12 text-lg font-semibold">资金流水</h2>
+      <SectionTitle className="mt-14">资金流水</SectionTitle>
       {ledger.length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--muted)]">暂无流水。</p>
+        <p className={`mt-5 ${panel} text-base text-[var(--muted)]`}>暂无流水。</p>
       ) : (
-        <div className="mt-4 overflow-x-auto rounded-lg border border-[var(--border)]">
-          <table className="w-full min-w-[560px] text-sm">
-            <thead className="bg-[var(--card)] text-left text-xs tracking-wide text-[var(--muted)]">
+        <div className={`mt-5 ${tableWrap}`}>
+          <table className={`${table} min-w-[560px]`}>
+            <thead className={thead}>
               <tr>
-                <th className="px-4 py-3 font-medium">时间（北京时间）</th>
-                <th className="px-4 py-3 font-medium">类型</th>
-                <th className="px-4 py-3 font-medium">详情</th>
-                <th className="px-4 py-3 text-right font-medium">金额</th>
+                <th className={th}>时间（北京时间）</th>
+                <th className={th}>类型</th>
+                <th className={th}>详情</th>
+                <th className={`${th} text-right`}>金额</th>
               </tr>
             </thead>
             <tbody>
               {ledger.map((row) => (
                 <tr key={row.id} className="border-t border-[var(--border)]">
-                  <td className="px-4 py-3 text-[var(--muted)]">{fmtDate(row.createdAt)}</td>
-                  <td className="px-4 py-3">{LABEL[row.type] ?? row.type}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-[var(--muted)]">{row.note ?? '—'}</td>
+                  <td className={`${td} text-[var(--muted)]`}>{fmtDate(row.createdAt)}</td>
+                  <td className={td}>{LABEL[row.type] ?? row.type}</td>
+                  <td className={`${td} font-mono text-sm text-[var(--muted)]`}>{row.note ?? '—'}</td>
                   <td
-                    className={`px-4 py-3 text-right font-mono tabular-nums ${
+                    className={`${td} text-right font-mono tabular-nums ${
                       row.deltaMicroCny >= 0 ? 'text-[var(--accent)]' : ''
                     }`}
                   >
@@ -81,7 +82,7 @@ export default async function Billing() {
           </table>
         </div>
       )}
-      <p className="mt-3 text-xs text-[var(--muted)]">
+      <p className={note}>
         余额由账本流水汇总。金额单位为人民币元。
       </p>
     </>
