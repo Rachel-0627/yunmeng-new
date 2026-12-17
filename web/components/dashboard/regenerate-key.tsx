@@ -17,15 +17,15 @@ export function RegenerateKey({ id, name, prefix, siteName }: { id: string; name
       <form action={action} onSubmit={confirmFirst}>
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="prefix" value={prefix} />
-        <button disabled={pending || state?.ok === true} className="text-xs text-[var(--accent)] underline underline-offset-2 disabled:opacity-50">
+        <button disabled={pending || state?.ok === true} className="text-sm text-[var(--accent)] underline underline-offset-2 disabled:opacity-50">
           {pending ? '生成中…' : '重新生成'}
         </button>
       </form>
-      {state?.ok === false && <span role="alert" className="text-xs text-red-500">{state.error}</span>}
+      {state?.ok === false && <span role="alert" className="text-sm text-red-500">{state.error}</span>}
       {state?.ok && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 text-left">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-[var(--accent)] bg-[var(--bg)] p-5">
-            <h3 className="text-sm font-semibold">「{state.name}」已重新生成（{state.group}），请立即保存</h3>
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[var(--accent)] bg-[var(--bg)] p-6">
+            <h3 className="text-lg font-semibold">「{state.name}」已重新生成（{state.group}），请立即保存</h3>
             <p className="mt-1.5 text-sm text-[var(--muted)]">新密钥只显示这一次，旧密钥已作废。</p>
             <div className="mt-3 flex items-center gap-2">
               <code className="flex-1 overflow-x-auto rounded border border-[var(--border)] px-3 py-2 font-mono text-[14px]">{state.plaintext}</code>
