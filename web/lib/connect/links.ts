@@ -76,7 +76,7 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
   if (input.protocol === 'anthropic') {
     const chosen = input.model && chatModels(input.models).includes(input.model) ? input.model : undefined
     const tiers: ClaudeTiers = chosen ? { ...claudeTiers(input.models), model: chosen } : claudeTiers(input.models)
-    links.push({ id: 'ccswitch-claude', label: '一键导入 CC Switch（Claude Code）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用，重启客户端生效', url: ccswitch({ ...common, app: 'claude', endpoint: origin, apiFormat: 'anthropic', ...tiers }) })
+    links.push({ id: 'ccswitch-claude', label: '一键导入 CC Switch（Claude Code）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用。只对终端里的命令行版 Claude Code 生效，Claude 桌面 App 里的 Claude Code 不走中转站（会用 App 自己的登录）', url: ccswitch({ ...common, app: 'claude', endpoint: origin, apiFormat: 'anthropic', ...tiers }) })
     links.push({ id: 'cherry', label: '一键导入 Cherry Studio', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('anthropic') })
     const env = [['ANTHROPIC_BASE_URL', origin], ['ANTHROPIC_AUTH_TOKEN', input.apiKey], ...('model' in tiers && tiers.model ? [['ANTHROPIC_MODEL', tiers.model]] : [])] as const
     snippets.push({ id: 'claude-env', title: 'Claude Code · macOS / Linux 终端', hint: '粘贴到终端后运行 claude；想长期生效请追加到 ~/.zshrc 或 ~/.bashrc', text: env.map(([k, v]) => `export ${k}="${v}"`).join('\n') })
