@@ -3,8 +3,8 @@
 export function PageHeader({ title, desc }: { title: string; desc?: React.ReactNode }) {
   return (
     <header>
-      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-      {desc && <p className="mt-2.5 max-w-2xl text-base leading-7 text-[var(--muted)]">{desc}</p>}
+      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      {desc && <p className="mt-2 max-w-2xl text-base leading-7 text-[var(--muted)]">{desc}</p>}
     </header>
   )
 }

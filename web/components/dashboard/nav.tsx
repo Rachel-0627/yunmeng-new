@@ -27,23 +27,23 @@ export function DashboardNav({ items }: { items: { href: string; label: string }
             key={n.href}
             href={n.href}
             aria-current={active ? 'page' : undefined}
-            className={`group relative flex shrink-0 items-center gap-2.5 px-5 pt-3 pb-4 text-[19px] transition-colors outline-none focus-visible:text-[var(--fg)] ${
-              active ? 'font-semibold text-[var(--accent)]' : 'font-medium text-[var(--muted)] hover:text-[var(--fg)]'
+            className={`group relative flex shrink-0 items-center gap-2 px-4 pt-3 pb-4 text-[19px] sm:gap-2.5 sm:px-5 sm:pt-3.5 sm:pb-5 sm:text-[24px] transition-colors outline-none focus-visible:text-[var(--fg)] ${
+              active ? 'font-bold text-[var(--accent)]' : 'font-semibold text-[var(--fg)]/70 hover:text-[var(--fg)]'
             }`}
           >
             <span
               aria-hidden
-              className={`absolute inset-x-1 top-0 bottom-2.5 -z-10 rounded-xl transition-colors ${
+              className={`absolute inset-x-1 top-0 bottom-3 -z-10 rounded-xl transition-colors ${
                 active ? 'bg-[var(--accent)]/[0.09]' : 'group-hover:bg-[var(--card)]'
               }`}
             />
-            <svg aria-hidden viewBox="0 0 24 24" className="h-[22px] w-[22px] fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round]">
+            <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6 fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round]">
               {ICONS[n.href]}
             </svg>
             {n.label}
             <span
               aria-hidden
-              className={`absolute inset-x-3 bottom-0 h-[3px] rounded-t-full ${active ? 'bg-[var(--accent)]' : 'bg-transparent'}`}
+              className={`absolute inset-x-3 bottom-0 h-1 rounded-t-full ${active ? 'bg-[var(--accent)]' : 'bg-transparent'}`}
             />
           </Link>
         )
