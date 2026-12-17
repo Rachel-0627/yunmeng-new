@@ -1,12 +1,13 @@
 import Link from 'next/link'
 import { site } from '@/lib/site'
+import { Logo } from '@/components/logo'
 
 export function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
         <Link href="/" className="flex shrink-0 items-center gap-2.5 whitespace-nowrap text-xl font-semibold tracking-tight">
-          <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />
+          <Logo size={30} />
           {site.name}
         </Link>
 

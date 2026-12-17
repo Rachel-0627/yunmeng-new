@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { signOut } from '@/app/actions/auth'
 import { displayName } from '@/lib/auth/identity'
 import { DashboardNav } from '@/components/dashboard/nav'
+import { Logo } from '@/components/logo'
 
 const NAV = [
   { href: '/dashboard', label: '概览' },
@@ -27,7 +28,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 pt-6 pb-3">
           <Link href="/dashboard" className="flex items-center gap-3 text-[24px] font-extrabold tracking-tight sm:text-[32px]">
-            <span aria-hidden className="inline-block h-3.5 w-3.5 rounded-full bg-[var(--accent)]" />
+            <Logo size={40} className="h-8 w-8 sm:h-10 sm:w-10" />
             {site.name}
             <span className="ml-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[15px] font-medium text-[var(--muted)]">控制台</span>
           </Link>
