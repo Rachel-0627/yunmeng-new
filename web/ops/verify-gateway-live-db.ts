@@ -100,6 +100,7 @@ async function main() {
   // 客户端新参数：未识别的丢弃不转发（Claude Code context_management、Codex client_metadata），output_config 放行
   const cc = parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], max_tokens: 10, context_management: { edits: [] }, output_config: { effort: 'low' } }, 'messages', 10)
   assert.deepEqual(cc.dropped, ['context_management']); assert.equal('context_management' in cc.payload, false); assert.deepEqual(cc.payload.output_config, { effort: 'low' })
+  assert.equal(parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }, { role: 'system', content: 'y' }], max_tokens: 10 }, 'messages', 10).payload.messages instanceof Array, true)
   const cx = parseLive({ model: 'm', input: 'x', client_metadata: { a: 1 } }, 'responses', 10)
   assert.deepEqual(cx.dropped, ['client_metadata']); assert.equal('client_metadata' in cx.payload, false)
   // 一键配置：生图模型不参与 Claude Code 档位映射；混入非原版名时主模型用 sonnet

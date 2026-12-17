@@ -3,7 +3,9 @@ import { MOCK_ORIGIN,liveGatewayEnabled,productionMode,type RouteSnapshot } from
 import { egressFetch } from './egress'
 import { readCredential } from './credentials'
 /** Anthropic beta 头白名单：不放行会改变计价的功能（如 1M 上下文）。 */
-const ANTHROPIC_BETAS=new Set(['interleaved-thinking-2025-05-14','fine-grained-tool-streaming-2025-05-14','token-efficient-tools-2025-02-19','prompt-caching-2024-07-31'])
+const ANTHROPIC_BETAS=new Set(['interleaved-thinking-2025-05-14','fine-grained-tool-streaming-2025-05-14','token-efficient-tools-2025-02-19','prompt-caching-2024-07-31',
+ // Claude Code 新版：对话中途的 system 消息、effort 档位（只影响行为，按实际用量计费）
+ 'mid-conversation-system-2026-04-07','effort-2025-11-24'])
 export function forwardedHeaders(route:Pick<RouteSnapshot,'protocol'>,clientHeaders?:Headers):Record<string,string>{
  if(route.protocol!=='anthropic'||!clientHeaders)return {}
  const beta=(clientHeaders.get('anthropic-beta')??'').split(',').map(x=>x.trim()).filter(x=>ANTHROPIC_BETAS.has(x))

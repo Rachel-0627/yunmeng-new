@@ -108,7 +108,8 @@ export function parseLive(value: unknown, kind: EndpointKind, bytes: number, opt
     else delete payload.stream_options
   } else if (kind === 'messages') {
     if (!Array.isArray(b.messages) || b.messages.length < 1 || b.messages.length > 5000) fail('messages 数量须为 1–5000')
-    for (const m of b.messages) { const r = object(m).role; if (r !== 'user' && r !== 'assistant') fail('消息角色无效') }
+    // Claude Code 会在对话中途插入 role=system 的消息（配合 mid-conversation-system beta）
+    for (const m of b.messages) { const r = object(m).role; if (r !== 'user' && r !== 'assistant' && r !== 'system') fail('消息角色无效') }
     messages = b.messages.length
     const given = outputLimit(b.max_tokens, 'max_tokens')
     if (given === undefined) fail('必须填写 max_tokens')
