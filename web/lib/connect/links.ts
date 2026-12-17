@@ -7,7 +7,8 @@
  *   Cherry Studio  cherrystudio://providers/api-keys?v=1&data=base64(JSON{id,baseUrl,apiKey,name,type})
  */
 export type ConnectProtocol = 'openai' | 'anthropic'
-export type ConnectInput = { origin: string; siteName: string; apiKey: string; protocol: ConnectProtocol; models: string[] }
+/** model：用户在下拉框里选的模型；不在可用列表里时忽略。不传则用默认（Claude 不写死，Codex 用 preferredCodexModel）。 */
+export type ConnectInput = { origin: string; siteName: string; apiKey: string; protocol: ConnectProtocol; models: string[]; model?: string }
 export type ImportLink = { id: string; label: string; hint: string; url: string }
 export type Snippet = { id: string; title: string; hint: string; text: string }
 
@@ -33,8 +34,11 @@ export const CC_SWITCH_USAGE_SCRIPT = `({
 const NATIVE_CLAUDE = /^claude-(sonnet|opus|haiku|fable)-/
 /** 生图、视频等按次模型不是对话模型，不参与 Claude Code 的模型映射。 */
 const NON_CHAT = /image|video|seedance|banana/i
-function claudeTiers(all: string[]) {
-  const models = all.filter(m => !NON_CHAT.test(m))
+/** 下拉框可选的对话模型（排除生图、视频）。 */
+export const chatModels = (models: string[]) => models.filter(m => !NON_CHAT.test(m))
+type ClaudeTiers = { model?: string; sonnetModel?: string; opusModel?: string; haikuModel?: string; fableModel?: string }
+function claudeTiers(all: string[]): ClaudeTiers {
+  const models = chatModels(all)
   // 全部是原版 Claude 模型名时不写模型，Claude Code 用自带列表；否则显式映射四档。
   if (!models.length || models.every(m => NATIVE_CLAUDE.test(m))) return {}
   // 主模型和 haiku 档优先用 sonnet（便宜），opus/fable 取列表里最新的一个，避免默认落到最贵的模型。
@@ -68,7 +72,8 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
   const cherry = (type: string) => 'cherrystudio://providers/api-keys?v=1&data=' + encodeURIComponent(b64(JSON.stringify({ id: 'yunmeng', name, baseUrl: origin, apiKey: input.apiKey, type })))
 
   if (input.protocol === 'anthropic') {
-    const tiers = claudeTiers(input.models)
+    const chosen = input.model && chatModels(input.models).includes(input.model) ? input.model : undefined
+    const tiers: ClaudeTiers = chosen ? { ...claudeTiers(input.models), model: chosen } : claudeTiers(input.models)
     links.push({ id: 'ccswitch-claude', label: '一键导入 CC Switch（Claude Code）', hint: '需先安装 CC Switch；导入后在确认框里打开「立即切换」', url: ccswitch({ ...common, app: 'claude', endpoint: origin, apiFormat: 'anthropic', ...tiers }) })
     links.push({ id: 'cherry', label: '一键导入 Cherry Studio', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('anthropic') })
     const env = [['ANTHROPIC_BASE_URL', origin], ['ANTHROPIC_AUTH_TOKEN', input.apiKey], ...('model' in tiers && tiers.model ? [['ANTHROPIC_MODEL', tiers.model]] : [])] as const
@@ -76,13 +81,13 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
     snippets.push({ id: 'claude-ps', title: 'Claude Code · Windows PowerShell', hint: '运行后重新打开终端生效', text: env.map(([k, v]) => `setx ${k} "${v}"`).join('\n') })
     snippets.push({ id: 'claude-settings', title: 'Claude Code · ~/.claude/settings.json', hint: '不想改环境变量时，把这段合并进设置文件', text: JSON.stringify({ env: Object.fromEntries(env) }, null, 2) })
   } else {
-    const model = preferredCodexModel(input.models)
+    const model = input.model && chatModels(input.models).includes(input.model) ? input.model : preferredCodexModel(chatModels(input.models))
     links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；导入后在确认框里打开「立即切换」', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model }) })
     links.push({ id: 'cherry', label: '一键导入 Cherry Studio（ChatGPT 式聊天）', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('openai') })
     snippets.push({ id: 'chat-client', title: 'ChatGPT 式聊天客户端（ChatBox、NextChat、LobeChat 等）', hint: '在客户端设置里选择「OpenAI API 兼容」，填入下面两项；如果客户端要求地址带 /v1，用第二行', text: `API 地址：${origin}\nAPI 地址（带 /v1）：${v1}\nAPI 密钥：${input.apiKey}\n可用模型：${input.models.join('、') || '（见控制台模型列表）'}` })
     snippets.push({ id: 'codex-toml', title: 'Codex · ~/.codex/config.toml', hint: '保存后在终端执行下一段设置密钥，再运行 codex', text: `model_provider = "yunmeng"\nmodel = "${model}"\n\n[model_providers.yunmeng]\nname = "${name}"\nbase_url = "${v1}"\nwire_api = "responses"\nenv_key = "YUNMENG_API_KEY"` })
     snippets.push({ id: 'codex-env', title: 'Codex · 设置密钥（macOS / Linux）', hint: 'Windows PowerShell 把 export 换成 setx，并去掉等号两边的空格', text: `export YUNMENG_API_KEY="${input.apiKey}"` })
-    snippets.push({ id: 'openai-sdk', title: 'OpenAI SDK（Python）', hint: '程序里调用时这样写', text: `from openai import OpenAI\nclient = OpenAI(base_url="${v1}", api_key="${input.apiKey}")\nprint(client.chat.completions.create(model="${input.models[0] ?? model}", messages=[{"role": "user", "content": "你好"}]).choices[0].message.content)` })
+    snippets.push({ id: 'openai-sdk', title: 'OpenAI SDK（Python）', hint: '程序里调用时这样写', text: `from openai import OpenAI\nclient = OpenAI(base_url="${v1}", api_key="${input.apiKey}")\nprint(client.chat.completions.create(model="${model}", messages=[{"role": "user", "content": "你好"}]).choices[0].message.content)` })
   }
   return { links, snippets, baseUrl: origin, openaiBaseUrl: v1 }
 }

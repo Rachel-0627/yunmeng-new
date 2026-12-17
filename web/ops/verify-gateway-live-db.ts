@@ -108,6 +108,17 @@ async function main() {
   assert.equal(mix.get('model'), null)
   const mix2 = new URL(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'anthropic', models: ['云梦-fable', 'claude-fable-5', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5-5'] }).links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams
   assert.equal(mix2.get('model'), 'claude-sonnet-5-5'); assert.equal(mix2.get('haikuModel'), 'claude-sonnet-5-5'); assert.equal(mix2.get('opusModel'), 'claude-opus-5-5')
+  // 下拉框选模型：写进 CC Switch 链接和配置文本；不在列表里的忽略
+  const sel = (protocol: 'anthropic' | 'openai', models: string[], model?: string) => buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol, models, model })
+  const csel = sel('anthropic', ['claude-opus-5', 'claude-sonnet-5-5', 'gpt-image-2-image2-1k'], 'claude-sonnet-5-5')
+  assert.equal(new URL(csel.links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams.get('model'), 'claude-sonnet-5-5')
+  assert.match(csel.snippets.find(x => x.id === 'claude-env')!.text, /ANTHROPIC_MODEL="claude-sonnet-5-5"/)
+  assert.doesNotMatch(sel('anthropic', ['claude-opus-5'], 'gpt-image-2-image2-1k').snippets.find(x => x.id === 'claude-env')!.text, /ANTHROPIC_MODEL/)
+  const osel = sel('openai', ['gpt-5.6-sol', 'gpt-6.2-sol', 'gpt-image-2.5-flare'], 'gpt-6.2-sol')
+  assert.equal(new URL(osel.links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams.get('model'), 'gpt-6.2-sol')
+  assert.match(osel.snippets.find(x => x.id === 'codex-toml')!.text, /model = "gpt-6.2-sol"/)
+  assert.match(osel.snippets.find(x => x.id === 'openai-sdk')!.text, /model="gpt-6.2-sol"/)
+  assert.match(sel('openai', ['gpt-image-2.5-flare', 'gpt-5.6-sol']).snippets.find(x => x.id === 'codex-toml')!.text, /model = "gpt-5.6-sol"/)
   assert.throws(() => parseLive({ model: 'm', input: 'x', tools: [{ type: 'web_search' }] }, 'responses', 10), /托管工具/)
   assert.throws(() => parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], max_tokens: 10, tools: [{ type: 'web_search_20250305', name: 'web_search' }] }, 'messages', 10), /托管工具/)
   assert.throws(() => parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }] }, 'messages', 10), /max_tokens/)
