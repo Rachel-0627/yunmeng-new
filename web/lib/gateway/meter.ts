@@ -54,7 +54,9 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
     const [balance] = await tx.select({ total: sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}), 0)` }).from(creditLedger).where(eq(creditLedger.userId, ctx.userId))
     const [held]=await tx.select({total:sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)`}).from(requestBudgets).where(and(eq(requestBudgets.userId,ctx.userId),inArray(requestBudgets.status,heldStates)))
     const own=budget?.reservedMicroCny??0
-    if (!Number.isSafeInteger(Number(balance.total)) || BigInt(balance.total)-BigInt(held.total)+BigInt(own)<BigInt(amount.revenueMicroCny)) throw new Error('余额不足')
+    // 真实路由的请求在预占时已放行（允许小幅透支），结算只记实际费用；其余仍须余额覆盖。
+    const overdraftOk = budget?.route?.mode === 'real'
+    if (!Number.isSafeInteger(Number(balance.total)) || (!overdraftOk && BigInt(balance.total)-BigInt(held.total)+BigInt(own)<BigInt(amount.revenueMicroCny))) throw new Error('余额不足')
     await tx.insert(usageCharges).values({ requestId: ctx.requestId, userId: ctx.userId, keyId: ctx.keyId, modelId: ctx.requestedModel, priceVersion: ctx.snapshot.version, snapshot: ctx.snapshot, tokens: usage, ...amount })
     if (amount.revenueMicroCny > 0) await tx.insert(creditLedger).values({ userId: ctx.userId, deltaMicroCny: -amount.revenueMicroCny, type: 'usage', refType: 'request', refId: ctx.requestId, note: ctx.requestedModel })
     const day = new Date().toISOString().slice(0, 10)

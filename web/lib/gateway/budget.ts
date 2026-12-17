@@ -48,7 +48,11 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
   const reservedMicroCny=maxCharge(snapshot,input.maxInput,input.maxOutput)
   const [balance]=await tx.select({total:sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)`}).from(creditLedger).where(eq(creditLedger.userId,input.userId))
   const [held]=await tx.select({total:sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),inArray(requestBudgets.status,heldStates)))
-  if(BigInt(balance.total)-BigInt(held.total)<BigInt(reservedMicroCny))throw new Error('可用余额不足')
+  // 真实路由：可用余额（余额 − 其它在途预占）> 0 即放行，按实际用量结算，可小幅透支。
+  // 在途请求仍按最大费用预占并计入「其它在途」，所以并发时最多透支约一个请求的最大费用。
+  // 模拟路由保持旧规则：可用余额须覆盖本次最大费用。
+  const available=BigInt(balance.total)-BigInt(held.total)
+  if(route?.mode==='real'?available<=BigInt(0):available<BigInt(reservedMicroCny))throw new Error('可用余额不足')
   if(key.dailyLimitMicroCny!==null){
    const today=new Date().toISOString().slice(0,10)+'T00:00:00.000Z'
    const [spent]=await tx.select({total:sql<string>`coalesce(sum(${usageCharges.revenueMicroCny}),0)`}).from(usageCharges).where(and(eq(usageCharges.keyId,key.id),gte(usageCharges.createdAt,new Date(today))))

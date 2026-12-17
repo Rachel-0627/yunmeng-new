@@ -98,7 +98,7 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
     budget = result.budget
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
-    if (/余额不足/.test(msg)) return gatewayError(kind, 402, '可用余额不足以覆盖本次请求的最大费用，请充值或调低 max_tokens', idHeader)
+    if (/余额不足/.test(msg)) return gatewayError(kind, 402, '余额已用完，请充值后再试', idHeader)
     if (/每日限额|并发/.test(msg)) return gatewayError(kind, 429, '超过密钥每日限额或并发上限', { ...idHeader, 'Retry-After': '10' })
     return gatewayError(kind, 503, '计费服务暂不可用', idHeader)
   }

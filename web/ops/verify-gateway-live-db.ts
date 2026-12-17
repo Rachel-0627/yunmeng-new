@@ -77,7 +77,7 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
 
 async function main() {
   const { db } = await import('../lib/db')
-  const { eq, inArray } = await import('drizzle-orm')
+  const { eq, inArray, sql } = await import('drizzle-orm')
   const S = await import('../lib/db/schema')
   const { saveCnyDraft } = await import('../lib/pricing/cny-store')
   const E = await import('../lib/gateway/egress')
@@ -162,6 +162,14 @@ async function main() {
     assert.equal((await call('chat', chat, keys[0].plaintext, '8.8.8.8')).status !== 429, true) // 有效 Key 不受错误计数影响
     // 余额不足
     const poor = await call('chat', chat); assert.equal(poor.status, 402)
+    // 余额 > 0 即放行（不要求覆盖最大费用），按实际用量结算，可小幅透支；透支后再请求 402
+    await appendLedger({ userId: admin.id, deltaMicroCny: 1, type: 'adjustment' })
+    const thin = await call('chat', chat); assert.equal(thin.status, 200, 'small positive balance should pass'); await thin.text()
+    const [afterThin] = await db.select({ t: sql<string>`coalesce(sum(${S.creditLedger.deltaMicroCny}),0)` }).from(S.creditLedger).where(eq(S.creditLedger.userId, admin.id))
+    assert.equal(BigInt(afterThin.t) < BigInt(1), true)
+    if (BigInt(afterThin.t) <= BigInt(0)) assert.equal((await call('chat', chat)).status, 402)
+    await appendLedger({ userId: admin.id, deltaMicroCny: 1 - Number(afterThin.t), type: 'adjustment' })
+    await appendLedger({ userId: admin.id, deltaMicroCny: -1, type: 'adjustment' })
     await appendLedger({ userId: admin.id, deltaMicroCny: 50_000_000, type: 'adjustment' })
     // 不支持的模型 / 托管工具 / 会话引用：不发上游
     const before = posts

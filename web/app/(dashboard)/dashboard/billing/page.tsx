@@ -4,6 +4,7 @@ import { getBalanceMicroCny } from '@/lib/credits'
 import { listLedger, listOrders } from '@/lib/db/queries/ledger'
 import { Topup } from '@/components/dashboard/topup'
 import { cardShopUrl } from '@/lib/card-shop'
+import { LowBalance } from '@/components/dashboard/low-balance'
 
 export const metadata = { title: `账单 — ${site.name}` }
 
@@ -32,6 +33,7 @@ export default async function Billing() {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">账单</h1>
+      <div className="mt-6"><LowBalance balanceMicroCny={balance} /></div>
 
       <div className="mt-6 rounded-lg border border-[var(--border)] p-5">
         <div className="text-xs tracking-wide text-[var(--muted)]">当前余额</div>
