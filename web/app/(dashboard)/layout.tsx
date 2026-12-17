@@ -26,7 +26,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <div className="min-h-screen bg-[var(--card)]">
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 pt-4 pb-3">
-          <Link href="/dashboard" className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
+          <Link href="/dashboard" className="flex items-center gap-2.5 text-[22px] font-semibold tracking-tight">
             <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />
             {site.name}
             <span className="ml-1 rounded-md border border-[var(--border)] px-2 py-0.5 text-xs font-medium text-[var(--muted)]">控制台</span>

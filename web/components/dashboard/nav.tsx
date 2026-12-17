@@ -19,7 +19,7 @@ export function DashboardNav({ items }: { items: { href: string; label: string }
   const isActive = (href: string) =>
     href === '/dashboard' ? path === '/dashboard' : path === href || path.startsWith(href + '/')
   return (
-    <nav aria-label="控制台" className="-mb-px flex gap-1 overflow-x-auto">
+    <nav aria-label="控制台" className="-mb-px flex gap-2 overflow-x-auto">
       {items.map((n) => {
         const active = isActive(n.href)
         return (
@@ -27,17 +27,17 @@ export function DashboardNav({ items }: { items: { href: string; label: string }
             key={n.href}
             href={n.href}
             aria-current={active ? 'page' : undefined}
-            className={`group relative flex shrink-0 items-center gap-2 px-4 pt-2.5 pb-3.5 text-[16px] transition-colors outline-none focus-visible:text-[var(--fg)] ${
+            className={`group relative flex shrink-0 items-center gap-2.5 px-5 pt-3 pb-4 text-[19px] transition-colors outline-none focus-visible:text-[var(--fg)] ${
               active ? 'font-semibold text-[var(--accent)]' : 'font-medium text-[var(--muted)] hover:text-[var(--fg)]'
             }`}
           >
             <span
               aria-hidden
-              className={`absolute inset-x-1 top-0 bottom-2 -z-10 rounded-lg transition-colors ${
+              className={`absolute inset-x-1 top-0 bottom-2.5 -z-10 rounded-xl transition-colors ${
                 active ? 'bg-[var(--accent)]/[0.09]' : 'group-hover:bg-[var(--card)]'
               }`}
             />
-            <svg aria-hidden viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round]">
+            <svg aria-hidden viewBox="0 0 24 24" className="h-[22px] w-[22px] fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round]">
               {ICONS[n.href]}
             </svg>
             {n.label}
