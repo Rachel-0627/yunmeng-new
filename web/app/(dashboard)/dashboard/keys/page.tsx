@@ -4,6 +4,7 @@ import { listKeys } from '@/lib/db/queries/keys'
 import { chooseKeyGroup, deleteKey, toggleKey } from '@/app/actions/keys'
 import { getGroups, liveGroups } from '@/lib/pricing/groups'
 import { CreateKey } from '@/components/dashboard/create-key'
+import { RegenerateKey } from '@/components/dashboard/regenerate-key'
 import { getBalanceMicroCny } from '@/lib/credits'
 import { spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { LowBalance } from '@/components/dashboard/low-balance'
@@ -92,6 +93,7 @@ export default async function Keys() {
                   <td className="px-4 py-3 text-[var(--muted)]">{fmtDate(k.lastUsedAt)}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-3">
+                      {open && !needsGroup(k.productGroup) && <RegenerateKey id={k.id} name={k.name} prefix={k.keyPrefix ?? ''} siteName={site.name} />}
                       {!(k.status !== 'active' && needsGroup(k.productGroup)) && <form action={toggleKey}>
                         <input type="hidden" name="id" value={k.id} />
                         <input type="hidden" name="next" value={k.status === 'active' ? 'disabled' : 'active'} />

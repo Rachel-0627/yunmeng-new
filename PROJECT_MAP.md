@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- API 密钥「重新生成」：`web/lib/key-regenerate.ts`（核心：只改自己的、页面显示的旧前缀须与库里一致防连点、老站未选分组的拒绝；名称/分组/状态/日额度不变，旧密钥立即失效）+ `web/app/actions/key-regenerate.ts`（登录校验、每小时 10 次限流）+ `web/components/dashboard/regenerate-key.tsx`（确认框、新密钥只显示一次的弹窗 + 复制 + 一键连接）。`web/lib/connect/origin.ts` 接口地址共用。测试 `web/ops/verify-key-regenerate-db.ts`。
 - 余额预占放宽（`web/lib/gateway/budget.ts` + `meter.ts`）：真实路由只要可用余额（余额 − 其它在途预占）> 0 就放行，按实际用量结算，可小幅透支（并发时最多约一个请求的最大费用）；模拟路由仍要求覆盖最大费用。低余额提醒 `web/components/dashboard/low-balance.tsx`：余额低于 YUNMENG_LOW_BALANCE_CNY（默认 4 元）或按近 7 天消费不够 5 天时，概览、API 密钥、账单页顶部显示提醒和「去充值 / 去购买卡密」按钮。
 - `web/lib/gateway/live-request.ts` — 网关参数：会话/存储提示词/后台任务/托管容器类参数（REJECTED）明确拒绝；其余不认识的参数丢弃不转发并记日志（兼容 Claude Code 的 context_management、Codex 的 client_metadata），messages 放行 output_config。`web/lib/db/queries/keys.ts` 的 isUnpickedLegacyKey：老站迁来、未选分组的密钥调用时返回 403 和「登录 → API 密钥 → 选择分组并启用」提示（网关、生图、/v1/models、/v1/usage）。`web/lib/connect/links.ts`：一键配置的 Claude Code 档位映射排除生图/视频模型，主模型和 haiku 档优先 sonnet。
 - `web/lib/pricing/unit-catalog.ts`（查库）+ `unit-label.ts`（纯展示）+ `web/components/marketing/unit-price-table.tsx` — 价格页「生图与视频」作为单独分类，跟随分类筛选和搜索。价格页规则：在售模型（status=active）自动公开并标「在售」，未在售的仍需后台「公开价格预览」。注册页、文档页、状态页、余额提醒的「开发环境 / 未开放」文字改为跟随 YUNMENG_PUBLIC_GATEWAY。

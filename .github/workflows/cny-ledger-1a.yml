@@ -94,6 +94,8 @@ jobs:
         run: npm exec -- tsx --conditions=react-server ops/verify-gateway-live-db.ts
       - name: Redeem codes (card-key recharge)
         run: npm exec -- tsx ops/verify-redeem-db.ts
+      - name: Regenerate API key
+        run: npm exec -- tsx ops/verify-key-regenerate-db.ts
       - name: Legacy user, key and balance migration
         run: npm exec -- tsx ops/verify-legacy-db.ts
       - name: new-api user and balance migration

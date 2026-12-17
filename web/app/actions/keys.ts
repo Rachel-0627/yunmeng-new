@@ -16,10 +16,8 @@ import { logger } from '@/lib/logger'
 import { checkRate } from '@/lib/rate-limit'
 import { liveGroups } from '@/lib/pricing/groups'
 import { listKeyModels } from '@/lib/gateway/key-info'
-import { env } from '@/lib/env'
+import { apiOrigin } from '@/lib/connect/origin'
 
-/** 用户客户端连接的接口地址：YUNMENG_API_ORIGIN（独立 API 域名时）否则站点地址。 */
-const apiOrigin = () => (process.env.YUNMENG_API_ORIGIN || env.APP_URL).replace(/\/+$/, '')
 
 /** 一个账号最多几把 key,防止刷爆 */
 const MAX_KEYS_PER_USER = 20
