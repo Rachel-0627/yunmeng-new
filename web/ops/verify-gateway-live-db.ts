@@ -108,6 +108,8 @@ async function main() {
   assert.equal(mix.get('model'), null)
   const mix2 = new URL(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'anthropic', models: ['云梦-fable', 'claude-fable-5', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5-5'] }).links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams
   assert.equal(mix2.get('model'), 'claude-sonnet-5-5'); assert.equal(mix2.get('haikuModel'), 'claude-sonnet-5-5'); assert.equal(mix2.get('opusModel'), 'claude-opus-5-5')
+  // 一键导入后自动启用（enabled=true）
+  for (const p of ['anthropic', 'openai'] as const) assert.equal(new URL(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: p, models: [] }).links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams.get('enabled'), 'true')
   // 下拉框选模型：写进 CC Switch 链接和配置文本；不在列表里的忽略
   const sel = (protocol: 'anthropic' | 'openai', models: string[], model?: string) => buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol, models, model })
   const csel = sel('anthropic', ['claude-opus-5', 'claude-sonnet-5-5', 'gpt-image-2-image2-1k'], 'claude-sonnet-5-5')

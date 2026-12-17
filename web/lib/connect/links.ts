@@ -68,13 +68,15 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, v)
     return 'ccswitch://v1/import?' + q.toString()
   }
-  const common = { resource: 'provider', name, homepage: origin, apiKey: input.apiKey, notes: name + ' · 人民币计价', usageScript: b64(CC_SWITCH_USAGE_SCRIPT), usageEnabled: 'true', usageAutoInterval: '30' }
+  const common = { resource: 'provider', name, homepage: origin, apiKey: input.apiKey, notes: name + ' · 人民币计价', usageScript: b64(CC_SWITCH_USAGE_SCRIPT), usageEnabled: 'true', usageAutoInterval: '30',
+    // enabled=true：确认导入后直接设为当前供应商（CC Switch 深链参数，src-tauri/src/deeplink/provider.rs，v3.x 起支持）
+    enabled: 'true' }
   const cherry = (type: string) => 'cherrystudio://providers/api-keys?v=1&data=' + encodeURIComponent(b64(JSON.stringify({ id: 'yunmeng', name, baseUrl: origin, apiKey: input.apiKey, type })))
 
   if (input.protocol === 'anthropic') {
     const chosen = input.model && chatModels(input.models).includes(input.model) ? input.model : undefined
     const tiers: ClaudeTiers = chosen ? { ...claudeTiers(input.models), model: chosen } : claudeTiers(input.models)
-    links.push({ id: 'ccswitch-claude', label: '一键导入 CC Switch（Claude Code）', hint: '需先安装 CC Switch；导入后在确认框里打开「立即切换」', url: ccswitch({ ...common, app: 'claude', endpoint: origin, apiFormat: 'anthropic', ...tiers }) })
+    links.push({ id: 'ccswitch-claude', label: '一键导入 CC Switch（Claude Code）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用，重启客户端生效', url: ccswitch({ ...common, app: 'claude', endpoint: origin, apiFormat: 'anthropic', ...tiers }) })
     links.push({ id: 'cherry', label: '一键导入 Cherry Studio', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('anthropic') })
     const env = [['ANTHROPIC_BASE_URL', origin], ['ANTHROPIC_AUTH_TOKEN', input.apiKey], ...('model' in tiers && tiers.model ? [['ANTHROPIC_MODEL', tiers.model]] : [])] as const
     snippets.push({ id: 'claude-env', title: 'Claude Code · macOS / Linux 终端', hint: '粘贴到终端后运行 claude；想长期生效请追加到 ~/.zshrc 或 ~/.bashrc', text: env.map(([k, v]) => `export ${k}="${v}"`).join('\n') })
@@ -82,7 +84,7 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
     snippets.push({ id: 'claude-settings', title: 'Claude Code · ~/.claude/settings.json', hint: '不想改环境变量时，把这段合并进设置文件', text: JSON.stringify({ env: Object.fromEntries(env) }, null, 2) })
   } else {
     const model = input.model && chatModels(input.models).includes(input.model) ? input.model : preferredCodexModel(chatModels(input.models))
-    links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；导入后在确认框里打开「立即切换」', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model }) })
+    links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用，重启客户端生效', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model }) })
     links.push({ id: 'cherry', label: '一键导入 Cherry Studio（ChatGPT 式聊天）', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('openai') })
     snippets.push({ id: 'chat-client', title: 'ChatGPT 式聊天客户端（ChatBox、NextChat、LobeChat 等）', hint: '在客户端设置里选择「OpenAI API 兼容」，填入下面两项；如果客户端要求地址带 /v1，用第二行', text: `API 地址：${origin}\nAPI 地址（带 /v1）：${v1}\nAPI 密钥：${input.apiKey}\n可用模型：${input.models.join('、') || '（见控制台模型列表）'}` })
     snippets.push({ id: 'codex-toml', title: 'Codex · ~/.codex/config.toml', hint: '保存后在终端执行下一段设置密钥，再运行 codex', text: `model_provider = "yunmeng"\nmodel = "${model}"\n\n[model_providers.yunmeng]\nname = "${name}"\nbase_url = "${v1}"\nwire_api = "responses"\nenv_key = "YUNMENG_API_KEY"` })

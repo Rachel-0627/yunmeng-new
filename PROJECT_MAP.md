@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- 一键导入 CC Switch 自动启用：`web/lib/connect/links.ts` 的 ccswitch:// 链接带 enabled=true（CC Switch v3.20.2 源码 src-tauri/src/deeplink/parser.rs 读取、provider.rs 在导入后调用 ProviderService::switch），用户在确认框点「导入」后直接成为当前供应商，Claude 和 Codex 都生效。
 - 一键连接选模型：`web/components/dashboard/connect-panel.tsx` 加「使用的模型」下拉框（只列对话模型；Claude 默认「Claude Code 默认（不指定）」，GPT 默认 gpt-5 系列），所选模型写进 CC Switch 导入链接和各段配置（Claude Code 环境变量 / settings.json、Codex config.toml、OpenAI SDK 示例）；`web/lib/connect/links.ts` 的 buildConnect 增加 model 参数和 chatModels。Cherry Studio 导入格式不带模型，导入后在它的设置里勾选。
 - API 密钥「重新生成」：`web/lib/key-regenerate.ts`（核心：只改自己的、页面显示的旧前缀须与库里一致防连点、老站未选分组的拒绝；名称/分组/状态/日额度不变，旧密钥立即失效）+ `web/app/actions/key-regenerate.ts`（登录校验、每小时 10 次限流）+ `web/components/dashboard/regenerate-key.tsx`（确认框、新密钥只显示一次的弹窗 + 复制 + 一键连接）。`web/lib/connect/origin.ts` 接口地址共用。测试 `web/ops/verify-key-regenerate-db.ts`。
 - 余额预占放宽（`web/lib/gateway/budget.ts` + `meter.ts`）：真实路由只要可用余额（余额 − 其它在途预占）> 0 就放行，按实际用量结算，可小幅透支（并发时最多约一个请求的最大费用）；模拟路由仍要求覆盖最大费用。低余额提醒 `web/components/dashboard/low-balance.tsx`：余额低于 YUNMENG_LOW_BALANCE_CNY（默认 4 元）或按近 7 天消费不够 5 天时，概览、API 密钥、账单页顶部显示提醒和「去充值 / 去购买卡密」按钮。
