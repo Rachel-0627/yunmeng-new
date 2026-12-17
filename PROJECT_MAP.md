@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- `web/lib/gateway/live-request.ts` — 网关参数：会话/存储提示词/后台任务/托管容器类参数（REJECTED）明确拒绝；其余不认识的参数丢弃不转发并记日志（兼容 Claude Code 的 context_management、Codex 的 client_metadata），messages 放行 output_config。`web/lib/db/queries/keys.ts` 的 isUnpickedLegacyKey：老站迁来、未选分组的密钥调用时返回 403 和「登录 → API 密钥 → 选择分组并启用」提示（网关、生图、/v1/models、/v1/usage）。`web/lib/connect/links.ts`：一键配置的 Claude Code 档位映射排除生图/视频模型，主模型和 haiku 档优先 sonnet。
 - `web/lib/pricing/unit-catalog.ts`（查库）+ `unit-label.ts`（纯展示）+ `web/components/marketing/unit-price-table.tsx` — 价格页「生图与视频」作为单独分类，跟随分类筛选和搜索。价格页规则：在售模型（status=active）自动公开并标「在售」，未在售的仍需后台「公开价格预览」。注册页、文档页、状态页、余额提醒的「开发环境 / 未开放」文字改为跟随 YUNMENG_PUBLIC_GATEWAY。
 - `deploy/coexist/Caddyfile.maintenance` / `Caddyfile.cutover` — 正式切换用的两版 Caddy 配置（维护页、切到新站），步骤与回退见 `deploy/coexist/README.md`。
 - `web/lib/migrate/newapi-cards.ts` — 迁移老站没用过的兑换码（未删、未过期），每种面额一个批次；`lib/billing/redeem.ts` 兑换时认老站 32 位十六进制原卡号。已接入 `ops/migrate-newapi.ts`，测试在 `ops/verify-newapi-db.ts`。

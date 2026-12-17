@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { models, modelRoutes, productGroupSettings, creditLedger, requestBudgets } from '../db/schema'
 import { extractKey, hashKey } from '../keys'
-import { findActiveKeyByHash } from '../db/queries/keys'
+import { findActiveKeyByHash, isUnpickedLegacyKey } from '../db/queries/keys'
 import { checkRate } from '../rate-limit'
 import { clientIp } from './client-ip'
 import { productionMode } from './route-types'
@@ -16,6 +16,7 @@ export async function authenticateKey(req: Request) {
   const found = plaintext && plaintext.length <= 256 ? await findActiveKeyByHash(hashKey(plaintext)) : null
   if (!found) {
     if (!(await checkRate('gw-badkey:' + ip, 30, 600)).ok) return { error: 429 as const }
+    if (plaintext && plaintext.length <= 256 && await isUnpickedLegacyKey(hashKey(plaintext))) return { error: 403 as const }
     return { error: 401 as const }
   }
   return { found }

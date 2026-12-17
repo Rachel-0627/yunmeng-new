@@ -97,6 +97,16 @@ async function main() {
   assert.equal(parseLive({ model: 'm', messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://x/y.png' } }] }], max_tokens: 10 }, 'chat', 100).inputBound, 100 + 16 + 3000 + 8192)
   assert.deepEqual(parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], stream: true, max_tokens: 5 }, 'chat', 10).payload.stream_options, { include_usage: true })
   assert.throws(() => parseLive({ model: 'm', input: 'x', previous_response_id: 'r' }, 'responses', 10), /不支持的参数/)
+  // 客户端新参数：未识别的丢弃不转发（Claude Code context_management、Codex client_metadata），output_config 放行
+  const cc = parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], max_tokens: 10, context_management: { edits: [] }, output_config: { effort: 'low' } }, 'messages', 10)
+  assert.deepEqual(cc.dropped, ['context_management']); assert.equal('context_management' in cc.payload, false); assert.deepEqual(cc.payload.output_config, { effort: 'low' })
+  const cx = parseLive({ model: 'm', input: 'x', client_metadata: { a: 1 } }, 'responses', 10)
+  assert.deepEqual(cx.dropped, ['client_metadata']); assert.equal('client_metadata' in cx.payload, false)
+  // 一键配置：生图模型不参与 Claude Code 档位映射；混入非原版名时主模型用 sonnet
+  const mix = new URL(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'anthropic', models: ['claude-fable-5', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-image-2-image2-1k'] }).links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams
+  assert.equal(mix.get('model'), null)
+  const mix2 = new URL(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'anthropic', models: ['云梦-fable', 'claude-fable-5', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5-5'] }).links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams
+  assert.equal(mix2.get('model'), 'claude-sonnet-5-5'); assert.equal(mix2.get('haikuModel'), 'claude-sonnet-5-5'); assert.equal(mix2.get('opusModel'), 'claude-opus-5-5')
   assert.throws(() => parseLive({ model: 'm', input: 'x', tools: [{ type: 'web_search' }] }, 'responses', 10), /托管工具/)
   assert.throws(() => parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], max_tokens: 10, tools: [{ type: 'web_search_20250305', name: 'web_search' }] }, 'messages', 10), /托管工具/)
   assert.throws(() => parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }] }, 'messages', 10), /max_tokens/)

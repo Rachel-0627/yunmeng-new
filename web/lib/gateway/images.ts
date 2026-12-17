@@ -7,7 +7,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { extractKey, hashKey } from '../keys'
-import { findActiveKeyByHash, touchKeyUsed } from '../db/queries/keys'
+import { findActiveKeyByHash, touchKeyUsed, isUnpickedLegacyKey, LEGACY_KEY_MESSAGE } from '../db/queries/keys'
 import { checkRate } from '../rate-limit'
 import { logger } from '../logger'
 import { clientIp } from './client-ip'
@@ -67,6 +67,7 @@ export async function authUnitRequest(req: Request): Promise<Response | NonNulla
   if (plaintext && plaintext.length <= 256) { try { found = await findActiveKeyByHash(hashKey(plaintext)) } catch { return gatewayError(kind, 503, '鉴权暂不可用') } }
   if (!found) {
     try { if (!(await checkRate('gw-badkey:' + ip, 30, 600)).ok) return gatewayError(kind, 429, '无效密钥尝试过多，请稍后再试', { 'Retry-After': '600' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
+    if (plaintext && plaintext.length <= 256 && await isUnpickedLegacyKey(hashKey(plaintext)).catch(() => false)) return gatewayError(kind, 403, LEGACY_KEY_MESSAGE)
     return gatewayError(kind, 401, '无效或已禁用的 API Key')
   }
   const { key } = found

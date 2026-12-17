@@ -23,9 +23,15 @@ const MODEL = /^[a-zA-Z0-9一-鿿][a-zA-Z0-9一-鿿._:/-]{0,127}$/
 
 const ALLOWED: Record<EndpointKind, string[]> = {
   chat: ['model', 'messages', 'max_tokens', 'max_completion_tokens', 'stream', 'stream_options', 'temperature', 'top_p', 'tools', 'tool_choice', 'parallel_tool_calls', 'response_format', 'stop', 'seed', 'presence_penalty', 'frequency_penalty', 'user', 'reasoning_effort', 'n', 'logit_bias', 'logprobs', 'top_logprobs', 'metadata', 'store', 'verbosity', 'prompt_cache_key', 'safety_identifier', 'service_tier'],
-  messages: ['model', 'messages', 'system', 'max_tokens', 'stream', 'temperature', 'top_p', 'top_k', 'tools', 'tool_choice', 'stop_sequences', 'metadata', 'thinking', 'service_tier'],
+  messages: ['model', 'messages', 'system', 'max_tokens', 'stream', 'temperature', 'top_p', 'top_k', 'tools', 'tool_choice', 'stop_sequences', 'metadata', 'thinking', 'service_tier', 'output_config'],
   responses: ['model', 'input', 'instructions', 'max_output_tokens', 'stream', 'tools', 'tool_choice', 'parallel_tool_calls', 'reasoning', 'text', 'temperature', 'top_p', 'store', 'include', 'prompt_cache_key', 'metadata', 'truncation', 'user', 'safety_identifier', 'service_tier', 'top_logprobs'],
 }
+/**
+ * 会让输入量脱离请求体（服务端会话、存储的提示词、后台任务）或引入按次计费的参数：明确拒绝。
+ * 其余不认识的参数（客户端新版本常加，如 Claude Code 的 context_management、Codex 的 client_metadata）
+ * 安全丢弃、不转发上游，避免整个请求失败；丢弃只会少用功能，不会多花钱。
+ */
+const REJECTED = ['previous_response_id', 'conversation', 'background', 'prompt', 'container', 'mcp_servers']
 /** 只放行纯客户端工具（模型输出调用参数，由客户端执行）；托管工具按次收费或会读取外部数据，拒绝。 */
 const CLIENT_TOOL_TYPES: Record<EndpointKind, (string | undefined)[]> = {
   chat: ['function', 'custom'],
@@ -71,18 +77,22 @@ export type ParsedLive = {
   /** 输入 Token 的保守上界：按字节数（每个 Token 至少对应 1 字节文本）加消息与图片开销。 */
   inputBound: number
   payload: Record<string, unknown>
+  /** 未识别、已丢弃的参数名（只记日志，便于发现客户端新参数） */
+  dropped: string[]
 }
 
 export function parseLive(value: unknown, kind: EndpointKind, bytes: number, opts: { cacheWrite: boolean } = { cacheWrite: true }): ParsedLive {
   const b = object(value)
-  const extra = Object.keys(b).filter(k => !ALLOWED[kind].includes(k))
-  if (extra.length) fail('暂不支持的参数：' + extra.slice(0, 5).join(', '))
+  const rejected = Object.keys(b).filter(k => REJECTED.includes(k))
+  if (rejected.length) fail('暂不支持的参数：' + rejected.slice(0, 5).join(', '))
+  const dropped = Object.keys(b).filter(k => !ALLOWED[kind].includes(k))
   if (typeof b.model !== 'string' || !MODEL.test(b.model)) fail('模型 ID 无效')
   if (b.stream !== undefined && typeof b.stream !== 'boolean') fail('stream 须为布尔值')
   const stream = b.stream === true
   if (b.service_tier !== undefined && !['auto', 'default', 'standard_only'].includes(String(b.service_tier))) fail('不支持指定优先级服务等级')
   checkTools(b.tools, kind)
   const payload: Record<string, unknown> = { ...b }
+  for (const k of dropped) delete payload[k]
   let maxOutput: number, messages = 0
   if (kind === 'chat') {
     if (b.n !== undefined && b.n !== 1) fail('n 只能为 1')
@@ -117,5 +127,5 @@ export function parseLive(value: unknown, kind: EndpointKind, bytes: number, opt
   const images = countImages(kind === 'chat' || kind === 'messages' ? b.messages : b.input)
   if (images > 100) fail('图片数量过多')
   const inputBound = bytes + 16 * messages + images * IMAGE_TOKENS + 8192
-  return { kind, model: b.model, stream, maxOutput, inputBound, payload }
+  return { kind, model: b.model, stream, maxOutput, inputBound, payload, dropped }
 }

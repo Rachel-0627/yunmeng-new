@@ -31,11 +31,16 @@ export const CC_SWITCH_USAGE_SCRIPT = `({
 })`
 
 const NATIVE_CLAUDE = /^claude-(sonnet|opus|haiku|fable)-/
-function claudeTiers(models: string[]) {
+/** 生图、视频等按次模型不是对话模型，不参与 Claude Code 的模型映射。 */
+const NON_CHAT = /image|video|seedance|banana/i
+function claudeTiers(all: string[]) {
+  const models = all.filter(m => !NON_CHAT.test(m))
   // 全部是原版 Claude 模型名时不写模型，Claude Code 用自带列表；否则显式映射四档。
   if (!models.length || models.every(m => NATIVE_CLAUDE.test(m))) return {}
-  const pick = (re: RegExp) => models.find(m => re.test(m)) ?? models[0]
-  return { model: models[0], sonnetModel: pick(/sonnet/i), opusModel: pick(/opus/i), haikuModel: pick(/haiku/i), fableModel: pick(/fable/i) }
+  // 主模型和 haiku 档优先用 sonnet（便宜），opus/fable 取列表里最新的一个，避免默认落到最贵的模型。
+  const latest = (re: RegExp) => models.filter(m => re.test(m)).sort().at(-1)
+  const main = latest(/sonnet/i) ?? models[0]
+  return { model: main, sonnetModel: main, opusModel: latest(/opus/i) ?? main, haikuModel: latest(/haiku/i) ?? main, fableModel: latest(/fable/i) ?? latest(/opus/i) ?? main }
 }
 /** Codex 默认模型：优先 codex 专用模型，其次 gpt-5 系列，再其次第一个。 */
 export function preferredCodexModel(models: string[]) {

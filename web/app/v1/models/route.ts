@@ -2,13 +2,14 @@
 import { authenticateKey, listKeyModels } from '@/lib/gateway/key-info'
 import { publicGatewayEnabled, gatewayError } from '@/lib/gateway/gateway'
 import { liveUnitModels } from '@/lib/billing/unit'
+import { LEGACY_KEY_MESSAGE } from '@/lib/db/queries/keys'
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 export async function GET(req: Request) {
   if (!publicGatewayEnabled()) return gatewayError('chat', 503, '服务暂未开放')
   try {
     const auth = await authenticateKey(req)
-    if ('error' in auth) return gatewayError('chat', auth.error!, auth.error === 401 ? '无效或已禁用的 API Key' : '请求过于频繁')
+    if ('error' in auth) return gatewayError('chat', auth.error!, auth.error === 401 ? '无效或已禁用的 API Key' : auth.error === 403 ? LEGACY_KEY_MESSAGE : '请求过于频繁')
     const [tokenRows, unitRows] = await Promise.all([listKeyModels(auth.found.key.productGroup), liveUnitModels()])
     const rows = [...tokenRows, ...unitRows.filter(u => !tokenRows.some(t => t.id === u.id))]
     const data = rows.map(r => ({ id: r.id, object: 'model', type: 'model', display_name: r.name, owned_by: 'yunmeng', created: Math.floor(r.created.getTime() / 1000), created_at: r.created.toISOString() }))

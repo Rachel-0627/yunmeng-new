@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { extractKey, hashKey } from '../keys'
-import { findActiveKeyByHash, touchKeyUsed } from '../db/queries/keys'
+import { findActiveKeyByHash, touchKeyUsed, isUnpickedLegacyKey, LEGACY_KEY_MESSAGE } from '../db/queries/keys'
 import { checkRate } from '../rate-limit'
 import { logger } from '../logger'
 import { resolveRoute } from './route-store'
@@ -73,6 +73,7 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   }
   if (!found) {
     try { if (!(await checkRate('gw-badkey:' + ip, 30, 600)).ok) return gatewayError(kind, 429, '无效密钥尝试过多，请稍后再试', { 'Retry-After': '600' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
+    if (plaintext && plaintext.length <= 256 && await isUnpickedLegacyKey(hashKey(plaintext)).catch(() => false)) return gatewayError(kind, 403, LEGACY_KEY_MESSAGE)
     return gatewayError(kind, 401, '无效或已禁用的 API Key')
   }
   const { key, user } = found
@@ -86,6 +87,7 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   if (route.mode === 'real' && !liveGatewayEnabled()) return gatewayError(kind, 503, '服务暂未开放', { 'Retry-After': '60' })
   let parsed: ParsedLive
   try { parsed = parseLive(raw.value, kind, raw.bytes, { cacheWrite: route.costs.cacheWrite !== null }) } catch (e) { return gatewayError(kind, 400, e instanceof RequestFault ? e.message : '请求格式无效') }
+  if (parsed.dropped.length) logger.info('丢弃未识别参数', { kind, model: parsed.model, params: parsed.dropped.slice(0, 10).join(',') })
 
   const requestId = randomUUID()
   const idHeader = { 'x-request-id': requestId }
