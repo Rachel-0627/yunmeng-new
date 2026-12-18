@@ -9,7 +9,8 @@
 export type ConnectProtocol = 'openai' | 'anthropic'
 /** model：用户在下拉框里选的模型；不在可用列表里时忽略。不传则用默认（Claude 不写死，Codex 用 preferredCodexModel）。 */
 export type ConnectInput = { origin: string; siteName: string; apiKey: string; protocol: ConnectProtocol; models: string[]; model?: string }
-export type ImportLink = { id: string; label: string; hint: string; url: string }
+/** warning：醒目提示（如该分组模型不适用于这个客户端），面板用醒目样式显示 */
+export type ImportLink = { id: string; label: string; hint: string; url: string; warning?: string }
 export type Snippet = { id: string; title: string; hint: string; text: string }
 
 const b64 = (text: string) => {
@@ -51,6 +52,16 @@ export function preferredCodexModel(models: string[]) {
   return models.find(m => /codex/i.test(m)) ?? models.find(m => /^gpt-5/i.test(m)) ?? models[0] ?? ''
 }
 
+/**
+ * 这组模型能不能给 Codex 用：Codex 走 Responses 接口并带内置工具，目前只有 GPT 系（gpt-* / o1、o3… / *codex*）可用。
+ * 按模型名判断而不按分组 id，新开的非 GPT 分组（如 Gemini）自动带上提示，GPT 分组不受影响。
+ */
+export function codexCompatible(models: string[]) {
+  const chat = chatModels(models)
+  return !chat.length || chat.some(m => /^(gpt-|o\d)|codex/i.test(m))
+}
+export const CODEX_UNSUPPORTED_WARNING = '这个分组的模型暂不支持 Codex，导入后 Codex 会无法使用；请用下方的 Cherry Studio 或 OpenAI SDK。'
+
 export function normalizeOrigin(origin: string) {
   const u = new URL(origin)
   if (u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') throw new Error('接口地址必须是 HTTPS')
@@ -84,7 +95,7 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
     snippets.push({ id: 'claude-settings', title: 'Claude Code · ~/.claude/settings.json', hint: '不想改环境变量时，把这段合并进设置文件', text: JSON.stringify({ env: Object.fromEntries(env) }, null, 2) })
   } else {
     const model = input.model && chatModels(input.models).includes(input.model) ? input.model : preferredCodexModel(chatModels(input.models))
-    links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用，重启客户端生效', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model }) })
+    links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用，重启客户端生效', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model }), ...(codexCompatible(input.models) ? {} : { warning: CODEX_UNSUPPORTED_WARNING }) })
     links.push({ id: 'cherry', label: '一键导入 Cherry Studio（ChatGPT 式聊天）', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('openai') })
     snippets.push({ id: 'chat-client', title: 'ChatGPT 式聊天客户端（ChatBox、NextChat、LobeChat 等）', hint: '在客户端设置里选择「OpenAI API 兼容」，填入下面两项；如果客户端要求地址带 /v1，用第二行', text: `API 地址：${origin}\nAPI 地址（带 /v1）：${v1}\nAPI 密钥：${input.apiKey}\n可用模型：${input.models.join('、') || '（见控制台模型列表）'}` })
     snippets.push({ id: 'codex-toml', title: 'Codex · ~/.codex/config.toml', hint: '保存后在终端执行下一段设置密钥，再运行 codex', text: `model_provider = "yunmeng"\nmodel = "${model}"\n\n[model_providers.yunmeng]\nname = "${name}"\nbase_url = "${v1}"\nwire_api = "responses"\nenv_key = "YUNMENG_API_KEY"` })

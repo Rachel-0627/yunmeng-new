@@ -22,6 +22,7 @@ export function ConnectPanel({ origin, siteName, apiKey, protocol, models }: { o
       <h4 className="text-sm font-semibold">一键连接</h4>
       <p className="mt-1 text-xs text-[var(--muted)]">点按钮会打开对应软件并弹出导入确认，地址和密钥已自动填好。没装的话先下载：<a className="underline" href="https://github.com/farion1231/cc-switch/releases" target="_blank" rel="noreferrer">CC Switch</a> · <a className="underline" href="https://www.cherry-ai.com/download" target="_blank" rel="noreferrer">Cherry Studio</a></p>
       <div className="mt-2 flex flex-wrap gap-2">{built.links.map(l => <a key={l.id} href={l.url} title={l.hint} className="rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white">{l.label}</a>)}</div>
+      {built.links.filter(l => l.warning).map(l => <p key={l.id + '-warn'} role="alert" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">⚠ {l.label}：{l.warning}</p>)}
       <ul className="mt-1 text-xs text-[var(--muted)]">{built.links.map(l => <li key={l.id}>{l.label}：{l.hint}</li>)}</ul>
     </div>
     <div className="space-y-3">

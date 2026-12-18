@@ -133,6 +133,11 @@ async function main() {
   const codex = new URL(oa.links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams
   assert.equal(codex.get('app'), 'codex'); assert.equal(codex.get('endpoint'), 'https://api.yunmeng.example/v1'); assert.equal(codex.get('apiKey'), 'sk-gr-abc'); assert.equal(codex.get('model'), 'gpt-5-codex'); assert.equal(codex.get('apiFormat'), 'openai_responses')
   assert.equal(Buffer.from(codex.get('usageScript')!, 'base64').toString(), CC_SWITCH_USAGE_SCRIPT)
+  // 非 GPT 分组（如 Gemini）的 Codex 按钮带醒目提示；GPT 分组、空列表、只有生图模型时不带
+  const warnOf = (models: string[]) => buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'openai', models }).links.find(l => l.id === 'ccswitch-codex')!.warning
+  assert.match(warnOf(['gemini-4-carbon', 'gemini-4-neon', 'gpt-image-2-image2-1k']) ?? '', /暂不支持 Codex/)
+  for (const m of [['gpt-6.2-sol', 'gemini-4-neon'], ['gpt-5-codex'], ['o3'], [], ['gpt-image-2-image2-1k']]) assert.equal(warnOf(m), undefined, JSON.stringify(m))
+  assert.equal(oa.links.find(l => l.id === 'cherry')!.warning, undefined)
   const cherry = JSON.parse(Buffer.from(decodeURIComponent(oa.links[1].url.split('data=')[1]), 'base64').toString())
   assert.deepEqual(cherry, { id: 'yunmeng', name: '云梦API', baseUrl: 'https://api.yunmeng.example', apiKey: 'sk-gr-abc', type: 'openai' })
   const an = buildConnect({ origin: 'https://api.yunmeng.example/', siteName: '云梦API', apiKey: 'sk-gr-abc', protocol: 'anthropic', models: ['claude-sonnet-4-5', 'claude-opus-4-5'] })
