@@ -16,9 +16,14 @@ const optInt = (v: unknown, name: string) => v === undefined || v === null ? 0 :
 
 /**
  * 一些中转站（new-api 系）会在 usage 里同时给两套字段名。只有另一套字段与本协议字段**数值完全一致**
- * （或缓存写入/读取为 0）时才接受；任何不一致仍按"混合协议用量"拒绝，转人工对账，绝不猜。
+ * （或缓存写入/读取为 0），或另一套字段全部为 0（上游占位）时才接受；任何不一致仍按"混合协议用量"拒绝，转人工对账，绝不猜。
  */
 export function assertMirror(u: Obj, expected: Record<string, number>) {
+  // 泽西 Gemini 等会附带一整套全为 0 的另一套字段（占位，不代表真实用量）：全为 0 时视为未提供。
+  // 只要有一个非 0 值，就回到下面的逐项严格比对，对不上照样拒绝。
+  // 必须输入、输出两个主字段都给了且为 0，才算整套占位；只给一个 0（如 output_tokens: 0）仍按严格比对。
+  const keys = Object.keys(expected), present = keys.filter(k => k in u && u[k] !== null)
+  if (keys.slice(0, 2).every(k => present.includes(k)) && present.every(k => u[k] === 0)) return
   for (const [k, v] of Object.entries(expected)) {
     if (!(k in u) || u[k] === null) continue
     if (typeof u[k] !== 'number' || u[k] !== v) throw new Error('混合协议用量')
