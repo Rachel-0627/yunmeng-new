@@ -1,0 +1,43 @@
+/** 生视频计费规则与泽西 Seedance 格式转换（纯函数，不连库不联网）。 */
+import assert from 'node:assert/strict'
+import { parseVideoRequest, pickVideoVariant, heldSeconds, settledSeconds, secondsRangeError } from '../lib/gateway/video-request'
+import { parseSeedanceRequest, normalizeSeedance, seedanceMediaPath } from '../lib/gateway/video-seedance'
+
+const vp = { '480p': '0.1624', '720p': '0.3472', '480p 有参考': '0.1778', '720p 有参考': '0.3808' }
+// OpenAI 格式：图片参考按无视频价，视频参考按「有参考」价
+assert.equal(pickVideoVariant(vp, parseVideoRequest({ model: 'm', prompt: 'x', size: '854x480', input_reference: { image_url: 'https://a/b.png' } })), '480p')
+assert.equal(pickVideoVariant(vp, parseVideoRequest({ model: 'm', prompt: 'x', size: '854x480', input_reference: { video_url: 'https://a/b.mp4' } })), '480p 有参考')
+assert.throws(() => parseVideoRequest({ model: 'm', prompt: 'x', input_reference: { video_url: 'http://a/b.mp4' } }), /input_reference/)
+
+// 计费秒数：有视频参考最少 5 秒（预扣与结算），否则按实际、不超过预扣
+assert.equal(heldSeconds(4, '480p 有参考'), 5); assert.equal(heldSeconds(4, '480p'), 4); assert.equal(heldSeconds(8, '720p 有参考'), 8)
+assert.equal(settledSeconds(5, 4, '480p 有参考'), 5); assert.equal(settledSeconds(4, 3, '480p'), 3); assert.equal(settledSeconds(4, 9, '480p'), 4)
+assert.equal(settledSeconds(4, null, '480p'), 4); assert.equal(settledSeconds(4, '4', '480p'), 4)
+
+// 时长范围
+assert.equal(secondsRangeError(4, 4, 15), null); assert.match(secondsRangeError(3, 4, 15)!, /4–15/); assert.match(secondsRangeError(16, 4, 15)!, /4–15/)
+assert.equal(secondsRangeError(3, undefined, undefined), null)
+
+// Seedance 请求：duration/resolution、content 多模态、视频参考判定、拒绝未开放参数
+const p1 = parseSeedanceRequest({ model: 'seedance-select-mini', prompt: '湖面', duration: 4, resolution: '480p', ratio: '16:9' })
+assert.deepEqual([p1.seconds, p1.resolution, p1.hasVideoReference], [4, '480p', false]); assert.equal(pickVideoVariant(vp, p1), '480p')
+const p2 = parseSeedanceRequest({ model: 'seedance-select-mini', duration: 4, resolution: '720p', content: [{ type: 'text', text: '跟随' }, { type: 'image_url', role: 'reference_image', image_url: { url: 'https://a/c.png' } }, { type: 'video_url', role: 'reference_video', video_url: { url: 'https://a/m.mp4' } }] })
+assert.equal(p2.hasVideoReference, true); assert.equal(pickVideoVariant(vp, p2), '720p 有参考'); assert.equal(heldSeconds(p2.seconds, '720p 有参考'), 5)
+const p3 = parseSeedanceRequest({ model: 'm', prompt: 'x', resolution: '720p', content: [{ type: 'text', text: 'y' }, { type: 'image_url', role: 'first_frame', image_url: { url: 'https://a/f.png' } }, { type: 'audio_url', role: 'reference_audio', audio_url: { url: 'https://a/v.mp3' } }] })
+assert.equal(p3.hasVideoReference, false); assert.equal(p3.seconds, 5)
+assert.equal(parseSeedanceRequest({ model: 'm', prompt: 'x', resolution: '4K' }).resolution, '2160p')
+assert.equal(parseSeedanceRequest({ model: 'm', prompt: 'x', resolution: '4k' }).payload.resolution, '4k')
+for (const bad of [{ model: 'm', prompt: 'x' }, { model: 'm', prompt: 'x', resolution: '720p', frames: 121 }, { model: 'm', prompt: 'x', resolution: '720p', callback_url: 'https://x' }, { model: 'm', prompt: 'x', resolution: '720p', draft: true }, { model: 'm', prompt: 'x', resolution: '720p', duration: 4.5 }, { model: 'm', resolution: '720p', content: [{ type: 'image_url', image_url: { url: 'https://a' } }] }, { model: 'm', prompt: 'x', resolution: '720p', content: [{ type: 'video_url', role: 'reference_image', video_url: { url: 'https://a' } }] }, { model: 'm', prompt: 'x', resolution: '720p', ratio: '2:1' }])
+  assert.throws(() => parseSeedanceRequest(bad), JSON.stringify(bad))
+assert.throws(() => pickVideoVariant(vp, parseSeedanceRequest({ model: 'm', prompt: 'x', resolution: '1080p' })), /1080p/)
+
+// Seedance 结果：succeeded→completed，秒数取计费秒，成片地址只接受上游同源
+const done = normalizeSeedance({ id: 'task_1', status: 'succeeded', content: { video_url: 'https://zexitongxue.com/seedance-media/a.mp4' }, usage: { billing_seconds: 4, output_video_duration: 4 } })
+assert.deepEqual([done.video.status, done.video.seconds, done.video.id], ['completed', 4, 'task_1'])
+assert.equal(normalizeSeedance({ id: 't', status: 'running' }).video.status, 'in_progress')
+assert.equal(normalizeSeedance({ id: 't', status: 'failed', error: { message: 'x' } }).video.status, 'failed')
+assert.equal(normalizeSeedance({ id: 't', status: 'queued' }).video.status, 'queued')
+assert.equal(seedanceMediaPath('https://zexitongxue.com', done.videoUrl), '/seedance-media/a.mp4')
+assert.equal(seedanceMediaPath('https://zexitongxue.com', 'https://evil.example/a.mp4'), null)
+assert.equal(seedanceMediaPath('https://zexitongxue.com', null), null)
+console.log('生视频计费规则（视频参考/最少 5 秒/时长范围）与 Seedance 格式转换通过')

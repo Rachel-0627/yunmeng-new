@@ -96,7 +96,7 @@ async function main() {
   assert.throws(() => V.parseVideoRequest({ model: 'm', prompt: 'x', input_reference: { image_url: 'http://x' } }), /input_reference/)
   const vp = { '480p': '0.4', '720p': '0.9', '480p 有参考': '0.5', '720p 有参考': '1' }
   assert.equal(V.pickVideoVariant(vp, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '1280x720' })), '720p')
-  assert.equal(V.pickVideoVariant(vp, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '854x480', input_reference: { image_url: 'data:image/png;base64,AA' } })), '480p 有参考')
+  assert.equal(V.pickVideoVariant(vp, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '854x480', input_reference: { image_url: 'data:image/png;base64,AA' } })), '480p') // 图片参考按无视频参考价
   assert.throws(() => V.pickVideoVariant(vp, V.parseVideoRequest({ model: 'm', prompt: 'x' })), /size/)
   assert.equal(V.pickVideoVariant({ 标准: '0.3' }, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '720x1280' })), '标准')
 
@@ -272,7 +272,7 @@ async function main() {
   assert.throws(() => V.parseVideoRequest({ model: 'm', prompt: 'x', input_reference: { image_url: 'http://x' } }), /input_reference/)
   const vp = { '480p': '0.4', '720p': '0.9', '480p 有参考': '0.5', '720p 有参考': '1' }
   assert.equal(V.pickVideoVariant(vp, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '1280x720' })), '720p')
-  assert.equal(V.pickVideoVariant(vp, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '854x480', input_reference: { image_url: 'data:image/png;base64,AA' } })), '480p 有参考')
+  assert.equal(V.pickVideoVariant(vp, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '854x480', input_reference: { image_url: 'data:image/png;base64,AA' } })), '480p') // 图片参考按无视频参考价
   assert.throws(() => V.pickVideoVariant(vp, V.parseVideoRequest({ model: 'm', prompt: 'x' })), /size/)
   assert.equal(V.pickVideoVariant({ 标准: '0.3' }, V.parseVideoRequest({ model: 'm', prompt: 'x', size: '720x1280' })), '标准')
 

@@ -4,7 +4,11 @@ import { pgTable, uuid, text, integer, bigint, jsonb, timestamp, index } from 'd
  * prices/costs 为「规格 → 元/单位」的十进制字符串（如 {"标准":"0.2"}、{"480p":"0.4","720p":"0.9"}）。
  * 改价自动回到草稿；上线需成本齐全、每个规格毛利 ≥5%，并配置服务端授权的上游。
  */
-export type UnitUpstream = { provider: string; origin: string; upstreamModel: string; credentialRef: string; authStyle: 'bearer' | 'x-api-key' | 'raw' }
+/**
+ * apiFormat：上游视频接口格式，缺省 openai（OpenAI Videos）；seedance = 泽西 Seedance 格式（duration/resolution/content[]）。
+ * minSeconds / maxSeconds：该模型允许的成片秒数范围（缺省不限，仅按秒计费的视频用）。
+ */
+export type UnitUpstream = { provider: string; origin: string; upstreamModel: string; credentialRef: string; authStyle: 'bearer' | 'x-api-key' | 'raw'; apiFormat?: 'openai' | 'seedance'; minSeconds?: number; maxSeconds?: number }
 export const unitModels = pgTable('unit_models', {
   id: uuid('id').primaryKey().defaultRandom(),
   modelId: text('model_id').notNull().unique(),

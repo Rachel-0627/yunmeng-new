@@ -42,6 +42,9 @@ function validateUpstream(u: UnitUpstream) {
   if (!grant) throw new Error('上游地址未获服务端出口授权（需 OpenAI 兼容协议）')
   if (!isCredentialRef(u.credentialRef)) throw new Error('凭据引用无效（YUNMENG_ROUTE_KEY_xxx 或 secret:ROUTE_KEY_xxx）')
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(u.upstreamModel)) throw new Error('上游模型 ID 无效')
+  if (u.apiFormat !== undefined && u.apiFormat !== 'openai' && u.apiFormat !== 'seedance') throw new Error('视频接口格式无效')
+  const sec = (x: unknown) => x === undefined || (Number.isSafeInteger(x) && (x as number) >= 1 && (x as number) <= 60)
+  if (!sec(u.minSeconds) || !sec(u.maxSeconds) || (u.minSeconds ?? 1) > (u.maxSeconds ?? 60)) throw new Error('时长范围无效')
   return { ...u, authStyle: grant.authStyle }
 }
 
