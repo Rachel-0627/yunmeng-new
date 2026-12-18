@@ -22,6 +22,7 @@ assert.equal(secondsRangeError(3, undefined, undefined), null)
 const p1 = parseSeedanceRequest({ model: 'seedance-select-mini', prompt: '湖面', duration: 4, resolution: '480p', ratio: '16:9' })
 assert.deepEqual([p1.seconds, p1.resolution, p1.hasVideoReference], [4, '480p', false]); assert.equal(pickVideoVariant(vp, p1), '480p')
 const p2 = parseSeedanceRequest({ model: 'seedance-select-mini', duration: 4, resolution: '720p', content: [{ type: 'text', text: '跟随' }, { type: 'image_url', role: 'reference_image', image_url: { url: 'https://a/c.png' } }, { type: 'video_url', role: 'reference_video', video_url: { url: 'https://a/m.mp4' } }] })
+assert.equal(p2.payload.duration, 5); assert.equal(p2.seconds, 5) // 有视频参考不足 5 秒按 5 秒生成
 assert.equal(p2.hasVideoReference, true); assert.equal(pickVideoVariant(vp, p2), '720p 有参考'); assert.equal(heldSeconds(p2.seconds, '720p 有参考'), 5)
 const p3 = parseSeedanceRequest({ model: 'm', prompt: 'x', resolution: '720p', content: [{ type: 'text', text: 'y' }, { type: 'image_url', role: 'first_frame', image_url: { url: 'https://a/f.png' } }, { type: 'audio_url', role: 'reference_audio', audio_url: { url: 'https://a/v.mp3' } }] })
 assert.equal(p3.hasVideoReference, false); assert.equal(p3.seconds, 5)

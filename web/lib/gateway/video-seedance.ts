@@ -7,7 +7,7 @@
  * （会把泽西地址发给第三方）、service_tier、return_last_frame（尾帧地址需另做转发）暂不开放。
  */
 import { RequestFault } from './nonstream-request'
-import { MAX_SECONDS, type ParsedVideo } from './video-request'
+import { MAX_SECONDS, VIDEO_REF_MIN_SECONDS, type ParsedVideo } from './video-request'
 
 const RATIOS = new Set(['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', 'adaptive'])
 const RESOLUTIONS: Record<string, string> = { '480p': '480p', '720p': '720p', '1080p': '1080p', '4k': '2160p', '2160p': '2160p' }
@@ -49,7 +49,9 @@ export function parseSeedanceRequest(body: unknown): ParsedVideo {
   if (b.prompt !== undefined) { if (typeof b.prompt !== 'string' || b.prompt.length > 32000) throw new RequestFault('prompt 必须是 1–32000 字的文本'); payload.prompt = b.prompt }
   const duration = b.duration === undefined || b.duration === null ? 5 : Number(b.duration)
   if (!Number.isSafeInteger(duration) || duration < 1 || duration > MAX_SECONDS) throw new RequestFault('duration 必须是 1–' + MAX_SECONDS + ' 的整数秒')
-  payload.duration = duration
+  // 有视频参考时最少按 5 秒计费，泽西 Mini 也要求至少输出 5 秒：不足 5 秒直接按 5 秒生成，用户拿到的就是付费的时长。
+  const seconds = hasVideoReference ? Math.max(duration, VIDEO_REF_MIN_SECONDS) : duration
+  payload.duration = seconds
   const res = typeof b.resolution === 'string' ? RESOLUTIONS[b.resolution.toLowerCase()] : undefined
   if (!res) throw new RequestFault('请指定 resolution：480p、720p、1080p 或 4k')
   payload.resolution = res === '2160p' ? '4k' : res
@@ -57,7 +59,7 @@ export function parseSeedanceRequest(body: unknown): ParsedVideo {
   for (const k of ['generate_audio', 'watermark', 'camera_fixed'] as const) if (b[k] !== undefined) { if (typeof b[k] !== 'boolean') throw new RequestFault(k + ' 必须是 true/false'); payload[k] = b[k] }
   if (b.seed !== undefined) { if (!Number.isSafeInteger(b.seed)) throw new RequestFault('seed 必须是整数'); payload.seed = b.seed }
   if (b.negative_prompt !== undefined) { if (typeof b.negative_prompt !== 'string' || b.negative_prompt.length > 4000) throw new RequestFault('negative_prompt 无效'); payload.negative_prompt = b.negative_prompt }
-  return { model: b.model, seconds: duration, hasVideoReference, resolution: res, payload }
+  return { model: b.model, seconds, hasVideoReference, resolution: res, payload }
 }
 
 const DONE = new Set(['succeeded', 'success', 'completed']), FAILED = new Set(['failed', 'failure', 'error', 'cancelled', 'canceled', 'expired'])
