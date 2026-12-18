@@ -62,7 +62,7 @@ export default async function Home() {
             </p>
             <div className="mt-10 flex flex-wrap gap-3">
               <Link
-                href="/register"
+                href="/login"
                 className="rounded-lg bg-[var(--accent)] px-6 py-3 text-base font-medium text-white transition-opacity hover:opacity-90"
               >
                 开始使用 →
