@@ -34,6 +34,10 @@ assert.throws(() => pickVideoVariant(vp, parseSeedanceRequest({ model: 'm', prom
 // Seedance 结果：succeeded→completed，秒数取计费秒，成片地址只接受上游同源
 const done = normalizeSeedance({ id: 'task_1', status: 'succeeded', content: { video_url: 'https://zexitongxue.com/seedance-media/a.mp4' }, usage: { billing_seconds: 4, output_video_duration: 4 } })
 assert.deepEqual([done.video.status, done.video.seconds, done.video.id], ['completed', 4, 'task_1'])
+// 查询接口的真实形状：status=completed、成片在顶层 video_url（带查询参数）
+const q = normalizeSeedance({ success: true, id: 'task_2', status: 'completed', progress: 100, video_url: 'https://zexitongxue.com/ai-api/local-media?f=movie_d3d2.mp4&lm=1766038011&sig=Ab_c-9%2B', usage: { billing_seconds: 4, output_video_duration: 4 } })
+assert.deepEqual([q.video.status, q.video.seconds], ['completed', 4])
+assert.equal(seedanceMediaPath('https://zexitongxue.com', q.videoUrl), '/ai-api/local-media?f=movie_d3d2.mp4&lm=1766038011&sig=Ab_c-9%2B')
 assert.equal(normalizeSeedance({ id: 't', status: 'running' }).video.status, 'in_progress')
 assert.equal(normalizeSeedance({ id: 't', status: 'failed', error: { message: 'x' } }).video.status, 'failed')
 assert.equal(normalizeSeedance({ id: 't', status: 'queued' }).video.status, 'queued')

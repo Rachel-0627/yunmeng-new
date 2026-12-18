@@ -69,7 +69,9 @@ export function normalizeSeedance(raw: unknown): { video: Record<string, unknown
   const usage = v.usage && typeof v.usage === 'object' ? v.usage as Record<string, unknown> : {}
   const seconds = usage.billing_seconds ?? usage.output_video_duration ?? v.duration ?? null
   const content = v.content && typeof v.content === 'object' ? v.content as Record<string, unknown> : {}
-  const videoUrl = typeof content.video_url === 'string' ? content.video_url : null
+  // 回调里在 content.video_url；查询接口在顶层 video_url（另有 url/download_url 同值）
+  const pick = [content.video_url, v.video_url, v.download_url, v.url].find(x => typeof x === 'string')
+  const videoUrl = typeof pick === 'string' ? pick : null
   return { video: { id: v.id ?? v.task_id, status, seconds, size: v.resolution ?? null, progress: v.progress ?? null, created_at: v.created_at ?? null, completed_at: v.completed_at ?? v.updated_at ?? null, error: v.error, usage: v.usage }, videoUrl }
 }
 
