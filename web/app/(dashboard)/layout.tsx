@@ -4,53 +4,73 @@ import { site } from '@/lib/site'
 import { getCurrentUser } from '@/lib/auth'
 import { signOut } from '@/app/actions/auth'
 import { displayName } from '@/lib/auth/identity'
-import { DashboardNav } from '@/components/dashboard/nav'
+import { SideNav, MobileNav, type NavGroup } from '@/components/dashboard/nav'
 import { Logo } from '@/components/logo'
-
-const NAV = [
-  { href: '/dashboard', label: '概览' },
-  { href: '/dashboard/keys', label: 'API 密钥' },
-  { href: '/dashboard/usage', label: '用量' },
-  { href: '/dashboard/billing', label: '账单' },
-]
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   // 鉴权只在这一处做,子页面不用重复判断
   const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  const items = [...NAV, ...(user.role === 'admin' ? [{ href: '/ops-2f8a', label: '运营后台' }] : [])]
-
+  const groups: NavGroup[] = [
+    {
+      items: [
+        { href: '/dashboard', label: '概览' },
+        { href: '/dashboard/keys', label: 'API 密钥' },
+        { href: '/dashboard/usage', label: '用量' },
+        { href: '/dashboard/billing', label: '账单' },
+      ],
+    },
+    {
+      title: '资源',
+      items: [
+        { href: '/dashboard/pricing', label: '模型价格' },
+        { href: '/docs', label: '接入说明' },
+      ],
+    },
+    ...(user.role === 'admin' ? [{ title: '管理', items: [{ href: '/ops-2f8a', label: '运营后台' }] }] : []),
+  ]
   const name = displayName(user)
 
   return (
-    <div className="min-h-screen bg-[var(--card)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 pt-6 pb-3">
-          <Link href="/dashboard" className="flex items-center gap-3 text-[24px] font-extrabold tracking-tight sm:text-[32px]">
-            <Logo size={40} className="h-8 w-8 sm:h-10 sm:w-10" />
+    <div className="min-h-screen bg-[var(--card)] lg:flex">
+      {/* 大屏:左侧栏 */}
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg)] lg:flex">
+        <Link href="/dashboard" className="flex h-16 items-center gap-2.5 border-b border-[var(--border)] px-5 text-[20px] font-bold tracking-tight">
+          <Logo size={30} />
+          {site.name}
+        </Link>
+        <div className="flex-1 overflow-y-auto px-3 py-5">
+          <SideNav groups={groups} />
+        </div>
+        <div className="flex items-center gap-3 border-t border-[var(--border)] px-5 py-4">
+          <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/10 text-sm font-semibold text-[var(--accent)]">
+            {name.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm text-[var(--fg)]" title={name}>{name}</span>
+          <form action={signOut}>
+            <button className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">退出</button>
+          </form>
+        </div>
+      </aside>
+
+      {/* 小屏:顶栏 + 横向标签 */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)] lg:hidden">
+        <div className="flex h-14 items-center justify-between px-5">
+          <Link href="/dashboard" className="flex items-center gap-2 text-lg font-bold tracking-tight">
+            <Logo size={26} />
             {site.name}
-            <span className="ml-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[15px] font-medium text-[var(--muted)]">控制台</span>
           </Link>
-          <div className="flex items-center gap-3">
-            <span className="hidden items-center gap-2.5 text-base text-[var(--muted)] sm:flex">
-              <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent)]/10 text-[15px] font-semibold text-[var(--accent)]">
-                {name.slice(0, 1).toUpperCase()}
-              </span>
-              {name}
-            </span>
-            <form action={signOut}>
-              <button className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[15px] text-[var(--muted)] transition-colors hover:text-[var(--fg)]">
-                退出登录
-              </button>
-            </form>
-          </div>
+          <form action={signOut}>
+            <button className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--muted)]">退出登录</button>
+          </form>
         </div>
-        <div className="mx-auto max-w-6xl px-4">
-          <DashboardNav items={items} />
-        </div>
+        <MobileNav items={groups.flatMap((g) => g.items)} />
       </header>
-      <main className="mx-auto max-w-6xl px-6 py-10">{children}</main>
+
+      <main className="min-w-0 flex-1">
+        <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 lg:py-10">{children}</div>
+      </main>
     </div>
   )
 }

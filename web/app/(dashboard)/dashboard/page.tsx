@@ -43,14 +43,14 @@ export default async function Overview() {
         <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />
       </div>
 
-      <div className="mt-8 grid gap-5 sm:grid-cols-3">
+      <div className="mt-8 grid gap-4 sm:grid-cols-3">
         {stats.map((s) => (
           <div key={s.label} className={card}>
             <div className={statLabel}>{s.label}</div>
             <div className={statValue}>{s.value}</div>
             <Link
               href={s.href}
-              className="mt-5 inline-flex items-center gap-1 text-[15px] font-medium text-[var(--accent)] hover:underline hover:underline-offset-4"
+              className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-[var(--accent)] hover:underline hover:underline-offset-4"
             >
               {s.link}
               <span aria-hidden>→</span>

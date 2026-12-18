@@ -1,25 +1,75 @@
 'use client'
 /**
- * 控制台顶部标签栏。
- * 每个标签带图标、留足点击区域;当前页用浅绿底 + 绿色文字 + 底部绿条标出,一眼能看出是可切换的标签页。
+ * 控制台侧边导航(参考 OpenAI / DeepSeek 开放平台的左侧栏布局)。
+ * 大屏固定在左侧;小屏收成顶部一行可横向滑动的标签。
  */
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+
+export type NavItem = { href: string; label: string }
+export type NavGroup = { title?: string; items: NavItem[] }
 
 const ICONS: Record<string, React.ReactNode> = {
   '/dashboard': <path d="M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z" />,
   '/dashboard/keys': <><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3m-3 3 3 3m-6 0 2 2" /></>,
   '/dashboard/usage': <path d="M3 3v18h18M7 15l4-4 3 3 5-6" />,
   '/dashboard/billing': <path d="M3 6h18v12H3zM3 10h18M7 15h3" />,
+  '/dashboard/pricing': <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01" />,
+  '/docs': <path d="M4 4h11l5 5v11H4zM14 4v6h6M8 13h8M8 17h5" />,
   '/ops-2f8a': <path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z" />,
 }
 
-export function DashboardNav({ items }: { items: { href: string; label: string }[] }) {
-  const path = usePathname()
-  const isActive = (href: string) =>
-    href === '/dashboard' ? path === '/dashboard' : path === href || path.startsWith(href + '/')
+function Icon({ href }: { href: string }) {
   return (
-    <nav aria-label="控制台" className="-mb-px flex gap-2 overflow-x-auto">
+    <svg aria-hidden viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0 fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round]">
+      {ICONS[href]}
+    </svg>
+  )
+}
+
+function useActive() {
+  const path = usePathname()
+  return (href: string) => (href === '/dashboard' ? path === '/dashboard' : path === href || path.startsWith(href + '/'))
+}
+
+export function SideNav({ groups }: { groups: NavGroup[] }) {
+  const isActive = useActive()
+  return (
+    <nav aria-label="控制台" className="space-y-6">
+      {groups.map((g, i) => (
+        <div key={i}>
+          {g.title && <div className="mb-1.5 px-3 text-[13px] font-medium text-[var(--muted)]">{g.title}</div>}
+          <ul className="space-y-0.5">
+            {g.items.map((n) => {
+              const active = isActive(n.href)
+              return (
+                <li key={n.href}>
+                  <Link
+                    href={n.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex h-10 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors ${
+                      active
+                        ? 'bg-[var(--accent)]/10 font-semibold text-[var(--accent)]'
+                        : 'font-medium text-[var(--fg)]/75 hover:bg-[var(--card)] hover:text-[var(--fg)]'
+                    }`}
+                  >
+                    <Icon href={n.href} />
+                    {n.label}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  )
+}
+
+export function MobileNav({ items }: { items: NavItem[] }) {
+  const isActive = useActive()
+  return (
+    <nav aria-label="控制台" className="-mb-px flex gap-1 overflow-x-auto px-4">
       {items.map((n) => {
         const active = isActive(n.href)
         return (
@@ -27,24 +77,12 @@ export function DashboardNav({ items }: { items: { href: string; label: string }
             key={n.href}
             href={n.href}
             aria-current={active ? 'page' : undefined}
-            className={`group relative flex shrink-0 items-center gap-2 px-4 pt-3 pb-4 text-[19px] sm:gap-2.5 sm:px-5 sm:pt-3.5 sm:pb-5 sm:text-[24px] transition-colors outline-none focus-visible:text-[var(--fg)] ${
-              active ? 'font-bold text-[var(--accent)]' : 'font-semibold text-[var(--fg)]/70 hover:text-[var(--fg)]'
+            className={`flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-[15px] ${
+              active ? 'border-[var(--accent)] font-semibold text-[var(--accent)]' : 'border-transparent font-medium text-[var(--fg)]/70'
             }`}
           >
-            <span
-              aria-hidden
-              className={`absolute inset-x-1 top-0 bottom-3 -z-10 rounded-xl transition-colors ${
-                active ? 'bg-[var(--accent)]/[0.09]' : 'group-hover:bg-[var(--card)]'
-              }`}
-            />
-            <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6 fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round]">
-              {ICONS[n.href]}
-            </svg>
+            <Icon href={n.href} />
             {n.label}
-            <span
-              aria-hidden
-              className={`absolute inset-x-3 bottom-0 h-1 rounded-t-full ${active ? 'bg-[var(--accent)]' : 'bg-transparent'}`}
-            />
           </Link>
         )
       })}

@@ -17,11 +17,11 @@ export function LowBalance({ balanceMicroCny, spend7dMicroCny = 0 }: { balanceMi
   const low = balanceMicroCny < lowBalanceThresholdMicroCny()
   const fastBurn = spend7dMicroCny > 0 && balanceMicroCny / (spend7dMicroCny / 7) <= 5
   if (!low && !fastBurn) return null
-  if (!publicGatewayEnabled()) return <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-6 py-4 text-base leading-7">当前余额 {formatCny(balanceMicroCny)}。API 暂未开放。 <Link href="/dashboard/billing" className="underline">查看账单</Link></div>
+  if (!publicGatewayEnabled()) return <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-3.5 text-[15px] leading-7">当前余额 {formatCny(balanceMicroCny)}。API 暂未开放。 <Link href="/dashboard/billing" className="underline">查看账单</Link></div>
   const shop = cardShopUrl()
   const empty = balanceMicroCny <= 0
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/[0.07] px-6 py-4 text-base leading-7">
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/[0.07] px-5 py-3.5 text-[15px] leading-7">
       <span className="flex-1 min-w-[220px]">
         <strong>{empty ? '余额已用完' : '余额低于 ' + formatCny(lowBalanceThresholdMicroCny())}</strong>：当前余额 {formatCny(balanceMicroCny)}。
         {empty ? '充值后才能继续调用。' : '仍可继续使用，按实际用量扣费；余额用完后请求会被拒绝，建议尽快充值。'}

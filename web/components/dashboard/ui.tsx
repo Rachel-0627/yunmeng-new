@@ -3,24 +3,24 @@
 export function PageHeader({ title, desc }: { title: string; desc?: React.ReactNode }) {
   return (
     <header>
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-      {desc && <p className="mt-2 max-w-2xl text-base leading-7 text-[var(--muted)]">{desc}</p>}
+      <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{title}</h1>
+      {desc && <p className="mt-2 max-w-2xl text-[15px] leading-7 text-[var(--muted)]">{desc}</p>}
     </header>
   )
 }
 
 export function SectionTitle({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <h2 className={`text-xl font-semibold tracking-tight ${className}`}>{children}</h2>
+  return <h2 className={`text-lg font-semibold tracking-tight ${className}`}>{children}</h2>
 }
 
 /** 卡片外框 */
-export const card = 'rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6 shadow-[0_1px_2px_rgba(15,17,21,.04)]'
+export const card = 'rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-[0_1px_2px_rgba(15,17,21,.04)]'
 /** 灰底提示框 */
-export const panel = 'rounded-xl border border-[var(--border)] bg-[var(--bg)] p-6'
+export const panel = 'rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5'
 /** 卡片里的小标题(指标名) */
 export const statLabel = 'text-sm font-medium text-[var(--muted)]'
 /** 大数字。比例字形 + 等宽数字,大字号下比等宽字体紧凑好看 */
-export const statValue = 'mt-3 text-4xl font-semibold tracking-tight tabular-nums'
+export const statValue = 'mt-2 text-[30px] font-semibold leading-tight tracking-tight tabular-nums'
 
 /** 表格 */
 export const tableWrap = 'overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg)]'
