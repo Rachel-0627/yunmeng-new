@@ -47,7 +47,7 @@
 # 云梦API · 3B 公开网关与用户一键连接
 
 - 开关：YUNMENG_PUBLIC_GATEWAY=on 开放 /v1/chat/completions、/v1/messages、/v1/responses、/v1/models、/v1/usage 并允许用户建密钥；YUNMENG_LIVE_GATEWAY=on 才会真正转发到真实上游。
-- live-request.ts：三种接口白名单；支持工具调用、图片、思考、流式；拒绝托管工具（联网搜索、代码执行等按次计费）、previous_response_id、优先级服务等级、n>1。未给输出上限时注入 32000。输入预算上界 = 请求字节 + 每消息 16 + 每图 3000 + 8192（不超过已验证上下文），不再按整个上下文预占。模型价无缓存写时剥离 cache_control。
+- live-request.ts：三种接口白名单；支持工具调用、图片、思考、流式；拒绝托管工具（联网搜索、代码执行等按次计费）、previous_response_id、优先级服务等级、n>1。未给输出上限时注入 32000。预扣输出上界 = max(客户端输出上限, 8192)（RESERVE_OUTPUT_FLOOR）：思考型模型（deepseek-v4-pro、kimi-k2.7-code）的思考 Token 不受很小的 max_tokens 约束，避免实际输出超预扣而转人工对账；转发给上游的上限不变。输入预算上界 = 请求字节 + 每消息 16 + 每图 3000 + 8192（不超过已验证上下文），不再按整个上下文预占。模型价无缓存写时剥离 cache_control。
 - live-meter.ts：非流式/流式计量；工具、思考等中间帧原样转发，带用量的结束帧扣住到结算后发出；上游带日期快照名视为同一模型；缺用量转对账。
 - gateway.ts：IP 限流（YUNMENG_IP_RPM，默认 600/分；YUNMENG_TRUSTED_PROXIES 指定反代层数才读 X-Forwarded-For）→ 错误密钥按 IP 限 30 次/10 分 → 密钥限流（YUNMENG_KEY_RPM，默认 120/分）→ 预占 → 派发。上游 400/401/403/404/409/413/415/422/429/503/529 视为未产生用量并释放预占，原因（密钥打码）转给客户端；500/502/504、超时、缺用量转人工对账。派发后不随客户端断开中止：继续读完上游并结算。
 - /v1/models 列出密钥分组可用模型（OpenAI 与 Anthropic 字段兼容）；/v1/usage 返回人民币可用余额（CC Switch 用量卡片格式）。

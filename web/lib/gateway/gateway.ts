@@ -93,7 +93,7 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   const idHeader = { 'x-request-id': requestId }
   let budget: Awaited<ReturnType<typeof reserveMockBudget>>['budget']
   try {
-    const result = await reserveMockBudget({ requestId, userId: user.id, keyId: key.id, checkId: route.checkId, maxInput: Math.max(1, Math.min(route.maxPromptTokens, parsed.inputBound)), maxOutput: parsed.maxOutput, binding: { id: route.bindingId, revision: route.revision } })
+    const result = await reserveMockBudget({ requestId, userId: user.id, keyId: key.id, checkId: route.checkId, maxInput: Math.max(1, Math.min(route.maxPromptTokens, parsed.inputBound)), maxOutput: parsed.reserveOutput, binding: { id: route.bindingId, revision: route.revision } })
     if (!result.created) return gatewayError(kind, 409, '请求已存在', idHeader)
     budget = result.budget
   } catch (e) {

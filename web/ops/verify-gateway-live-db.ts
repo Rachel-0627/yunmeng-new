@@ -94,6 +94,11 @@ async function main() {
   // ── 纯函数 ──
   const p = parseLive({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }, 'chat', 1000)
   assert.equal(p.maxOutput, 32000); assert.equal(p.payload.max_completion_tokens, 32000); assert.equal(p.inputBound, 1000 + 16 + 8192)
+  assert.equal(p.reserveOutput, 32000)
+  // 预扣下限：客户端 max_tokens 很小时预扣按 8192 计，但转发给上游的 max_tokens 不变
+  const small = parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], max_tokens: 16 }, 'chat', 10)
+  assert.equal(small.maxOutput, 16); assert.equal(small.reserveOutput, 8192); assert.equal(small.payload.max_tokens, 16)
+  assert.equal(parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], max_tokens: 100000 }, 'messages', 10).reserveOutput, 100000)
   assert.equal(parseLive({ model: 'm', messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://x/y.png' } }] }], max_tokens: 10 }, 'chat', 100).inputBound, 100 + 16 + 3000 + 8192)
   assert.deepEqual(parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], stream: true, max_tokens: 5 }, 'chat', 10).payload.stream_options, { include_usage: true })
   assert.throws(() => parseLive({ model: 'm', input: 'x', previous_response_id: 'r' }, 'responses', 10), /不支持的参数/)
@@ -203,6 +208,13 @@ async function main() {
     let b = await budgetOf(res); assert.equal(b.status, 'settled'); assert.equal(b.actualMicroCny, 4100)
     assert.ok(b.maxInput < 128000) // 由请求字节推导的输入上界，而非整个上下文
     assert.equal((seen.at(-1)!.model), GPT)
+    // ①b 上游无视很小的 max_tokens（思考型模型）：返回 50 出 > 16，但预扣下限覆盖，照常结算不转对账
+    for (const stream of [false, true]) {
+      res = await call('chat', { ...chat, max_tokens: 16, stream })
+      assert.equal(res.status, 200); await res.text()
+      b = await budgetOf(res); assert.equal(b.status, 'settled', 'stream=' + stream); assert.equal(b.actualMicroCny, 4100); assert.equal(b.maxOutput, 8192)
+      assert.equal(seen.at(-1)!.max_tokens, 16)
+    }
 
     // ② Chat 流式：工具调用增量原样转发，[DONE] 在结算后发出
     res = await call('chat', { ...chat, stream: true })

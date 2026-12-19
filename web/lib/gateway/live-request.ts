@@ -15,6 +15,12 @@ export const LIVE_MAX_REQUEST_BYTES = 16 * 1024 * 1024
 export const LIVE_MAX_OUTPUT = 128_000
 /** 客户端未指定输出上限时注入的默认值（Codex/Cherry Studio 常不传）。 */
 export const DEFAULT_OUTPUT = 32_000
+/**
+ * 预扣时输出 Token 的下限。部分思考型模型（如 deepseek-v4-pro、kimi-k2.7-code）的思考 Token
+ * 不受客户端 max_tokens 约束，max_tokens 设得很小时实际输出会超过预扣、请求转人工对账且不扣费。
+ * 预扣按 max(客户端上限, 本下限) 计；转发给上游的 max_tokens 不变，只影响在途冻结额度。
+ */
+export const RESERVE_OUTPUT_FLOOR = 8192
 /** 单张图片的保守 Token 上界（OpenAI 高清图约 1.1k–2.5k，Claude 约 1.6k）。 */
 const IMAGE_TOKENS = 3000
 
@@ -74,6 +80,8 @@ function checkTools(tools: unknown, kind: EndpointKind) {
 
 export type ParsedLive = {
   kind: EndpointKind; model: string; stream: boolean; maxOutput: number
+  /** 预扣用的输出上界：max(maxOutput, RESERVE_OUTPUT_FLOOR)，不超过 LIVE_MAX_OUTPUT。 */
+  reserveOutput: number
   /** 输入 Token 的保守上界：按字节数（每个 Token 至少对应 1 字节文本）加消息与图片开销。 */
   inputBound: number
   payload: Record<string, unknown>
@@ -128,5 +136,6 @@ export function parseLive(value: unknown, kind: EndpointKind, bytes: number, opt
   const images = countImages(kind === 'chat' || kind === 'messages' ? b.messages : b.input)
   if (images > 100) fail('图片数量过多')
   const inputBound = bytes + 16 * messages + images * IMAGE_TOKENS + 8192
-  return { kind, model: b.model, stream, maxOutput, inputBound, payload, dropped }
+  const reserveOutput = Math.min(LIVE_MAX_OUTPUT, Math.max(maxOutput, RESERVE_OUTPUT_FLOOR))
+  return { kind, model: b.model, stream, maxOutput, reserveOutput, inputBound, payload, dropped }
 }
