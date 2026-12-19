@@ -10,7 +10,7 @@ import { saveRoute,approveMockRoute } from '../lib/gateway/route-store'
 import { reserveBoundMockBudget,claimMockDispatch,finishBudget } from '../lib/gateway/budget'
 import { appendLedger,getBalanceMicroCny } from '../lib/credits'
 import { generateKey } from '../lib/keys'
-import { reconcileMockRequest,moveStaleMockToReview,listReviewQueue } from '../lib/gateway/reconcile'
+import { reconcileRequest,moveStaleToReview,listReviewQueue } from '../lib/gateway/reconcile'
 import { checkRate,bucketKey,pruneRateBuckets } from '../lib/rate-limit'
 import { budgetReviews,rateBuckets } from '../lib/db/schema'
 import { execFile } from 'node:child_process'
@@ -66,21 +66,21 @@ async function main(){
    return budget.requestId
   }
   const id=await make(),proof={actorId:admin.id,evidence:'fixture-proof-12345'}
-  await assert.rejects(()=>reconcileMockRequest(id,proof,{kind:'release'}),/两分钟/)
+  await assert.rejects(()=>reconcileRequest(id,proof,{kind:'release'}),/两分钟/)
   await assert.rejects(()=>finishBudget(user.id,id,'confirmed_no_usage'),/审计/)
   await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,id))
-  await assert.rejects(()=>reconcileMockRequest(id,{...proof,actorId:user.id},{kind:'release'}),/未授权/)
-  await assert.rejects(()=>reconcileMockRequest(id,{...proof,evidence:'bad'},{kind:'release'}),/凭证/)
-  const race=await Promise.allSettled([reconcileMockRequest(id,proof,{kind:'release'}),reconcileMockRequest(id,proof,{kind:'release'})])
+  await assert.rejects(()=>reconcileRequest(id,{...proof,actorId:user.id},{kind:'release'}),/未授权/)
+  await assert.rejects(()=>reconcileRequest(id,{...proof,evidence:'bad'},{kind:'release'}),/凭证/)
+  const race=await Promise.allSettled([reconcileRequest(id,proof,{kind:'release'}),reconcileRequest(id,proof,{kind:'release'})])
   assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
   assert.equal((await db.select().from(budgetReviews).where(eq(budgetReviews.requestId,id))).length,1)
   assert.equal(await getBalanceMicroCny(user.id),5000000)
   const next=await make()
   await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,next))
-  await assert.rejects(()=>reconcileMockRequest(next,proof,{kind:'settle',usage:{input:1001,output:0,cacheRead:0,cacheWrite:0}}))
+  await assert.rejects(()=>reconcileRequest(next,proof,{kind:'settle',usage:{input:1001,output:0,cacheRead:0,cacheWrite:0}}))
   assert.equal((await db.select().from(budgetReviews).where(eq(budgetReviews.requestId,next))).length,0)
   const usage={input:100,output:10,cacheRead:0,cacheWrite:0}
-  const settled=await Promise.allSettled([reconcileMockRequest(next,proof,{kind:'settle',usage}),reconcileMockRequest(next,proof,{kind:'settle',usage})])
+  const settled=await Promise.allSettled([reconcileRequest(next,proof,{kind:'settle',usage}),reconcileRequest(next,proof,{kind:'settle',usage})])
   assert.equal(settled.filter(r=>r.status==='fulfilled').length,1)
   assert.equal(await getBalanceMicroCny(user.id),4998350)
   assert.equal((await db.select().from(usageCharges).where(eq(usageCharges.userId,user.id))).length,1)
@@ -89,7 +89,7 @@ async function main(){
   const stale=await reserveBoundMockBudget({...args,requestId:randomUUID()})
   await db.update(requestBudgets).set({updatedAt:new Date(Date.now()-180000)}).where(eq(requestBudgets.requestId,stale.budget.requestId))
   assert.ok((await listReviewQueue()).some(r=>r.requestId===stale.budget.requestId))
-  await moveStaleMockToReview(stale.budget.requestId,admin.id)
+  await moveStaleToReview(stale.budget.requestId,admin.id)
   assert.equal((await db.select().from(requestBudgets).where(eq(requestBudgets.requestId,stale.budget.requestId)))[0].status,'review')
   assert.equal(await getBalanceMicroCny(user.id),4998350)
   console.log('2F shared process rate, concurrency cap, stale holds, admin evidence and atomic review passed')

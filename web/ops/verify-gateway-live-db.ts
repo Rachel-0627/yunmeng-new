@@ -248,8 +248,10 @@ async function main() {
     b = await budgetOf(res); assert.equal(b.status, 'released'); assert.equal(b.reason, 'upstream_http_400')
     // ⑥ 上游 500：转人工对账
     mode = 'crash'; res = await call('chat', chat); assert.equal(res.status, 503); b = await budgetOf(res); assert.equal(b.status, 'review')
+    const crashId = b.requestId
     // ⑦ 流式缺用量：发错误帧、不发 [DONE]、转对账
     mode = 'nousage'; res = await call('chat', { ...chat, stream: true }); text = await res.text(); assert.ok(!text.includes('[DONE]')); assert.match(text, /待核对/); b = await budgetOf(res); assert.equal(b.status, 'review')
+    const noUsageId = b.requestId
     // ⑧ 客户端中途断开：继续读完上游并结算
     mode = 'slow'; res = await call('chat', { ...chat, stream: true })
     const reader = res.body!.getReader(); await reader.read(); await reader.cancel()
@@ -261,6 +263,26 @@ async function main() {
     // ⑨ 余额查询与模型列表
     const money = await availableMicroCny(admin.id); assert.equal(money.held, (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.userId, admin.id))).filter(x => x.status === 'review').reduce((n, x) => n + x.reservedMicroCny, 0))
     assert.deepEqual((await listKeyModels(groups[0])).map(m => m.id), [GPT])
+    // ⑪ 真实线路人工对账：后台列出、等待期内拒绝、释放零用量、按核实用量结算（可超预占），均写审计
+    const { listReviewQueue, reconcileRequest } = await import('../lib/gateway/reconcile')
+    const queued = (await listReviewQueue()).filter(r => r.requestId === crashId || r.requestId === noUsageId)
+    assert.equal(queued.length, 2); assert.ok(queued.every(r => r.mode === 'real' && r.status === 'review'))
+    const proof = { actorId: admin.id, evidence: 'fixture-upstream-log-1' }
+    await assert.rejects(() => reconcileRequest(crashId, proof, { kind: 'release' }), /两分钟/)
+    await db.update(S.requestBudgets).set({ updatedAt: new Date(Date.now() - 180000) }).where(inArray(S.requestBudgets.requestId, [crashId, noUsageId]))
+    const heldBefore = (await availableMicroCny(admin.id)).held, balBefore = await getBalanceMicroCny(admin.id)
+    const crashRow = (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.requestId, crashId)))[0]
+    await reconcileRequest(crashId, proof, { kind: 'release' })
+    await assert.rejects(() => reconcileRequest(crashId, proof, { kind: 'release' }), /两分钟|已结算|待对账/)
+    b = (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.requestId, crashId)))[0]; assert.equal(b.status, 'released'); assert.equal(b.actualMicroCny, 0)
+    assert.equal((await availableMicroCny(admin.id)).held, heldBefore - crashRow.reservedMicroCny); assert.equal(await getBalanceMicroCny(admin.id), balBefore)
+    // 输出 9000 超过预占上界 8192：真实线路凭证裁决仍按实际用量结算（200×10 + 100×1 + 9000×40 = 362100 微元）
+    await reconcileRequest(noUsageId, proof, { kind: 'settle', usage: { input: 200, output: 9000, cacheRead: 100, cacheWrite: 0 } })
+    b = (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.requestId, noUsageId)))[0]; assert.equal(b.status, 'settled'); assert.equal(b.actualMicroCny, 362100)
+    assert.equal(await getBalanceMicroCny(admin.id), balBefore - 362100)
+    const audits = await db.select().from(S.budgetReviews).where(inArray(S.budgetReviews.requestId, [crashId, noUsageId]))
+    assert.deepEqual(audits.map(x => x.decision).sort(), ['release', 'settle'])
+    await assert.rejects(() => reconcileRequest(noUsageId, proof, { kind: 'settle', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }))
     // ⑩ 真实开关关闭：解析到真实路由也拒绝
     process.env.YUNMENG_LIVE_GATEWAY = 'off'; res = await call('chat', chat); assert.equal(res.status, 503); process.env.YUNMENG_LIVE_GATEWAY = 'on'
     console.log('3B public gateway: auth/IP limits, chat/responses/messages stream+nonstream with tools and thinking, settle-before-deliver, upstream reject release, failure review, hosted tool rejection, disconnect drain settlement, usage/models and connect links passed')

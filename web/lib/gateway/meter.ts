@@ -42,7 +42,9 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
     if(budget){
       if(budget.route&&!budget.dispatchedAt)throw new Error('绑定请求尚未认领派发')
       if(budget.userId!==ctx.userId||budget.keyId!==ctx.keyId||!sameSnapshot(budget.snapshot,ctx.snapshot)||!heldStates.includes(budget.status))throw new Error('预算状态或快照不一致')
-      if(BigInt(usage.input)+BigInt(usage.cacheRead)+BigInt(usage.cacheWrite)>BigInt(budget.maxInput)||usage.output>budget.maxOutput||amount.revenueMicroCny>budget.reservedMicroCny)throw new Error('实际用量超过预占，需人工对账')
+      // 真实线路转对账多半正是因为上游实际用量超过预占：管理员凭证核实后按实际用量结算，不再受预占上限约束。
+      const manualReal=!!proof&&budget.route?.mode==='real'
+      if(!manualReal&&(BigInt(usage.input)+BigInt(usage.cacheRead)+BigInt(usage.cacheWrite)>BigInt(budget.maxInput)||usage.output>budget.maxOutput||amount.revenueMicroCny>budget.reservedMicroCny))throw new Error('实际用量超过预占，需人工对账')
     }
     const [history] = await tx.select({ prices: modelPriceHistory.prices, maxPromptTokens: modelPriceHistory.maxPromptTokens }).from(modelPriceHistory)
       .innerJoin(models, eq(models.id, modelPriceHistory.modelRowId))

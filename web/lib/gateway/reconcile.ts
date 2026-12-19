@@ -1,10 +1,11 @@
 import { and,eq,desc,or,lt,sql } from 'drizzle-orm'
 import { db } from '../db'
 import { requestBudgets,budgetReviews,users,usageCharges } from '../db/schema'
-import { assertReviewable,validateReviewProof,type ReviewProof } from './review-policy'
+import { assertReviewable,assertStalePending,reviewReadyAt,validateReviewProof,REVIEW_WAIT_MS,REAL_STALE_PENDING_MS,type ReviewProof } from './review-policy'
 import { recordCnyUsage } from './meter'
 import type { Usage } from '../pricing/cny'
-export async function reconcileMockRequest(requestId:string,proof:ReviewProof,decision:{kind:'release'}|{kind:'settle';usage:Usage}){
+/** 人工裁决待对账请求（模拟或真实线路）：按核实用量结算，或确认零用量后释放冻结。均写入 budget_reviews 审计。 */
+export async function reconcileRequest(requestId:string,proof:ReviewProof,decision:{kind:'release'}|{kind:'settle';usage:Usage}){
  validateReviewProof(proof)
  const [b]=await db.select().from(requestBudgets).where(eq(requestBudgets.requestId,requestId))
  if(!b)throw new Error('预算不存在')
@@ -24,7 +25,7 @@ export async function reconcileMockRequest(requestId:string,proof:ReviewProof,de
  })
 }
 /** 崩溃留下的超时 pending 只转 review，不自动解冻；无后台定时任务。 */
-export async function moveStaleMockToReview(requestId:string,actorId:string){
+export async function moveStaleToReview(requestId:string,actorId:string){
  const [initial]=await db.select().from(requestBudgets).where(eq(requestBudgets.requestId,requestId))
  if(!initial)throw new Error('预算不存在')
  return db.transaction(async tx=>{
@@ -32,10 +33,17 @@ export async function moveStaleMockToReview(requestId:string,actorId:string){
   const [actor]=await tx.select({id:users.id}).from(users).where(and(eq(users.id,actorId),eq(users.role,'admin'),eq(users.status,'active')))
   if(!user||!actor)throw new Error('未授权')
   const [row]=await tx.select().from(requestBudgets).where(eq(requestBudgets.requestId,requestId)).for('update')
-  if(!row||row.route?.mode!=='mock'||row.status!=='pending'||Date.now()-row.updatedAt.getTime()<120000)throw new Error('请求未超时或不可转待对账')
+  if(!row)throw new Error('请求未超时或不可转待对账')
+  assertStalePending(row)
   await tx.update(requestBudgets).set({status:'review',reason:'manual_stale_review',updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
  })
 }
+/** 待人工处理的请求，附带是否已过等待期（ready）。 */
 export async function listReviewQueue(){
- return db.select({requestId:requestBudgets.requestId,model:sql<string>`${requestBudgets.snapshot}->>'modelId'`,userId:requestBudgets.userId,reserved:requestBudgets.reservedMicroCny,status:requestBudgets.status,updatedAt:requestBudgets.updatedAt,dispatchedAt:requestBudgets.dispatchedAt}).from(requestBudgets).where(and(sql`${requestBudgets.route}->>'mode' = 'mock'`,or(eq(requestBudgets.status,'review'),and(eq(requestBudgets.status,'pending'),lt(requestBudgets.updatedAt,new Date(Date.now()-120000)))))).orderBy(desc(requestBudgets.updatedAt)).limit(100)
+ const now=Date.now()
+ const rows=await db.select({requestId:requestBudgets.requestId,model:sql<string>`${requestBudgets.snapshot}->>'modelId'`,userId:requestBudgets.userId,reserved:requestBudgets.reservedMicroCny,status:requestBudgets.status,mode:sql<string>`${requestBudgets.route}->>'mode'`,reason:requestBudgets.reason,updatedAt:requestBudgets.updatedAt,dispatchedAt:requestBudgets.dispatchedAt}).from(requestBudgets).where(or(
+  and(eq(requestBudgets.status,'review'),sql`${requestBudgets.route}->>'mode' in ('mock','real')`),
+  and(eq(requestBudgets.status,'pending'),sql`${requestBudgets.route}->>'mode' = 'mock'`,lt(requestBudgets.updatedAt,new Date(Date.now()-REVIEW_WAIT_MS))),
+  and(eq(requestBudgets.status,'pending'),sql`${requestBudgets.route}->>'mode' = 'real'`,lt(requestBudgets.updatedAt,new Date(Date.now()-REAL_STALE_PENDING_MS))))).orderBy(desc(requestBudgets.updatedAt)).limit(100)
+ return rows.map(r=>({...r,ready:now>=reviewReadyAt({status:r.status,updatedAt:r.updatedAt,route:{mode:r.mode}})}))
 }

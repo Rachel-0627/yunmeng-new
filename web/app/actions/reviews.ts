@@ -1,6 +1,6 @@
 'use server'
 import { getCurrentUser } from '@/lib/auth'
-import { moveStaleMockToReview,reconcileMockRequest } from '@/lib/gateway/reconcile'
+import { moveStaleToReview,reconcileRequest } from '@/lib/gateway/reconcile'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 export type ReviewState={ok:boolean;message:string}|undefined
@@ -11,13 +11,13 @@ export async function reviewRequest(_prev:ReviewState,form:FormData):Promise<Rev
  const decision=form.get('decision')
  if(!id.success||!['promote','release','settle'].includes(String(decision))||form.get('confirmed')!=='yes')return {ok:false,message:'参数无效，请核对并确认'}
  try{
-  if(decision==='promote')await moveStaleMockToReview(id.data,actor.id)
+  if(decision==='promote')await moveStaleToReview(id.data,actor.id)
   else{
    const proof={actorId:actor.id,evidence:String(form.get('evidence')??'').trim()}
-   if(decision==='release')await reconcileMockRequest(id.data,proof,{kind:'release'})
+   if(decision==='release')await reconcileRequest(id.data,proof,{kind:'release'})
    else{
     const read=(k:string)=>{const v=String(form.get(k)??'');if(!/^\d{1,8}$/.test(v))throw new Error('四类 Token 用量必须明确填写非负整数');return Number(v)}
-    await reconcileMockRequest(id.data,proof,{kind:'settle',usage:{input:read('input'),output:read('output'),cacheRead:read('cacheRead'),cacheWrite:read('cacheWrite')}})
+    await reconcileRequest(id.data,proof,{kind:'settle',usage:{input:read('input'),output:read('output'),cacheRead:read('cacheRead'),cacheWrite:read('cacheWrite')}})
    }
   }
   revalidatePath('/ops-2f8a/reviews');return {ok:true,message:'已记录处理结果'}
