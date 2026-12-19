@@ -15,9 +15,13 @@ const IMAGE_ROLES = new Set(['reference_image', 'first_frame', 'last_frame'])
 const ALLOWED = ['model', 'prompt', 'content', 'duration', 'resolution', 'ratio', 'generate_audio', 'seed', 'watermark', 'camera_fixed', 'negative_prompt']
 const httpsUrl = (u: unknown) => typeof u === 'string' && u.length <= 2048 && /^https?:\/\/[^\s]+$/.test(u)
 
-function parseContent(raw: unknown): { items: unknown[]; hasVideo: boolean; hasText: boolean } {
+export type RefCounts = { image: number; video: number; audio: number }
+export type RefLimits = { image?: number; video?: number; audio?: number; total?: number }
+
+function parseContent(raw: unknown): { items: unknown[]; hasVideo: boolean; hasText: boolean; counts: RefCounts } {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 60) throw new RequestFault('content 必须是 1–60 项的数组')
   let hasVideo = false, hasText = false
+  const counts: RefCounts = { image: 0, video: 0, audio: 0 }
   const items = raw.map((it) => {
     const o = it as Record<string, unknown>
     if (!o || typeof o !== 'object' || Array.isArray(o)) throw new RequestFault('content 每一项必须是对象')
@@ -30,9 +34,10 @@ function parseContent(raw: unknown): { items: unknown[]; hasVideo: boolean; hasT
     const okRole = media === 'image_url' ? (role === undefined || IMAGE_ROLES.has(String(role))) : role === undefined || role === (media === 'video_url' ? 'reference_video' : 'reference_audio')
     if (!okRole) throw new RequestFault('content 的 role 无效：' + String(role).slice(0, 40))
     if (media === 'video_url') hasVideo = true
+    counts[media === 'image_url' ? 'image' : media === 'video_url' ? 'video' : 'audio']++
     return { type: media, ...(role === undefined ? {} : { role }), [media]: { url } }
   })
-  return { items, hasVideo, hasText }
+  return { items, hasVideo, hasText, counts }
 }
 
 export function parseSeedanceRequest(body: unknown): ParsedVideo {
@@ -41,9 +46,9 @@ export function parseSeedanceRequest(body: unknown): ParsedVideo {
   for (const k of Object.keys(b)) if (!ALLOWED.includes(k)) throw new RequestFault('不支持的参数：' + k.slice(0, 40))
   if (typeof b.model !== 'string' || !b.model || b.model.length > 128) throw new RequestFault('缺少 model')
   const payload: Record<string, unknown> = {}
-  let hasVideoReference = false
+  let hasVideoReference = false, refCounts: RefCounts = { image: 0, video: 0, audio: 0 }
   if (b.content !== undefined) {
-    const c = parseContent(b.content); payload.content = c.items; hasVideoReference = c.hasVideo
+    const c = parseContent(b.content); payload.content = c.items; hasVideoReference = c.hasVideo; refCounts = c.counts
     if (!c.hasText && (typeof b.prompt !== 'string' || !b.prompt.trim())) throw new RequestFault('请提供 prompt 或 content 中的文本')
   } else if (typeof b.prompt !== 'string' || !b.prompt.trim()) throw new RequestFault('prompt 必须是 1–32000 字的文本')
   if (b.prompt !== undefined) { if (typeof b.prompt !== 'string' || b.prompt.length > 32000) throw new RequestFault('prompt 必须是 1–32000 字的文本'); payload.prompt = b.prompt }
@@ -59,7 +64,24 @@ export function parseSeedanceRequest(body: unknown): ParsedVideo {
   for (const k of ['generate_audio', 'watermark', 'camera_fixed'] as const) if (b[k] !== undefined) { if (typeof b[k] !== 'boolean') throw new RequestFault(k + ' 必须是 true/false'); payload[k] = b[k] }
   if (b.seed !== undefined) { if (!Number.isSafeInteger(b.seed)) throw new RequestFault('seed 必须是整数'); payload.seed = b.seed }
   if (b.negative_prompt !== undefined) { if (typeof b.negative_prompt !== 'string' || b.negative_prompt.length > 4000) throw new RequestFault('negative_prompt 无效'); payload.negative_prompt = b.negative_prompt }
-  return { model: b.model, seconds, hasVideoReference, resolution: res, payload }
+  return { model: b.model, seconds, hasVideoReference, resolution: res, refCounts, payload }
+}
+
+const REF_LABEL: Record<keyof RefLimits, string> = { image: '参考图片', video: '参考视频', audio: '参考音频', total: '参考素材总数' }
+/** 上游配置里的 refLimits 是否合法：只允许 image/video/audio/total，值为 0–100 的整数。 */
+export function validRefLimits(r: unknown) {
+  return !!r && typeof r === 'object' && !Array.isArray(r) && Object.entries(r).every(([k, v]) => ['image', 'video', 'audio', 'total'].includes(k) && Number.isSafeInteger(v) && v >= 0 && v <= 100)
+}
+
+/** 按模型的参考素材上限（unit_models.upstream.refLimits，缺省不限）。超出返回给用户的说明。 */
+export function refLimitError(c: RefCounts | undefined, limits: RefLimits | undefined) {
+  if (!c || !limits) return null
+  const have: Record<keyof RefLimits, number> = { ...c, total: c.image + c.video + c.audio }
+  for (const k of ['image', 'video', 'audio', 'total'] as const) {
+    const max = limits[k]
+    if (max !== undefined && have[k] > max) return '该模型' + REF_LABEL[k] + '最多 ' + max + ' 个，本次 ' + have[k] + ' 个'
+  }
+  return null
 }
 
 const DONE = new Set(['succeeded', 'success', 'completed']), FAILED = new Set(['failed', 'failure', 'error', 'cancelled', 'canceled', 'expired'])

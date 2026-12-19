@@ -1,7 +1,7 @@
 /** 生视频计费规则与泽西 Seedance 格式转换（纯函数，不连库不联网）。 */
 import assert from 'node:assert/strict'
 import { parseVideoRequest, pickVideoVariant, heldSeconds, settledSeconds, secondsRangeError } from '../lib/gateway/video-request'
-import { parseSeedanceRequest, normalizeSeedance, seedanceMediaPath } from '../lib/gateway/video-seedance'
+import { parseSeedanceRequest, normalizeSeedance, seedanceMediaPath, refLimitError, validRefLimits } from '../lib/gateway/video-seedance'
 
 const vp = { '480p': '0.1624', '720p': '0.3472', '480p 有参考': '0.1778', '720p 有参考': '0.3808' }
 // OpenAI 格式：图片参考按无视频价，视频参考按「有参考」价
@@ -45,4 +45,28 @@ assert.equal(normalizeSeedance({ id: 't', status: 'queued' }).video.status, 'que
 assert.equal(seedanceMediaPath('https://zexitongxue.com', done.videoUrl), '/seedance-media/a.mp4')
 assert.equal(seedanceMediaPath('https://zexitongxue.com', 'https://evil.example/a.mp4'), null)
 assert.equal(seedanceMediaPath('https://zexitongxue.com', null), null)
-console.log('生视频计费规则（视频参考/最少 5 秒/时长范围）与 Seedance 格式转换通过')
+
+// 参考素材按模型限额（2.6：图 30 / 视频 10 / 音频 10 / 总 50；2.6 Flash：10 / 5 / 5 / 20）
+const img = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 'image_url', role: 'reference_image', image_url: { url: 'https://a/' + i + '.png' } }))
+const vid = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 'video_url', role: 'reference_video', video_url: { url: 'https://a/' + i + '.mp4' } }))
+const r26 = { image: 30, video: 10, audio: 10, total: 50 }, rFlash = { image: 10, video: 5, audio: 5, total: 20 }
+const counted = parseSeedanceRequest({ model: 'm', prompt: 'x', resolution: '720p', content: [...img(11), ...vid(2)] })
+assert.deepEqual(counted.refCounts, { image: 11, video: 2, audio: 0 })
+assert.equal(refLimitError(counted.refCounts, r26), null)
+assert.match(refLimitError(counted.refCounts, rFlash)!, /参考图片最多 10 个，本次 11 个/)
+assert.match(refLimitError({ image: 10, video: 6, audio: 0 }, rFlash)!, /参考视频最多 5 个/)
+assert.match(refLimitError({ image: 10, video: 5, audio: 6 }, rFlash)!, /参考音频最多 5 个/)
+assert.match(refLimitError({ image: 30, video: 10, audio: 10 }, { ...r26, total: 49 })!, /参考素材总数最多 49 个，本次 50 个/)
+assert.equal(refLimitError({ image: 30, video: 10, audio: 10 }, r26), null)
+assert.equal(refLimitError({ image: 99, video: 0, audio: 0 }, undefined), null) // 旧模型未配置上限：不限（content 仍限 60 项）
+// 无 480p 的模型：请求 480p 在预扣之前就被拒绝
+const p26 = { '720p': '1.0584', '1080p': '2.6194', '2160p': '4.2182', '720p 有参考': '1.1424', '1080p 有参考': '3.458', '2160p 有参考': '5.46' }
+assert.throws(() => pickVideoVariant(p26, parseSeedanceRequest({ model: 'm', prompt: 'x', resolution: '480p' })), /480p 没有对应价格/)
+assert.equal(pickVideoVariant(p26, parseSeedanceRequest({ model: 'm', prompt: 'x', resolution: '4k' })), '2160p')
+// 上游配置校验：refLimits 只能是 image/video/audio/total 的 0–100 整数
+assert.equal(validRefLimits(r26), true)
+assert.equal(validRefLimits({ image: -1 }), false)
+assert.equal(validRefLimits({ pictures: 3 }), false)
+assert.equal(validRefLimits({ video: 2.5 }), false)
+assert.equal(validRefLimits([1]), false)
+console.log('生视频计费规则（视频参考/最少 5 秒/时长范围/参考素材上限/无 480p）与 Seedance 格式转换通过')

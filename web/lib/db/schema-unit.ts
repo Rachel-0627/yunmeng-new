@@ -7,8 +7,9 @@ import { pgTable, uuid, text, integer, bigint, jsonb, timestamp, index } from 'd
 /**
  * apiFormat：上游视频接口格式，缺省 openai（OpenAI Videos）；seedance = 泽西 Seedance 格式（duration/resolution/content[]）。
  * minSeconds / maxSeconds：该模型允许的成片秒数范围（缺省不限，仅按秒计费的视频用）。
+ * refLimits：参考素材上限（图片/视频/音频/总数，缺省不限；Seedance content[] 用）。
  */
-export type UnitUpstream = { provider: string; origin: string; upstreamModel: string; credentialRef: string; authStyle: 'bearer' | 'x-api-key' | 'raw'; apiFormat?: 'openai' | 'seedance'; minSeconds?: number; maxSeconds?: number }
+export type UnitUpstream = { provider: string; origin: string; upstreamModel: string; credentialRef: string; authStyle: 'bearer' | 'x-api-key' | 'raw'; apiFormat?: 'openai' | 'seedance'; minSeconds?: number; maxSeconds?: number; refLimits?: { image?: number; video?: number; audio?: number; total?: number } }
 export const unitModels = pgTable('unit_models', {
   id: uuid('id').primaryKey().defaultRandom(),
   modelId: text('model_id').notNull().unique(),

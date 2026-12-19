@@ -10,6 +10,7 @@ import { unitModels, unitCharges, type UnitUpstream } from '../db/schema-unit'
 import { normalizeRate } from '../pricing/cny'
 import { egressGrants } from '../gateway/egress'
 import { isCredentialRef } from '../gateway/credentials'
+import { validRefLimits } from '../gateway/video-seedance'
 import { heldStates } from '../gateway/budget'
 import type { RouteConfig } from '../gateway/route-types'
 
@@ -45,6 +46,7 @@ function validateUpstream(u: UnitUpstream) {
   if (u.apiFormat !== undefined && u.apiFormat !== 'openai' && u.apiFormat !== 'seedance') throw new Error('视频接口格式无效')
   const sec = (x: unknown) => x === undefined || (Number.isSafeInteger(x) && (x as number) >= 1 && (x as number) <= 60)
   if (!sec(u.minSeconds) || !sec(u.maxSeconds) || (u.minSeconds ?? 1) > (u.maxSeconds ?? 60)) throw new Error('时长范围无效')
+  if (u.refLimits !== undefined && !validRefLimits(u.refLimits)) throw new Error('参考素材上限无效')
   return { ...u, authStyle: grant.authStyle }
 }
 

@@ -21,7 +21,7 @@ import { gatewayError, readBody, upstreamMessage } from './gateway'
 import { NO_USAGE_STATUSES } from './budget'
 import { RequestFault } from './nonstream-request'
 import { parseVideoRequest, pickVideoVariant, heldSeconds, settledSeconds, secondsRangeError, type ParsedVideo } from './video-request'
-import { parseSeedanceRequest, normalizeSeedance, seedanceMediaPath } from './video-seedance'
+import { parseSeedanceRequest, normalizeSeedance, seedanceMediaPath, refLimitError } from './video-seedance'
 import { authUnitRequest } from './images'
 import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, attachJob, findCharge, recordUnitUsage } from '../billing/unit'
 
@@ -65,6 +65,8 @@ export async function createVideo(req: Request): Promise<Response> {
     variant = pickVideoVariant(m.prices, parsed)
     const range = m.unit === 'second' ? secondsRangeError(parsed.seconds, m.upstream.minSeconds, m.upstream.maxSeconds) : null
     if (range) throw new RequestFault(range)
+    const refs = refLimitError(parsed.refCounts, m.upstream.refLimits)
+    if (refs) throw new RequestFault(refs)
   } catch (e) { return e instanceof RequestFault ? gatewayError(kind, 400, e.message) : gatewayError(kind, 503, '服务暂不可用') }
 
   const units = model.unit === 'second' ? heldSeconds(parsed.seconds, variant) : 1

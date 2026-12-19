@@ -14,7 +14,7 @@ export const VIDEO_REF_MIN_SECONDS = 5
 export const REF_SUFFIX = ' 有参考'
 
 /** resolution：上游直接给清晰度档（如 Seedance 的 480p），优先于按 size 换算。 */
-export type ParsedVideo = { model: string; seconds: number; hasVideoReference: boolean; resolution?: string; payload: Record<string, unknown> }
+export type ParsedVideo = { model: string; seconds: number; hasVideoReference: boolean; resolution?: string; refCounts?: { image: number; video: number; audio: number }; payload: Record<string, unknown> }
 
 function parseReference(r: unknown): { ref: Record<string, string>; video: boolean } {
   const o = r as Record<string, unknown>
