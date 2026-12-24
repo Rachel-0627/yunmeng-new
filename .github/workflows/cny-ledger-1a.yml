@@ -106,6 +106,8 @@ jobs:
         run: npm exec -- tsx ops/verify-newapi-db.ts
       - name: Per-image billing (unit models, images gateway)
         run: npm exec -- tsx --conditions=react-server ops/verify-unit-db.ts
+      - name: Image resolution pricing
+        run: npm exec -- tsx --conditions=react-server ops/verify-image-resolution.ts
       - name: Tier prices, referral commission, withdrawals and applications
         run: npm exec -- tsx --conditions=react-server ops/verify-partner-db.ts
       - name: Codex 生图生视频工具（MCP）验收

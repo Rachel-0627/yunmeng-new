@@ -2,6 +2,7 @@
  * GET /v1/images/file/{token}：用户下载生图结果。token 由 image-link.ts 签发，
  * 生成时已由 storeImages 存到本站的（见 media-store.ts）直接从本地发；没存到的按 token 里的上游路径实时向上游取图转发。
  */
+import { open } from 'node:fs/promises'
 import { eq } from 'drizzle-orm'
 import { db } from '../db'
 import { unitModels } from '../db/schema-unit'
@@ -38,6 +39,14 @@ export async function storeImages(data: unknown): Promise<void> {
   let timer: NodeJS.Timeout | undefined
   await Promise.race([Promise.all(saves), new Promise(r => { timer = setTimeout(r, STORE_WAIT_MS) })])
   clearTimeout(timer)
+}
+
+/** 已存到本站的图片开头 256 KB（够读宽高）；没存到返回 null。 */
+export async function storedImageHead(url: string): Promise<Buffer | null> {
+  const link = openImageLink(url.slice(url.lastIndexOf('/') + 1)), file = link && await openMedia(imageKey(link.modelId, link.path))
+  if (!file) return null
+  const f = await open(/* turbopackIgnore: true */ file.path, 'r')
+  try { const b = Buffer.alloc(Math.min(file.size, 256 * 1024)), { bytesRead } = await f.read(b, 0, b.length, 0); return b.subarray(0, bytesRead) } finally { await f.close() }
 }
 
 /** 图片已存到本站时，把加密长链接换成短链接；没存到的原样返回。 */

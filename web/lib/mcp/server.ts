@@ -51,7 +51,7 @@ const str = (d: string, extra: Args = {}) => ({ type: 'string', description: d, 
 const COST = str('用户已同意的费用（元），原样填报价里的数字，如 "0.06"。用户没同意时不要调用。')
 const COPY = { type: 'boolean', description: '用户明确要用同样的描述再生成一份（会再扣一次费）时才填 true。' }
 
-const IMAGE_PROPS = { prompt: str('画面描述'), model: str('模型，默认 ' + DEFAULT_IMAGE), n: { type: 'integer', minimum: 1, maximum: 10, description: '张数，默认 1' }, size: str('尺寸，如 1024x1024；实际尺寸以模型输出为准') }
+const IMAGE_PROPS = { prompt: str('画面描述'), model: str('模型，默认 ' + DEFAULT_IMAGE), n: { type: 'integer', minimum: 1, maximum: 10, description: '张数，默认 1' }, size: str('分辨率 1K、2K、4K，或 1024x1024 这样的宽x高；默认 1K，越大越贵，各模型支持的档位见 list_models') }
 const VIDEO_PROPS = { prompt: str('画面和镜头描述'), model: str('模型，默认 ' + DEFAULT_VIDEO), duration: { type: 'integer', minimum: 1, maximum: 60, description: '秒数，默认 5；各模型范围不同' }, resolution: str('清晰度，默认取该模型最低档', { enum: ['480p', '720p', '1080p', '4k'] }), ratio: str('画幅，默认 16:9', { enum: ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9'] }), image_url: str('可选：参考图片的公网 https 地址') }
 const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
 const SPEND = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
@@ -123,11 +123,11 @@ async function generateImage(req: Request, owner: string, tier: Tier, a: Args, q
   const body: Args = { model: a.model ?? DEFAULT_IMAGE, prompt: a.prompt, n: a.n ?? 1, ...(a.size === undefined ? {} : { size: a.size }) }
   const p = parseImageRequest(body), m = await liveUnitModel(p.model, 'image')
   if (!m) throw new RequestFault('模型 ' + p.model.slice(0, 80) + ' 不存在或未开放，可用 list_models 查看')
-  const label = p.model + '，' + p.n + ' 张图'
+  const variant = pickVariant(m.prices, p.payload), label = p.model + '，' + (variant === '标准' ? '' : variant + '，') + p.n + ' 张图'
   const print = hash(JSON.stringify(['image', body]))
   const same = quoteOnly || a.new_copy === true ? null : duplicate(owner, print)
   if (same) return settle(same)
-  const stop = gate(unitAmount(tierUnitPrices(m.prices, m.costs ?? null, tier)[pickVariant(m.prices, p.payload)], p.n), a, label)
+  const stop = gate(unitAmount(tierUnitPrices(m.prices, m.costs ?? null, tier)[variant], p.n), a, label)
   if (stop) return stop
   const again = a.new_copy === true ? null : duplicate(owner, print) // 查价期间可能已有相同请求提交
   if (again) return settle(again)

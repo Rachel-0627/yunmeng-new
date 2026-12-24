@@ -15,12 +15,14 @@ import { readCredential } from './credentials'
 import { egressFetch } from './egress'
 import { pendingTaskId, pollImageTask } from './image-task'
 import { rewriteImageUrls } from './image-link'
-import { storeImages } from './image-file'
+import { storeImages, storedImageHead } from './image-file'
+import { billedResolution, imageDimensions, pricedByResolution, resolveSize, type Resolution } from './image-resolution'
 import { liveGatewayEnabled } from './route-types'
 import { gatewayError, readBody, upstreamMessage } from './gateway'
 import { NO_USAGE_STATUSES } from './budget'
 import { RequestFault } from './nonstream-request'
-import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, recordUnitUsage } from '../billing/unit'
+import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, recordUnitUsage, unitAmount, type LowerCharge } from '../billing/unit'
+import { effectiveTier, tierUnitPrices } from '../pricing/tiers'
 
 const MAX_REQUEST_BYTES = 256 * 1024
 const MAX_RESPONSE_BYTES = 96 * 1024 * 1024
@@ -50,12 +52,35 @@ export function parseImageRequest(body: unknown): ParsedImage {
   }
   return { model: b.model, n, payload }
 }
-/** 规格：只有一个价格时直接使用；多规格时按 size / quality 精确匹配价目表中的列名。 */
+/** 规格：1K / 2K / 4K 计价的按 size 归档；只有一个价格时直接使用；其它多规格按 size / quality 精确匹配价目表中的列名。 */
 export function pickVariant(prices: Record<string, string>, payload: Record<string, unknown>) {
+  if (pricedByResolution(prices)) {
+    const r = resolveSize(prices, payload.size)
+    if ('error' in r) throw new RequestFault(r.error)
+    return r.variant
+  }
   const keys = Object.keys(prices)
   if (keys.length === 1) return keys[0]
   for (const f of ['size', 'quality']) { const v = payload[f]; if (typeof v === 'string' && prices[v] !== undefined) return v }
   throw new RequestFault('请通过 size 或 quality 指定规格，可选：' + keys.join('、'))
+}
+
+/** 发给上游的参数：按分辨率计价的模型一律带上明确的像素尺寸，保证出图和收费是同一档。 */
+export function upstreamPayload(prices: Record<string, string>, payload: Record<string, unknown>) {
+  const r = pricedByResolution(prices) ? resolveSize(prices, payload.size) : null
+  return r && 'size' in r ? { ...payload, size: r.size } : payload
+}
+/** 读每张图的真实像素，达不到下单档位的按实际档位算；全部达标返回 undefined（按原价结算）。 */
+async function lowerCharge(data: unknown[], prices: Record<string, string>, costs: Record<string, string> | null, ordered: Resolution, user: { priceTier: string }): Promise<LowerCharge | undefined> {
+  const billed = await Promise.all(data.map(async item => {
+    const it = item as { url?: unknown; b64_json?: unknown } | null
+    const head = typeof it?.b64_json === 'string' ? Buffer.from(it.b64_json.replace(/^data:[^,]{0,80},/, ''), 'base64') : typeof it?.url === 'string' ? await storedImageHead(it.url) : null
+    return billedResolution(prices, ordered, head && imageDimensions(head))
+  }))
+  if (billed.every(r => r === ordered)) return undefined
+  const mine = tierUnitPrices(prices, costs, effectiveTier(user)), agent = tierUnitPrices(prices, costs, 'agent')
+  const sum = (rates: Record<string, string>) => billed.reduce((t, r) => t + unitAmount(rates[r], 1), 0)
+  return { revenueMicroCny: sum(mine), agentMicroCny: sum(agent) }
 }
 
 /** 按次接口共用：IP 限流 → Key 鉴权（错误 Key 按 IP 限流）→ Key 限流 → 真实开关。 */
@@ -111,7 +136,7 @@ export async function handleImages(req: Request): Promise<Response> {
   let res: Response, credential: string
   try {
     credential = await readCredential(upstream.credentialRef)
-    res = await egressFetch(route, { method: 'POST', path: '/v1/images/generations', body: JSON.stringify({ ...parsed.payload, model: upstream.upstreamModel }), signal, credential })
+    res = await egressFetch(route, { method: 'POST', path: '/v1/images/generations', body: JSON.stringify({ ...upstreamPayload(model.prices, parsed.payload), model: upstream.upstreamModel }), signal, credential })
   } catch (e) {
     logger.error('生图上游请求失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
     return review('上游请求失败')
@@ -136,11 +161,20 @@ export async function handleImages(req: Request): Promise<Response> {
     // 图片链接改成本站地址，不暴露上游（见 image-link.ts）
     const { data, foreign } = rewriteImageUrls(body.data, upstream.origin, model.modelId, process.env.APP_URL ?? '')
     if (foreign) logger.error('生图链接非上游同源，未改写', { requestId, foreign })
+    const store = async () => { try { await storeImages(data) } catch (e) { logger.error('生图保存异常', { requestId, detail: e instanceof Error ? e.message.slice(0, 160) : 'unknown' }) } }
+    // 2K / 4K 先把图取回来看真实像素；取不回来或读不出时按下单档位收。
+    const check = count > 0 && variant !== '1K' && pricedByResolution(model.prices)
+    let lower: LowerCharge | undefined
+    if (check) {
+      await store()
+      try { lower = await lowerCharge(data as unknown[], model.prices, model.costs ?? null, variant as Resolution, user) } catch (e) { logger.error('生图像素核对失败，按下单档位收费', { requestId, detail: e instanceof Error ? e.message.slice(0, 160) : 'unknown' }) }
+      if (lower) logger.error('生图实际分辨率低于下单档位，已少收', { requestId, model: model.modelId, variant })
+    }
     // 先结算后交付：少出的张数立即退差，0 张全额退款。
-    await settleUnits(requestId, count)
+    await settleUnits(requestId, count, lower)
     try { await recordUnitUsage(requestId, body.usage) } catch { /* 仅用于成本核对 */ }
     try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
-    try { await storeImages(data) } catch (e) { logger.error('生图保存异常', { requestId, detail: e instanceof Error ? e.message.slice(0, 160) : 'unknown' }) }
+    if (!check) await store()
     return Response.json({ ...body, data, model: parsed.model }, { headers: { 'Cache-Control': 'no-store', ...idHeader } })
   } catch (e) {
     logger.error('生图结算失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })

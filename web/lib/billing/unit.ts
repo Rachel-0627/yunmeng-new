@@ -113,7 +113,9 @@ export async function holdUnits(input: { requestId: string; userId: string; keyI
     return { amount, rate, cost, upstream: m.upstream }
   })
 }
-async function finish(requestId: string, actual: number | null, status: 'settled' | 'refunded' | 'review', reason: string) {
+/** 实际规格低于下单规格时的应收金额（微元）；只会少收，不会多收。 */
+export type LowerCharge = { revenueMicroCny: number; agentMicroCny: number }
+async function finish(requestId: string, actual: number | null, status: 'settled' | 'refunded' | 'review', reason: string, lower?: LowerCharge) {
   return db.transaction(async tx => {
     const [c] = await tx.select().from(unitCharges).where(eq(unitCharges.requestId, requestId)).for('update')
     if (!c) throw new Error('记录不存在')
@@ -123,14 +125,16 @@ async function finish(requestId: string, actual: number | null, status: 'settled
     const [m] = await tx.select().from(unitModels).where(eq(unitModels.modelId, c.modelId))
     const units = status === 'refunded' ? 0 : actual!
     if (!Number.isSafeInteger(units) || units < 0 || units > c.units) throw new Error('实际单位数无效')
-    const revenue = units === 0 ? 0 : Math.min(c.heldMicroCny, Math.round(c.heldMicroCny * units / c.units))
+    const full = units === 0 ? 0 : Math.min(c.heldMicroCny, Math.round(c.heldMicroCny * units / c.units))
+    if (lower && ![lower.revenueMicroCny, lower.agentMicroCny].every(v => Number.isSafeInteger(v) && v >= 0)) throw new Error('实际金额无效')
+    const revenue = lower ? Math.min(full, lower.revenueMicroCny) : full
     const costRate = m?.costs?.[c.variant]
     const cost = units === 0 || !costRate ? 0 : unitAmount(costRate, units)
     const refund = c.heldMicroCny - revenue
     if (refund > 0) await tx.insert(creditLedger).values({ userId: c.userId, deltaMicroCny: refund, type: 'refund', refType: 'unit_request', refId: requestId, note: reason.slice(0, 80) })
     await tx.update(unitCharges).set({ status: units === 0 ? 'refunded' : 'settled', revenueMicroCny: revenue, costMicroCny: cost, units: units || c.units, reason, updatedAt: new Date() }).where(eq(unitCharges.requestId, requestId))
     // 按下单时锁定的代理价算差价；全额退款不产生佣金
-    if (revenue > 0 && c.agentHeldMicroCny !== null && user) await recordCommission(tx, user, { requestId, modelId: c.modelId, revenueMicroCny: revenue, costMicroCny: cost, agentMicroCny: Math.ceil(c.agentHeldMicroCny * units / c.units) })
+    if (revenue > 0 && c.agentHeldMicroCny !== null && user) await recordCommission(tx, user, { requestId, modelId: c.modelId, revenueMicroCny: revenue, costMicroCny: cost, agentMicroCny: Math.min(Math.ceil(c.agentHeldMicroCny * units / c.units), lower?.agentMicroCny ?? Infinity) })
     return units === 0 ? 'refunded' : 'settled'
   })
 }
@@ -139,7 +143,7 @@ export async function recordUnitUsage(requestId: string, usage: unknown) {
   const text = JSON.stringify(usage); if (text.length > 4000) return
   await db.update(unitCharges).set({ upstreamUsage: JSON.parse(text) }).where(eq(unitCharges.requestId, requestId))
 }
-export const settleUnits = (requestId: string, actual: number) => actual === 0 ? finish(requestId, 0, 'refunded', '上游未生成') : finish(requestId, actual, 'settled', actual + ' 个单位')
+export const settleUnits = (requestId: string, actual: number, lower?: LowerCharge) => actual === 0 ? finish(requestId, 0, 'refunded', '上游未生成') : finish(requestId, actual, 'settled', actual + ' 个单位' + (lower ? '，按实际分辨率收费' : ''), lower)
 export const refundUnits = (requestId: string, reason: string) => finish(requestId, 0, 'refunded', reason)
 export const reviewUnits = (requestId: string, reason: string) => finish(requestId, null, 'review', reason)
 

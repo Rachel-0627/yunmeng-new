@@ -25,6 +25,9 @@ rmSync(dir, { recursive: true, force: true })
 const suffix = randomUUID().slice(0, 8)
 const IMG = 'img-' + suffix, MULTI = 'img-multi-' + suffix, VIDEO = 'video-' + suffix
 let mode = 'ok', returned = -1
+// 按分辨率计价：dims 设了就返回真实像素为 dims 的图片；via 决定用 base64 还是本站可取回的链接。
+let dims: [number, number][] = [], via: 'b64' | 'url' = 'b64'
+const pngOf = ([w, h]: [number, number]) => { const b = Buffer.alloc(24); b.write('\x89PNG\r\n\x1a\n', 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b }
 const seen: Record<string, unknown>[] = []
 // 假视频上游：任务状态由 videoState 控制；actualSeconds 模拟上游实际时长。
 const jobs = new Map<string, { seconds: string; status: string }>()
@@ -51,11 +54,14 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
   res.setHeader('Content-Type', 'application/json')
   if (req.headers.authorization !== 'Bearer ' + IMG_KEY) { res.statusCode = 401; res.end('{"error":{"message":"bad key"}}'); return }
   if (req.url?.startsWith('/v1/videos')) { videoUpstream(req.method!, req.url, chunks, res); return }
+  const made = /^\/made\/(\d+)x(\d+)-/.exec(req.url ?? '')
+  if (made) { res.setHeader('Content-Type', 'image/png'); res.end(pngOf([Number(made[1]), Number(made[2])])); return }
   if (req.url !== '/v1/images/generations') { res.statusCode = 404; res.end('{}'); return }
   const b = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
   seen.push(b)
   if (mode === 'reject') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'prompt rejected by safety system' } })); return }
   if (mode === 'crash') { res.statusCode = 500; res.end('{}'); return }
+  if (dims.length) { res.end(JSON.stringify({ created: 1, data: dims.map(x => via === 'b64' ? { b64_json: pngOf(x).toString('base64') } : { url: 'https://img.fixture.test/made/' + x[0] + 'x' + x[1] + '-' + randomUUID() + '.png' }) })); return }
   const n = returned >= 0 ? returned : Number(b.n ?? 1)
   res.end(JSON.stringify({ created: 1, data: Array.from({ length: n }, (_, i) => ({ url: 'https://cdn.fixture.test/' + i + '.png' })), usage: { total_tokens: 4160 * n } }))
 })
@@ -179,6 +185,51 @@ async function main() {
     c = await charge(r); assert.equal(c.variant, '1024x1024'); assert.equal(c.revenueMicroCny, 100_000)
     r = await call({ model: MULTI, prompt: 'x', size: '512x512' }); assert.equal(r.status, 400)
 
+    // ── 按分辨率计价：归档、发给上游的尺寸、拒绝不扣费、实际像素不够时少收 ──
+    await appendLedger({ userId: admin.id, deltaMicroCny: 10_000_000, type: 'adjustment', note: 'fixture' })
+    const RES = 'img-res-' + suffix, mediaDir = mkdtempSync(join(tmpdir(), 'yunmeng-media-')), oldDir = process.env.YUNMENG_MEDIA_DIR, oldSecret = process.env.AUTH_SECRET
+    process.env.AUTH_SECRET = oldSecret ?? randomBytes(32).toString('hex')
+    const [resRow] = await db.insert(S.unitModels).values({ modelId: RES, kind: 'image', unit: 'image', prices: { '1K': '0.2', '2K': '0.3', '4K': '0.4' }, actorId: admin.id }).returning(); ids.push(resRow.id)
+    const cr = await U.configureUnitModel({ id: resRow.id, version: 1, costs: { '1K': '0.03', '2K': '0.03', '4K': '0.03' }, upstream: upstreamCfg, actorId: admin.id })
+    await U.setUnitStatus({ id: resRow.id, version: cr.version, live: true, actorId: admin.id })
+    const shot = async (size: string | undefined, out: [number, number][], n = out.length) => {
+      dims = out
+      const start = await getBalanceMicroCny(admin.id), got = await call({ model: RES, prompt: 'x', n, ...(size ? { size } : {}) })
+      return { res: got, paid: start - await getBalanceMicroCny(admin.id), sent: seen.at(-1)!.size }
+    }
+    try {
+      for (const mode2 of ['b64', 'url'] as const) {
+        via = mode2
+        if (mode2 === 'url') { process.env.YUNMENG_MEDIA_DIR = mediaDir; process.env.YUNMENG_MEDIA_MIN_FREE_MB = '1' }
+        let s = await shot(undefined, [[1024, 1024]]); assert.equal(s.res.status, 200); assert.equal(s.paid, 200_000); assert.equal(s.sent, '1024x1024')
+        s = await shot('2K', [[2048, 2048]]); assert.equal(s.paid, 300_000); assert.equal(s.sent, '2048x2048'); assert.equal((await charge(s.res)).variant, '2K')
+        s = await shot('3840x2160', [[3840, 2160]]); assert.equal(s.paid, 400_000); assert.equal(s.sent, '3840x2160')
+        s = await shot('4K', [[1254, 1254]]); assert.equal(s.paid, 200_000, '4K 只出 1K，按 1K 收')
+        c = await charge(s.res); assert.equal(c.status, 'settled'); assert.equal(c.revenueMicroCny, 200_000); assert.equal(c.costMicroCny, 30_000); assert.match(c.reason ?? '', /实际分辨率/)
+        s = await shot('4K', [[2880, 2880], [2048, 2048]]); assert.equal(s.paid, 700_000, '两张各按各的档位')
+        s = await shot('4K', [[1254, 1254]], 3); assert.equal(s.paid, 200_000, '少出又降档')
+        s = await shot('1K', [[2880, 2880]]); assert.equal(s.paid, 200_000, '不会多收')
+      }
+      // 代理档用户降档：按代理价的低档收（0.2 × 80%）
+      const oldRef = process.env.YUNMENG_REFERRAL; process.env.YUNMENG_REFERRAL = 'on'
+      await db.update(S.users).set({ priceTier: 'agent' }).where(eq(S.users.id, admin.id))
+      try { assert.equal((await shot('4K', [[2880, 2880]])).paid, 320_000); assert.equal((await shot('4K', [[1254, 1254]])).paid, 160_000) } finally {
+        await db.update(S.users).set({ priceTier: 'standard' }).where(eq(S.users.id, admin.id))
+        if (oldRef === undefined) delete process.env.YUNMENG_REFERRAL; else process.env.YUNMENG_REFERRAL = oldRef
+      }
+      // 图片取不回来（没开本站存储）：按下单档位收
+      delete process.env.YUNMENG_MEDIA_DIR
+      assert.equal((await shot('4K', [[1254, 1254]])).paid, 400_000)
+      const sentBefore = seen.length
+      for (const size of ['4096x4096', '8K', 'huge']) { const s = await shot(size, [[1024, 1024]]); assert.equal(s.res.status, 400, size); assert.equal(s.paid, 0) }
+      assert.equal(seen.length, sentBefore, '拒绝的请求不发给上游')
+    } finally {
+      dims = []; via = 'b64'; delete process.env.YUNMENG_MEDIA_MIN_FREE_MB
+      if (oldDir === undefined) delete process.env.YUNMENG_MEDIA_DIR; else process.env.YUNMENG_MEDIA_DIR = oldDir
+      if (oldSecret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = oldSecret
+      rmSync(mediaDir, { recursive: true, force: true })
+    }
+
     // ── 视频模型不能走生图接口；不存在的模型；错误密钥 401 ──
     assert.equal((await call({ model: VIDEO, prompt: 'x' })).status, 404)
     assert.equal((await call({ model: 'nope-' + suffix, prompt: 'x' })).status, 404)
@@ -259,7 +310,7 @@ async function main() {
     const settled = await db.select().from(S.unitCharges).where(eq(S.unitCharges.userId, admin.id))
     const revenue = settled.filter(x => x.status === 'settled').reduce((s, x) => s + Number(x.revenueMicroCny), 0)
     const held = settled.filter(x => x.status === 'review').reduce((s, x) => s + Number(x.heldMicroCny), 0)
-    assert.equal(await getBalanceMicroCny(admin.id), 21_500_000 - revenue - held)
+    assert.equal(await getBalanceMicroCny(admin.id), 31_500_000 - revenue - held)
     assert.ok(settled.every(x => x.status !== 'pending'))
     assert.equal(settled.filter(x => x.status === 'review').length, 1) // 视频创建异常，扣款保留待核对
     console.log('按张/按秒计费：上线条件、预扣、少出退差、拒绝退款、异常核对、并发不超额、多规格、视频任务查询结算/下载/补查/越权、下架即停 通过')
