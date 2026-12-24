@@ -1,7 +1,7 @@
 /**
  * 3B 公开网关验收（零外网）：本机 HTTPS 假上游扮演 OpenAI 与 Anthropic。
  * 覆盖：匿名/错误密钥限流、Chat/Responses/Messages 三种接口的流式与非流式、工具调用与思考块透传、
- * 先结算后交付、上游拒绝释放预占、上游异常转对账、托管工具与服务端会话拒绝、客户端断开后继续结算、
+ * 接着问订阅的旧会话（去掉外来加密内容重发）、先结算后交付、上游拒绝释放预占、上游异常转对账、托管工具与服务端会话拒绝、客户端断开后继续结算、
  * 余额不足、真实开关、/v1/models 与余额查询、一键连接链接内容。
  * 运行：tsx --conditions=react-server ops/verify-gateway-live-db.ts
  */
@@ -52,6 +52,7 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
   const b = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
   seen.push(b)
   if (mode === 'reject') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'context too long for sk-abcdefghijklmnop' } })); return }
+  if (mode === 'reject-other') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'bad request' } })); return }
   if (mode === 'crash') { res.statusCode = 500; res.end('{}'); return }
   const dated = String(b.model) + '-2025-01-01'
   if (req.url === '/v1/chat/completions') {
@@ -64,6 +65,10 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
     sse(res, frames, mode === 'slow' ? 40 : 0); return
   }
   if (req.url === '/v1/responses') {
+    // 只认自己签发的（own-）加密内容，其它一律拒绝；foreign-stream 模式先回 200 再在输出前报错
+    const foreign = JSON.stringify(b.input).match(/"encrypted_content":"(?!own-)/)
+    if (foreign && mode !== 'foreign-stream') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'The encrypted content gAAA could not be verified.', type: 'invalid_request_error', code: 'invalid_encrypted_content' } })); return }
+    if (foreign) { const r = { id: 'resp_0', object: 'response', model: dated, status: 'in_progress', output: [], usage: null }; sse(res, [['response.created', { type: 'response.created', response: r }], ['response.failed', { type: 'response.failed', response: { ...r, status: 'failed', error: { code: 'invalid_encrypted_content', message: 'The encrypted content gAAA could not be verified.' } } }]]); return }
     const usage = { input_tokens: 200, input_tokens_details: { cached_tokens: 50 }, output_tokens: 30, output_tokens_details: { reasoning_tokens: 10 }, total_tokens: 230 }
     const response = { id: 'resp_1', object: 'response', model: dated, status: 'completed', output: [{ type: 'function_call', name: 'shell', arguments: '{}', call_id: 'x' }], usage }
     if (!b.stream) { res.end(JSON.stringify(response)); return }
@@ -88,6 +93,7 @@ async function main() {
   const { appendLedger, getBalanceMicroCny } = await import('../lib/credits')
   const { generateKey } = await import('../lib/keys')
   const { listKeyModels, availableMicroCny } = await import('../lib/gateway/key-info')
+  const { LOST_SUMMARY_NOTE } = await import('../lib/gateway/foreign-history')
   const { clientIp } = await import('../lib/gateway/client-ip')
   const { buildConnect, CC_SWITCH_USAGE_SCRIPT } = await import('../lib/connect/links')
   const { codexCatalog } = await import('../lib/gateway/codex-catalog')
@@ -154,8 +160,9 @@ async function main() {
   for (const m of cat) { assert.equal(m.upgrade, null); assert.deepEqual(m.service_tiers ?? [], []); assert.ok((m.model_messages as { instructions_template: string }).instructions_template.length > 1000) }
   // 指定模型时只列那一个；它不可用时列出全部可用的
   const two = [{ id: 'gpt-5.6-sol', name: 'x' }, { id: 'gpt-6.2-sol', name: 'x' }]
-  assert.deepEqual(codexCatalog(two, '0.180.0', 'gpt-5.6-sol').models.map(m => m.slug), ['gpt-5.6-sol'])
-  assert.deepEqual(codexCatalog(two, '0.180.0', 'gpt-gone').models.map(m => m.slug), ['gpt-6.2-sol', 'gpt-5.6-sol'])
+  // 其余的标成 hide：菜单不显示，但用别的模型开的旧会话仍能查到模型信息
+  assert.deepEqual(codexCatalog(two, '0.180.0', 'gpt-5.6-sol').models.map(m => [m.slug, m.visibility]), [['gpt-6.2-sol', 'hide'], ['gpt-5.6-sol', 'list']])
+  assert.deepEqual(codexCatalog(two, '0.180.0', 'gpt-gone').models.map(m => [m.slug, m.visibility]), [['gpt-6.2-sol', 'list'], ['gpt-5.6-sol', 'list']])
   // 客户端比模型要求的最低版本旧：改用通用信息，仍列在菜单里
   assert.equal(codexCatalog([{ id: 'gpt-6.2-sol', name: 'x' }], '0.161.0').models[0].tool_mode, undefined)
   assert.equal(Buffer.from(codex.get('usageScript')!, 'base64').toString(), CC_SWITCH_USAGE_SCRIPT)
@@ -254,6 +261,46 @@ async function main() {
     text = await res.text()
     assert.match(text, /event: response.function_call_arguments.delta/); assert.match(text, /event: response.completed/); assert.ok(text.indexOf('response.completed') > text.indexOf('arguments.delta'))
     b = await budgetOf(res); assert.equal(b.status, 'settled'); assert.equal(b.actualMicroCny, 2750)
+
+    // ③b 接着问订阅的旧会话：上游拒绝加密内容 → 释放预占、去掉后重发一次，只扣一次费，文字和工具记录保留
+    const old = [
+      { type: 'compaction', id: 'cmp_1', encrypted_content: 'gAAAA-summary' },
+      { type: 'message', id: 'msg_1', role: 'user', content: [{ type: 'input_text', text: '旧问题' }] },
+      { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'gAAAA-think' },
+      { type: 'function_call', id: 'fc_1', call_id: 'c1', name: 'shell', arguments: '{"cmd":"ls"}' },
+      { type: 'function_call_output', call_id: 'c1', output: [{ type: 'input_text', text: 'a.txt' }, { type: 'encrypted_content', encrypted_content: 'gAAAA-part' }] },
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: '新问题' }] },
+    ]
+    const cleaned = [
+      { type: 'message', role: 'developer', content: [{ type: 'input_text', text: LOST_SUMMARY_NOTE }] },
+      { type: 'message', role: 'user', content: old[1].content },
+      { type: 'function_call', call_id: 'c1', name: 'shell', arguments: '{"cmd":"ls"}' },
+      { type: 'function_call_output', call_id: 'c1', output: [{ type: 'input_text', text: 'a.txt' }, { type: 'input_text', text: '[加密内容已省略]' }] },
+      old[5],
+    ]
+    for (const [m, stream] of [['ok', false], ['ok', true], ['foreign-stream', true]] as const) {
+      mode = m; const sent = posts, was = await getBalanceMicroCny(admin.id), session = 'old-' + m + stream
+      res = await call('responses', { model: GPT, input: old, stream, prompt_cache_key: session })
+      assert.equal(res.status, 200, m); text = await res.text(); assert.doesNotMatch(text, /待核对|response\.failed/)
+      assert.equal(posts, sent + 2); assert.deepEqual(seen.at(-2)!.input, old); assert.deepEqual(seen.at(-1)!.input, cleaned)
+      b = await budgetOf(res); assert.equal(b.status, 'settled'); assert.equal(await getBalanceMicroCny(admin.id), was - 2750)
+      assert.equal((await availableMicroCny(admin.id)).held, 0)
+      // 同一会话的下一步：直接去掉旧的，保留云梦线路自己产生的思考，不再先被拒一次
+      const own = [{ type: 'reasoning', id: 'rs_9', summary: [], encrypted_content: 'own-1' }, { type: 'message', role: 'user', content: '继续' }]
+      res = await call('responses', { model: GPT, input: [...old, ...own], stream, prompt_cache_key: session }); assert.equal(res.status, 200); await res.text()
+      assert.equal(posts, sent + 3); assert.deepEqual(seen.at(-1)!.input, [...cleaned, ...own])
+    }
+    mode = 'ok'
+    // 没有外来加密内容的请求原样转发；去掉后仍被拒只重发一次，预占全部释放
+    const mine = [{ type: 'reasoning', id: 'rs_9', summary: [], encrypted_content: 'own-1' }, { type: 'message', role: 'user', content: 'x' }]
+    let sentBefore = posts
+    res = await call('responses', { model: GPT, input: mine, stream: true }); text = await res.text(); assert.match(text, /response\.completed/)
+    assert.equal(posts, sentBefore + 1); assert.deepEqual(seen.at(-1)!.input, mine)
+    mode = 'reject'; sentBefore = posts
+    res = await call('responses', { model: GPT, input: mine }); assert.equal(res.status, 400); assert.equal(posts, sentBefore + 1) // 上下文超长不重试
+    mode = 'reject-other'; res = await call('responses', { model: GPT, input: mine }); assert.equal(res.status, 400); assert.equal(posts, sentBefore + 3)
+    assert.equal((await budgetOf(res)).status, 'released'); assert.equal((await availableMicroCny(admin.id)).held, 0)
+    mode = 'ok'
 
     // ④ Messages 流式：思考块、工具块透传，缓存读写计费；beta 头过滤 1M 上下文
     res = await call('messages', { model: CLAUDE, max_tokens: 4096, stream: true, thinking: { type: 'enabled', budget_tokens: 1024 }, messages: [{ role: 'user', content: 'hi' }], tools: [{ name: 'Bash', input_schema: { type: 'object' } }] })

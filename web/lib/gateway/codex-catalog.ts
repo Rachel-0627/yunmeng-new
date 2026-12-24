@@ -32,15 +32,21 @@ function genericRow(slug: string, name: string): Row {
   }
 }
 
-/** only：只列这一个；没给，或它已下架、密钥分组里没有时，列出全部可用的，避免菜单变空。 */
+/**
+ * only：菜单只列这一个；没给，或它已下架、密钥分组里没有时，列出全部可用的，避免菜单变空。
+ * 其余可用的模型也返回，但标成 hide（菜单里不显示）：接着问旧会话时 Codex 沿用会话自己的模型，
+ * 目录里查不到它就会改用通用设置，带上网关不支持的工具，请求会被拒绝。
+ */
 export function codexCatalog(models: { id: string; name: string }[], clientVersion: string | null, only?: string | null): { models: Row[] } {
   const usable = models.filter(m => isCodexModel(m.id))
-  const picked = usable.filter(m => m.id === only)
-  const rows = (picked.length ? picked : usable).map(m => {
+  const picked = usable.some(m => m.id === only)
+  const rows = usable.map(m => ({ ...describe(m), ...(picked && m.id !== only ? { visibility: 'hide' } : {}) }))
+  return { models: rows.sort((a, b) => a.priority - b.priority) }
+
+  function describe(m: { id: string; name: string }): Row {
     const row = official.get(m.id)
     if (!row || olderThan(clientVersion, row.minimal_client_version)) return genericRow(m.id, row ? String(row.display_name) : m.name)
     // 升级提示会推荐云梦没有的模型；Fast 档（priority）网关不支持。都去掉，免得误导。
     return { ...row, upgrade: null, availability_nux: null, service_tiers: [], additional_speed_tiers: [], default_service_tier: null }
-  })
-  return { models: rows.sort((a, b) => a.priority - b.priority) }
+  }
 }

@@ -25,6 +25,7 @@ import { parseLive, KIND_PROTOCOL, KIND_PATH, LIVE_MAX_REQUEST_BYTES, type Endpo
 import { meterJson, LiveStreamMeter } from './live-meter'
 import { clientIp } from './client-ip'
 import { listKeyModels } from './key-info'
+import { hasForeignHistory, saysForeignHistory, stripForeignHistory, stripRemembered, worthStripping } from './foreign-history'
 
 const NONSTREAM_TIMEOUT_MS = 15 * 60 * 1000
 const STREAM_TIMEOUT_MS = 30 * 60 * 1000
@@ -53,13 +54,15 @@ export async function readBody(body: ReadableStream<Uint8Array> | null, limit: n
   try { return { value: JSON.parse(text), bytes } } catch { throw new RequestFault('请求体不是有效 JSON') }
 }
 
-export async function upstreamMessage(res: Response): Promise<string> {
+export async function upstreamMessage(res: Response): Promise<string> { return (await upstreamError(res)).message }
+async function upstreamError(res: Response): Promise<{ code: string; message: string }> {
   try {
     const raw = await readBody(res.body, 64 * 1024)
     const b = raw.value as { error?: unknown; message?: unknown }
     const e = b && typeof b === 'object' ? (typeof b.error === 'object' && b.error ? (b.error as { message?: unknown }).message : b.error ?? b.message) : undefined
-    return typeof e === 'string' ? e.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').slice(0, 500) : ''
-  } catch { return '' }
+    const code = b && typeof b === 'object' && typeof b.error === 'object' && b.error ? (b.error as { code?: unknown }).code : undefined
+    return { code: typeof code === 'string' ? code : '', message: typeof e === 'string' ? e.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').slice(0, 500) : '' }
+  } catch { return { code: '', message: '' } }
 }
 
 /** 选了密钥分组里没有的模型：写明能用哪些，不替用户换模型。 */
@@ -67,6 +70,40 @@ async function unavailableModel(model: unknown, group: string) {
   const usable = await listKeyModels(group).then(rows => rows.map(r => r.id), () => [])
   const list = usable.length ? '可用模型：' + usable.slice(0, 20).join('、') + (usable.length > 20 ? ' 等' : '') + '。请换一个再试' : ''
   return '模型 ' + String(model).slice(0, 80) + ' 不存在或当前密钥分组不可用。' + list
+}
+
+const PEEK_MS = 20_000
+/**
+ * 有的上游先回 200，再在任何输出之前用 response.failed 说验不了加密内容，此时同样没有产生用量。
+ * 看到第一个输出事件为止（最多等 20 秒），看过的帧原样交还。
+ */
+async function peekRejection(events: AsyncGenerator<SseFrame>): Promise<{ rejected: boolean; events: AsyncGenerator<SseFrame> }> {
+  const seen: SseFrame[] = []
+  let next = events.next()
+  next.catch(() => { /* 错误在 replay 里照常抛出 */ })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>(r => { timer = setTimeout(() => r(null), PEEK_MS) })
+  const replay = async function* () {
+    yield* seen
+    for (let r = await next; !r.done; r = await events.next()) yield r.value
+  }
+  try {
+    while (true) {
+      const r = await Promise.race([next, timeout])
+      if (!r || r.done) break
+      const b = JSON.parse(r.value.data) as { type?: string; code?: unknown; message?: unknown; error?: unknown; response?: { error?: unknown; usage?: { total_tokens?: number } | null } }
+      if (b.type === 'response.failed' || b.type === 'error') {
+        const e = (b.response?.error ?? b.error ?? b) as { code?: unknown; message?: unknown }
+        if (!b.response?.usage?.total_tokens && saysForeignHistory(String(e.code ?? ''), String(e.message ?? ''))) return { rejected: true, events }
+        break
+      }
+      if (b.type !== 'response.created' && b.type !== 'response.in_progress' && b.type !== 'response.queued') break
+      seen.push(r.value)
+      next = events.next()
+      next.catch(() => { /* 同上 */ })
+    }
+  } catch { /* 交给正常流程报错 */ } finally { clearTimeout(timer) }
+  return { rejected: false, events: replay() }
 }
 
 export async function handleGateway(req: Request, kind: EndpointKind): Promise<Response> {
@@ -99,6 +136,23 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   let parsed: ParsedLive
   try { parsed = parseLive(raw.value, kind, raw.bytes, { cacheWrite: route.costs.cacheWrite !== null }) } catch (e) { return gatewayError(kind, 400, e instanceof RequestFault ? e.message : '请求格式无效') }
   if (parsed.dropped.length) logger.info('丢弃未识别参数', { kind, model: parsed.model, params: parsed.dropped.slice(0, 10).join(',') })
+
+  if (kind === 'responses') parsed = { ...parsed, payload: stripRemembered(key.id, parsed.payload) }
+  return deliver(req, kind, { key, user, route }, parsed)
+}
+
+/**
+ * 预占 → 派发 → 计量 → 结算。remember 有值表示这是去掉加密内容后的重发（只重发一次）；
+ * 重发用新的请求 ID 和新的预占，前一次的预占在重发前已释放。
+ */
+async function deliver(req: Request, kind: EndpointKind, who: { key: { id: string }; user: { id: string }; route: RouteSnapshot }, parsed: ParsedLive, remember?: () => void): Promise<Response> {
+  const { key, user, route } = who
+  const retryStripped = (requestId: string) => {
+    const stripped = stripForeignHistory(key.id, parsed.payload)
+    logger.info('旧会话的加密内容被上游拒绝，去掉后重发', { requestId, model: parsed.model })
+    return deliver(req, kind, who, { ...parsed, payload: stripped.payload }, stripped.remember)
+  }
+  const strippable = kind === 'responses' && !remember && hasForeignHistory(parsed.payload)
 
   const requestId = randomUUID()
   const idHeader = { 'x-request-id': requestId }
@@ -135,15 +189,17 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
 
   if (!upstream.ok) {
     const status = upstream.status
-    const message = await upstreamMessage(upstream)
+    const { code, message } = await upstreamError(upstream)
     if (!NO_USAGE_STATUSES.has(status)) { logger.error('上游异常状态', { requestId, status }); return hold(true) }
     try { await releaseRejected(user.id, requestId, status) } catch { return hold(true) }
+    if (strippable && worthStripping(status, code, message)) return retryStripped(requestId)
     if (status === 401 || status === 403) { logger.error('上游鉴权失败，请检查上游密钥', { requestId, status, model: parsed.model }); return gatewayError(kind, 503, '上游渠道暂不可用', { ...idHeader, 'Retry-After': '30' }) }
     if (status === 429) return gatewayError(kind, 429, message || '上游限流，请稍后重试', { ...idHeader, 'Retry-After': upstream.headers.get('retry-after') ?? '10' })
     if (status === 503 || status === 529) return gatewayError(kind, status === 529 ? 529 : 503, message || '上游繁忙，请稍后重试', { ...idHeader, 'Retry-After': upstream.headers.get('retry-after') ?? '10' })
     return gatewayError(kind, status, message || '上游拒绝了请求', idHeader)
   }
 
+  remember?.()
   const settle = (usage: Parameters<typeof recordCnyUsage>[1]) => recordCnyUsage({ requestId, userId: user.id, keyId: key.id, requestedModel: parsed.model, snapshot: budget.snapshot, requireBudget: true }, usage)
 
   if (!parsed.stream) {
@@ -162,7 +218,16 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   }
 
   if (!upstream.body || !upstream.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) { await upstream.body?.cancel(); aborter.abort(); return hold(true) }
-  const events = readSse(upstream.body, signal, SSE_LIMITS)
+  let events = readSse(upstream.body, signal, SSE_LIMITS)
+  if (strippable) {
+    const start = await peekRejection(events)
+    if (start.rejected) {
+      aborter.abort()
+      try { await releaseRejected(user.id, requestId, 400) } catch { return hold(true) }
+      return retryStripped(requestId)
+    }
+    events = start.events
+  }
   const meter = new LiveStreamMeter(kind, bound.upstreamModel, parsed.model)
   const markUnknown = async () => { try { await finishBudget(user.id, requestId, 'unknown') } catch { /* 保留预占 */ } }
   let closed = false, settled = false
