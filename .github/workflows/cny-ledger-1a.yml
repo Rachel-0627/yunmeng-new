@@ -104,6 +104,8 @@ jobs:
         run: npm exec -- tsx ops/verify-newapi-db.ts
       - name: Per-image billing (unit models, images gateway)
         run: npm exec -- tsx --conditions=react-server ops/verify-unit-db.ts
+      - name: Codex 生图生视频工具（MCP）验收
+        run: npm exec -- tsx --conditions=react-server ops/verify-mcp-db.ts
       - name: Video billing rules and Seedance format
         run: npm exec -- tsx ops/verify-video-seedance.ts
       - name: Typecheck

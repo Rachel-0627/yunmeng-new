@@ -96,7 +96,7 @@ async function main() {
   const { listKeyModels, availableMicroCny } = await import('../lib/gateway/key-info')
   const { LOST_SUMMARY_NOTE } = await import('../lib/gateway/foreign-history')
   const { clientIp } = await import('../lib/gateway/client-ip')
-  const { buildConnect, CC_SWITCH_USAGE_SCRIPT } = await import('../lib/connect/links')
+  const { buildConnect, buildMediaConnect, CC_SWITCH_USAGE_SCRIPT } = await import('../lib/connect/links')
   const { codexCatalog, codexCatalogResponse } = await import('../lib/gateway/codex-catalog')
   const { GET: codexModels } = await import('../app/v1/codex/models/route')
 
@@ -158,6 +158,10 @@ async function main() {
   const longest = buildConnect({ origin: 'https://www.yunmengapi.com', siteName: '云梦API', apiKey: 'sk-gr-' + 'x'.repeat(48), protocol: 'openai', models: ['gpt-6.1-terra'] }).links[0].url
   assert.ok(longest.length < 2000, 'link length ' + longest.length)
   assert.doesNotMatch(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'openai', models: ['gemini-4-neon'] }).snippets.find(x => x.id === 'codex-toml')!.text, /model_catalog_url/)
+  // Codex 生图、生视频工具：CC Switch 只认 headers（不认环境变量引用），长度同样受限
+  const media = buildMediaConnect({ origin: 'https://www.yunmengapi.com/', apiKey: 'sk-gr-' + 'x'.repeat(48) }), mq = new URL(media.link.url.replace('ccswitch://', 'https://ccswitch/')).searchParams
+  assert.equal(mq.get('resource'), 'mcp'); assert.equal(mq.get('apps'), 'codex'); assert.ok(media.link.url.length < 2000)
+  assert.deepEqual(JSON.parse(Buffer.from(mq.get('config')!, 'base64').toString()), { mcpServers: { yunmeng: { type: 'http', url: 'https://www.yunmengapi.com/mcp', headers: { Authorization: 'Bearer sk-gr-' + 'x'.repeat(48) } } } })
   assert.match(oa.snippets.find(x => x.id === 'codex-toml')!.text, /env_key = "YUNMENG_API_KEY"$/)
   const cat = codexCatalog([{ id: 'gpt-5.6-sol', name: 'x' }, { id: 'gpt-6.2-sol', name: 'x' }, { id: 'gpt-future', name: '新模型' }, { id: 'gemini-4-neon', name: 'x' }, { id: 'gpt-image-2.5-flare', name: 'x' }], '0.180.0').models
   assert.deepEqual(cat.map(m => m.slug), ['gpt-6.2-sol', 'gpt-5.6-sol', 'gpt-future'])

@@ -81,6 +81,11 @@ export async function liveUnitModels() {
   const rows = await db.select({ id: unitModels.modelId, name: unitModels.displayName, created: unitModels.updatedAt, kind: unitModels.kind }).from(unitModels).where(eq(unitModels.status, 'live')).orderBy(unitModels.modelId)
   return rows.filter(r => LIVE_KINDS.has(r.kind))
 }
+/** 在售按次模型的价格与时长范围（MCP 工具展示用，不含成本和上游信息）。 */
+export async function listUnitPrices() {
+  const rows = await db.select().from(unitModels).where(eq(unitModels.status, 'live')).orderBy(unitModels.modelId)
+  return rows.filter(r => LIVE_KINDS.has(r.kind) && r.upstream).map(r => ({ modelId: r.modelId, kind: r.kind, unit: r.unit, prices: r.prices, apiFormat: r.upstream!.apiFormat ?? 'openai', minSeconds: r.upstream!.minSeconds, maxSeconds: r.upstream!.maxSeconds }))
+}
 export async function liveUnitModel(modelId: string, kind: string) {
   const [m] = await db.select().from(unitModels).where(and(eq(unitModels.modelId, modelId), eq(unitModels.status, 'live'), eq(unitModels.kind, kind)))
   return m ?? null

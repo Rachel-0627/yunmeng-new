@@ -4,6 +4,7 @@
  *
  * 协议依据：
  *   CC Switch  ccswitch://v1/import?resource=provider&app=claude|codex&...（官方深链接文档 v1）
+ *              ccswitch://v1/import?resource=mcp&apps=codex&config=base64(JSON{mcpServers})（生图、生视频工具）
  *   Cherry Studio  cherrystudio://providers/api-keys?v=1&data=base64(JSON{id,baseUrl,apiKey,name,type})
  */
 export type ConnectProtocol = 'openai' | 'anthropic'
@@ -117,4 +118,17 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
     snippets.push({ id: 'openai-sdk', title: 'OpenAI SDK（Python）', hint: '程序里调用时这样写', text: `from openai import OpenAI\nclient = OpenAI(base_url="${v1}", api_key="${input.apiKey}")\nprint(client.chat.completions.create(model="${model}", messages=[{"role": "user", "content": "你好"}]).choices[0].message.content)` })
   }
   return { links, snippets, baseUrl: origin, openaiBaseUrl: v1 }
+}
+
+/**
+ * Codex 生图、生视频工具（MCP，见 lib/mcp/server.ts）的导入链接与手动配置。任何分组的密钥都能用，与 Codex 用哪家模型对话无关。
+ * CC Switch 遇到同名工具会保留旧配置、不更新密钥，所以换密钥时要先删掉旧的，界面上必须提示。
+ */
+export function buildMediaConnect(input: { origin: string; apiKey: string }): { link: ImportLink; snippet: Snippet } {
+  const url = normalizeOrigin(input.origin) + '/mcp', auth = 'Bearer ' + input.apiKey
+  const config = b64(JSON.stringify({ mcpServers: { yunmeng: { type: 'http', url, headers: { Authorization: auth } } } }))
+  return {
+    link: { id: 'ccswitch-codex-media', label: '一键导入 Codex 生图、生视频', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」，然后完全退出 Codex 再打开', url: 'ccswitch://v1/import?' + new URLSearchParams({ resource: 'mcp', apps: 'codex', enabled: 'true', config }) },
+    snippet: { id: 'codex-media-toml', title: 'Codex 生图、生视频 · ~/.codex/config.toml', hint: '不用 CC Switch 时，把这段加到文件末尾，保存后重新打开 Codex；文件里已有 [mcp_servers.yunmeng] 时直接替换那一段', text: `[mcp_servers.yunmeng]\nurl = ${JSON.stringify(url)}\nhttp_headers = { Authorization = ${JSON.stringify(auth)} }` },
+  }
 }

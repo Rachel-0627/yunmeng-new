@@ -23,6 +23,9 @@ import { RequestFault } from './nonstream-request'
 import { parseVideoRequest, pickVideoVariant, heldSeconds, settledSeconds, secondsRangeError, type ParsedVideo } from './video-request'
 import { parseSeedanceRequest, normalizeSeedance, seedanceMediaPath, refLimitError } from './video-seedance'
 import { authUnitRequest } from './images'
+import { checkRate } from '../rate-limit'
+import { clientIp } from './client-ip'
+import { openVideoLink } from '../mcp/video-link'
 import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, attachJob, findCharge, recordUnitUsage } from '../billing/unit'
 
 const MAX_REQUEST_BYTES = 24 * 1024 * 1024 // input_reference 可为 base64 图片（上游上限 20MB）
@@ -156,8 +159,24 @@ export async function downloadVideo(req: Request, id: string): Promise<Response>
   let charge: Awaited<ReturnType<typeof ownCharge>>
   try { charge = await ownCharge(req, id) } catch { return gatewayError(kind, 503, '服务暂不可用') }
   if (charge instanceof Response) return charge
+  return streamVideo(charge, new URL(req.url).searchParams.get('variant') ?? 'video')
+}
+
+/** 签名链接下载（见 mcp/video-link.ts）：链接本身就是凭证，只能下载这一条视频。 */
+export async function downloadVideoByLink(req: Request, token: string): Promise<Response> {
+  try { if (!(await checkRate('video-file:' + clientIp(req.headers), 120, 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '30' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
+  const id = openVideoLink(token), requestId = id && requestIdOf(id)
+  if (!requestId) return gatewayError(kind, 404, '视频链接无效或已过期')
+  let charge: Awaited<ReturnType<typeof findCharge>>
+  try { charge = await findCharge(requestId) } catch { return gatewayError(kind, 503, '服务暂不可用') }
+  if (!charge?.upstreamJobId || !charge.upstreamRoute) return gatewayError(kind, 404, '视频链接无效或已过期')
+  const res = await streamVideo(charge, 'video')
+  if (res.ok) res.headers.set('Content-Disposition', 'attachment; filename="' + id + '.mp4"')
+  return res
+}
+
+async function streamVideo(charge: NonNullable<Awaited<ReturnType<typeof findCharge>>>, variant: string): Promise<Response> {
   if (charge.status !== 'settled') return gatewayError(kind, 409, '视频尚未生成完成，请先查询任务状态')
-  const variant = new URL(req.url).searchParams.get('variant') ?? 'video'
   if (!['video', 'thumbnail', 'spritesheet'].includes(variant)) return gatewayError(kind, 400, 'variant 只能是 video、thumbnail 或 spritesheet')
   if (charge.upstreamRoute!.apiFormat === 'seedance') return downloadSeedance(charge.upstreamRoute!, charge.upstreamJobId!, variant)
   try {

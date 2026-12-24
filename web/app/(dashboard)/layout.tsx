@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { signOut } from '@/app/actions/auth'
 import { displayName } from '@/lib/auth/identity'
 import { SideNav, MobileNav, type NavGroup } from '@/components/dashboard/nav'
+import { SupportEmail } from '@/components/support-email'
 import { Logo } from '@/components/logo'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -69,7 +70,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </header>
 
       <main className="min-w-0 flex-1">
-        <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 lg:py-10">{children}</div>
+        <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 lg:py-10">
+          {children}
+          <p className="mt-12 text-sm text-[var(--muted)]">需要帮助？联系 <SupportEmail /></p>
+        </div>
       </main>
     </div>
   )

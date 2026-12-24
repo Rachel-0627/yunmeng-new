@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { site } from '@/lib/site'
+import { SupportEmail } from '@/components/support-email'
 import { Logo } from '@/components/logo'
 
 /** 登录/注册:浅网格背景 + 居中白卡片,和首页 D 网格工程风一致 */
@@ -28,6 +29,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <Link href="/" className="relative mt-6 text-sm text-[var(--muted)] hover:text-[var(--fg)]">
         ← 返回首页
       </Link>
+      <p className="relative mt-3 text-sm text-[var(--muted)]">无法登录？联系 <SupportEmail /></p>
     </div>
   )
 }
