@@ -27,7 +27,6 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
   const [d, me] = await Promise.all([getUserDetail(id), getCurrentUser()])
   if (!d) notFound()
 
-  const balance = d.ledger.reduce((s, r) => s + r.deltaMicroCny, 0)
   const revenue = d.byModel.reduce((s, m) => s + m.revenue, 0)
   const cost = d.byModel.reduce((s, m) => s + m.cost, 0)
   const requests = d.byModel.reduce((s, m) => s + m.requests, 0)
@@ -54,7 +53,7 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
 
       <div className="mt-8 grid gap-4 sm:grid-cols-4">
         {[
-          { l: '余额', v: usd(balance), h: '流水求和' },
+          { l: '余额', v: usd(d.balance), h: '全部流水求和' },
           { l: '累计消费', v: usd(revenue), h: `${requests} 次请求` },
           { l: '我们的成本', v: usd(cost), h: revenue > 0 ? `毛利 ${(((revenue - cost) / revenue) * 100).toFixed(1)}%` : '—' },
           { l: '缓存命中率', v: `${hit.toFixed(1)}%`, h: `${compact(cacheRead)} / ${compact(promptTotal)} 输入 token` },

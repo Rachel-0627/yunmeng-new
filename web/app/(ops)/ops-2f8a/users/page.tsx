@@ -1,5 +1,5 @@
 import { hasOpsAccess } from '@/lib/auth/ops'
-import { listUsersForOps } from '@/lib/db/queries/ops-users'
+import { countUsersForOps, listUsersForOps, OPS_USERS_PAGE_SIZE } from '@/lib/db/queries/ops-users'
 import { getCurrentUser } from '@/lib/auth'
 import Link from 'next/link'
 import { UserActions } from '@/components/ops/user-actions'
@@ -11,18 +11,19 @@ import { formatCny } from '@/lib/money'
 const usd = formatCny
 const date = (d: Date) => new Date(d).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 
-export default async function OpsUsers() {
+export default async function OpsUsers({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   if (!(await hasOpsAccess())) return null
 
-  const [rows, me] = await Promise.all([listUsersForOps(), getCurrentUser()])
-  const real = rows.filter((r) => !r.email.endsWith('@test.local'))
-  const test = rows.length - real.length
+  const { total, test } = await countUsersForOps()
+  const pages = Math.max(1, Math.ceil(total / OPS_USERS_PAGE_SIZE))
+  const page = Math.min(pages, Math.max(1, Math.trunc(Number((await searchParams).page)) || 1))
+  const [rows, me] = await Promise.all([listUsersForOps(page), getCurrentUser()])
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-10">
       <h1 className="text-xl font-semibold">用户</h1>
       <p className="mt-2 text-[var(--muted)]">
-        共 {rows.length} 个账号
+        共 {total} 个账号
         {test > 0 && <span> · 其中 {test} 个是测试账号（<code className="font-mono text-xs">*@test.local</code>）</span>}
       </p>
 
@@ -76,6 +77,14 @@ export default async function OpsUsers() {
           </tbody>
         </table>
       </div>
+
+      {pages > 1 && (
+        <nav aria-label="用户分页" className="mt-4 flex items-center justify-end gap-4 text-sm text-[var(--muted)]">
+          {page > 1 && <Link href={`/ops-2f8a/users?page=${page - 1}`} className="underline underline-offset-2 hover:text-[var(--fg)]">上一页</Link>}
+          <span className="tabular-nums">第 {page} / {pages} 页</span>
+          {page < pages && <Link href={`/ops-2f8a/users?page=${page + 1}`} className="underline underline-offset-2 hover:text-[var(--fg)]">下一页</Link>}
+        </nav>
+      )}
 
       <p className="mt-3 text-xs leading-5 text-[var(--muted)]">
         「充值/发放」是所有正向流水之和（用户付费 + 你手动发的）。余额 = 全部流水求和，没有余额字段。
