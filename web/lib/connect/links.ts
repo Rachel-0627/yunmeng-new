@@ -10,8 +10,9 @@
 export type ConnectProtocol = 'openai' | 'anthropic'
 /** model：用户在下拉框里选的模型；不在可用列表里时忽略。不传则用默认（Claude 不写死，Codex 用 preferredCodexModel）。 */
 export type ConnectInput = { origin: string; siteName: string; apiKey: string; protocol: ConnectProtocol; models: string[]; model?: string }
-/** warning：醒目提示（如该分组模型不适用于这个客户端），面板用醒目样式显示 */
-export type ImportLink = { id: string; label: string; hint: string; url: string; warning?: string }
+/** title：这个导入是干什么用的；after：导入后去哪里看（各软件里的位置不同，容易以为没导入成功）。
+ *  warning：醒目提示（如该分组模型不适用于这个客户端），面板用醒目样式显示 */
+export type ImportLink = { id: string; label: string; title: string; hint: string; after: string; url: string; warning?: string }
 export type Snippet = { id: string; title: string; hint: string; text: string }
 
 const b64 = (text: string) => {
@@ -102,16 +103,16 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
   if (input.protocol === 'anthropic') {
     const chosen = input.model && chatModels(input.models).includes(input.model) ? input.model : undefined
     const tiers: ClaudeTiers = chosen ? { ...claudeTiers(input.models), model: chosen } : claudeTiers(input.models)
-    links.push({ id: 'ccswitch-claude', label: '一键导入 CC Switch（Claude Code）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用。只对终端里的命令行版 Claude Code 生效，Claude 桌面 App 里的 Claude Code 不走中转站（会用 App 自己的登录）', url: ccswitch({ ...common, app: 'claude', endpoint: origin, apiFormat: 'anthropic', ...tiers }) })
-    links.push({ id: 'cherry', label: '一键导入 Cherry Studio', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('anthropic') })
+    links.push({ id: 'ccswitch-claude', label: '一键导入 Claude Code', title: '用云梦和 Claude Code 对话、写代码', after: 'CC Switch 的 Claude 供应商列表会多一条「' + name + '」。', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用。只对终端里的命令行版 Claude Code 生效，Claude 桌面 App 里的 Claude Code 不走中转站（会用 App 自己的登录）。', url: ccswitch({ ...common, app: 'claude', endpoint: origin, apiFormat: 'anthropic', ...tiers }) })
+    links.push({ id: 'cherry', label: '一键导入 Cherry Studio', title: '在 Cherry Studio 里聊天', after: 'Cherry Studio 的模型服务里会多一条「' + name + '」。', hint: '需先安装 Cherry Studio；导入后在它的设置里勾选要用的模型。', url: cherry('anthropic') })
     const env = [['ANTHROPIC_BASE_URL', origin], ['ANTHROPIC_AUTH_TOKEN', input.apiKey], ...('model' in tiers && tiers.model ? [['ANTHROPIC_MODEL', tiers.model]] : [])] as const
     snippets.push({ id: 'claude-env', title: 'Claude Code · macOS / Linux 终端', hint: '粘贴到终端后运行 claude；想长期生效请追加到 ~/.zshrc 或 ~/.bashrc', text: env.map(([k, v]) => `export ${k}="${v}"`).join('\n') })
     snippets.push({ id: 'claude-ps', title: 'Claude Code · Windows PowerShell', hint: '运行后重新打开终端生效', text: env.map(([k, v]) => `setx ${k} "${v}"`).join('\n') })
     snippets.push({ id: 'claude-settings', title: 'Claude Code · ~/.claude/settings.json', hint: '不想改环境变量时，把这段合并进设置文件', text: JSON.stringify({ env: Object.fromEntries(env) }, null, 2) })
   } else {
     const model = input.model && chatModels(input.models).includes(input.model) ? input.model : preferredCodexModel(chatModels(input.models))
-    links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用。然后完全退出 Codex 再打开，新建任务。默认用上面选的模型；Codex 菜单里会列出它自带的全部模型，本站没有的选了会提示可用模型', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model, configFormat: 'json', config: b64(JSON.stringify({ config: codexToml({ id: 'custom', name, v1, model }) })) }), ...(codexCompatible(input.models) ? {} : { warning: CODEX_UNSUPPORTED_WARNING }) })
-    links.push({ id: 'cherry', label: '一键导入 Cherry Studio（ChatGPT 式聊天）', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('openai') })
+    links.push({ id: 'ccswitch-codex', label: '一键导入 Codex 对话', title: '用云梦和 Codex 对话、写代码', after: 'CC Switch 的 Codex 供应商列表会多一条「' + name + '」。', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用。然后完全退出 Codex 再打开，新建任务。Codex 菜单里会列出它自带的全部模型，选了本站没有的会提示可用模型。', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model, configFormat: 'json', config: b64(JSON.stringify({ config: codexToml({ id: 'custom', name, v1, model }) })) }), ...(codexCompatible(input.models) ? {} : { warning: CODEX_UNSUPPORTED_WARNING }) })
+    links.push({ id: 'cherry', label: '一键导入 Cherry Studio', title: '像 ChatGPT 一样聊天（Cherry Studio）', after: 'Cherry Studio 的模型服务里会多一条「' + name + '」。', hint: '需先安装 Cherry Studio；导入后在它的设置里勾选要用的模型。', url: cherry('openai') })
     snippets.push({ id: 'chat-client', title: 'ChatGPT 式聊天客户端（ChatBox、NextChat、LobeChat 等）', hint: '在客户端设置里选择「OpenAI API 兼容」，填入下面两项；如果客户端要求地址带 /v1，用第二行', text: `API 地址：${origin}\nAPI 地址（带 /v1）：${v1}\nAPI 密钥：${input.apiKey}\n可用模型：${input.models.join('、') || '（见控制台模型列表）'}` })
     snippets.push({ id: 'codex-toml', title: 'Codex · ~/.codex/config.toml', hint: '保存后在终端执行下一段设置密钥，再运行 codex', text: codexToml({ id: 'yunmeng', name, v1, model, envKey: 'YUNMENG_API_KEY' }) })
     snippets.push({ id: 'codex-env', title: 'Codex · 设置密钥（macOS / Linux）', hint: 'Windows PowerShell 把 export 换成 setx，并去掉等号两边的空格', text: `export YUNMENG_API_KEY="${input.apiKey}"` })
@@ -128,7 +129,7 @@ export function buildMediaConnect(input: { origin: string; apiKey: string }): { 
   const url = normalizeOrigin(input.origin) + '/mcp', auth = 'Bearer ' + input.apiKey
   const config = b64(JSON.stringify({ mcpServers: { yunmeng: { type: 'http', url, headers: { Authorization: auth } } } }))
   return {
-    link: { id: 'ccswitch-codex-media', label: '一键导入 Codex 生图、生视频', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」，然后完全退出 Codex 再打开', url: 'ccswitch://v1/import?' + new URLSearchParams({ resource: 'mcp', apps: 'codex', enabled: 'true', config }) },
+    link: { id: 'ccswitch-codex-media', label: '一键导入 Codex 生图、生视频', title: '在 Codex 里生成图片和视频', after: '供应商列表不会变。请到 CC Switch 的「MCP」页面，能看到「yunmeng」就是成功了。', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」，然后完全退出 Codex 再打开，直接说「用云梦画一只橘猫」。会先报价，你同意后才扣费。', url: 'ccswitch://v1/import?' + new URLSearchParams({ resource: 'mcp', apps: 'codex', enabled: 'true', config }) },
     snippet: { id: 'codex-media-toml', title: 'Codex 生图、生视频 · ~/.codex/config.toml', hint: '不用 CC Switch 时，把这段加到文件末尾，保存后重新打开 Codex；文件里已有 [mcp_servers.yunmeng] 时直接替换那一段', text: `[mcp_servers.yunmeng]\nurl = ${JSON.stringify(url)}\nhttp_headers = { Authorization = ${JSON.stringify(auth)} }` },
   }
 }
