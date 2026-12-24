@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- 冻结余额显示：概览、账单、API 密钥页的余额与 `/v1/usage`、调用检查统一用 `lib/gateway/key-info.ts` 的 availableMicroCny（可用 = 流水合计 − pending/review 预占），有冻结时另列总余额和冻结金额；`low-balance.tsx` 按可用余额提醒。调用因冻结被拒时 402 提示写明总余额与冻结金额。请求转待核对的原因写进 `request_budgets.reason`（`unknown: …`，`gateway.ts` 的 failureDetail 脱敏），后台「异常对账」直接可见。
 - 一键导入 CC Switch 自动启用：`web/lib/connect/links.ts` 的 ccswitch:// 链接带 enabled=true（CC Switch v3.20.2 源码 src-tauri/src/deeplink/parser.rs 读取、provider.rs 在导入后调用 ProviderService::switch），用户在确认框点「导入」后直接成为当前供应商，Claude 和 Codex 都生效。
 - Codex 不适用提示：`web/lib/connect/links.ts` 的 `codexCompatible` 按模型名判断（有 gpt-*/o1…/*codex* 对话模型才算兼容），不兼容的分组（如 Gemini）给 Codex 导入链接加 `warning`，`connect-panel.tsx` 以琥珀色醒目提示显示；GPT 分组不显示。
 - 一键连接选模型：`web/components/dashboard/connect-panel.tsx` 加「使用的模型」下拉框（只列对话模型；Claude 默认「Claude Code 默认（不指定）」，GPT 默认 gpt-5 系列），所选模型写进 CC Switch 导入链接和各段配置（Claude Code 环境变量 / settings.json、Codex config.toml、OpenAI SDK 示例）；`web/lib/connect/links.ts` 的 buildConnect 增加 model 参数和 chatModels。Cherry Studio 导入格式不带模型，导入后在它的设置里勾选。

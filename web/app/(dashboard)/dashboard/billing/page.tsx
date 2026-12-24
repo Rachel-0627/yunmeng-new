@@ -1,7 +1,7 @@
 import { site } from '@/lib/site'
 import { PageHeader, SectionTitle, card, panel, statLabel, statValue, tableWrap, table, thead, th, td, note } from '@/components/dashboard/ui'
 import { getCurrentUser } from '@/lib/auth'
-import { getBalanceMicroCny } from '@/lib/credits'
+import { availableMicroCny } from '@/lib/gateway/key-info'
 import { listLedger, listOrders } from '@/lib/db/queries/ledger'
 import { Topup } from '@/components/dashboard/topup'
 import { cardShopUrl } from '@/lib/card-shop'
@@ -24,8 +24,8 @@ const LABEL: Record<string, string> = {
 export default async function Billing() {
   const user = await getCurrentUser()
   if (!user) return null
-  const [balance, ledger, orders] = await Promise.all([
-    getBalanceMicroCny(user.id),
+  const [funds, ledger, orders] = await Promise.all([
+    availableMicroCny(user.id),
     listLedger(user.id, 100),
     listOrders(user.id, 50),
   ])
@@ -34,11 +34,12 @@ export default async function Billing() {
   return (
     <>
       <PageHeader title="账单" />
-      <div className="mt-8"><LowBalance balanceMicroCny={balance} /></div>
+      <div className="mt-8"><LowBalance balanceMicroCny={funds.balance} heldMicroCny={funds.held} /></div>
 
       <div className={`mt-8 ${card}`}>
-        <div className={statLabel}>当前余额</div>
-        <div className={`${statValue} sm:text-5xl`}>{money(balance)}</div>
+        <div className={statLabel}>可用余额</div>
+        <div className={`${statValue} sm:text-5xl`}>{money(funds.available)}</div>
+        {funds.held > 0 && <p className="mt-2 text-[15px] text-[var(--muted)]">总余额 {money(funds.balance)}，其中 {money(funds.held)} 因请求进行中或待核对被冻结，结清后按实际用量扣费，其余解冻。</p>}
       </div>
 
       <SectionTitle className="mt-12">卡密充值</SectionTitle>
@@ -86,7 +87,7 @@ export default async function Billing() {
         </div>
       )}
       <p className={note}>
-        余额由账本流水汇总。金额单位为人民币元。
+        总余额由账本流水汇总，可用余额为总余额减去冻结金额。金额单位为人民币元。
       </p>
     </>
   )

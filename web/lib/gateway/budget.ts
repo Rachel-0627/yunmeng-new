@@ -65,7 +65,8 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
  })
 }
 /** 模拟调用结果未知不能释放；仅内部已证实未发送/无用量时才释放。 */
-export async function finishBudget(userId:string,requestId:string,outcome:'not_dispatched'|'confirmed_no_usage'|'unknown'){
+/** detail 只用于 unknown：转待核对的原因，存进 reason 供后台查看（不依赖容器日志）。 */
+export async function finishBudget(userId:string,requestId:string,outcome:'not_dispatched'|'confirmed_no_usage'|'unknown',detail?:string){
  return db.transaction(async tx=>{
   const [user]=await tx.select({id:users.id}).from(users).where(eq(users.id,userId)).for('update')
   if(!user)throw new Error('用户不存在')
@@ -75,7 +76,7 @@ export async function finishBudget(userId:string,requestId:string,outcome:'not_d
   if((b.dispatchedAt||b.status==='review')&&outcome==='not_dispatched')throw new Error('未知请求需明确对账证据')
   if(b.route&&(b.dispatchedAt||b.status==='review')&&outcome==='confirmed_no_usage')throw new Error('绑定请求必须通过人工对账审计释放')
   const status=outcome==='unknown'?'review':'released'
-  await tx.update(requestBudgets).set({status,reason:outcome,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
+  await tx.update(requestBudgets).set({status,reason:outcome==='unknown'&&detail?'unknown: '+detail.slice(0,200):outcome,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
   return status
  })
 }

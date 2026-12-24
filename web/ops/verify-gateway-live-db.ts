@@ -247,10 +247,18 @@ async function main() {
     mode = 'reject'; res = await call('chat', chat); assert.equal(res.status, 400); const rej = await res.text(); assert.match(rej, /context too long/); assert.ok(!rej.includes('abcdefghijklmnop'))
     b = await budgetOf(res); assert.equal(b.status, 'released'); assert.equal(b.reason, 'upstream_http_400')
     // ⑥ 上游 500：转人工对账
-    mode = 'crash'; res = await call('chat', chat); assert.equal(res.status, 503); b = await budgetOf(res); assert.equal(b.status, 'review')
+    mode = 'crash'; res = await call('chat', chat); assert.equal(res.status, 503); b = await budgetOf(res); assert.equal(b.status, 'review'); assert.equal(b.reason, 'unknown: 上游返回 HTTP 500')
     const crashId = b.requestId
+    // ⑥b 有余额但被待核对请求冻结：可用为负，余额接口返回 0，调用 402 并说明冻结（不提示充值）
+    const crashReserved = b.reservedMicroCny
+    await db.update(S.requestBudgets).set({ reservedMicroCny: 999_000_000 }).where(eq(S.requestBudgets.requestId, crashId))
+    const usage = await (await import('../app/v1/usage/route')).GET(new Request('http://127.0.0.1/v1/usage', { headers: { Authorization: 'Bearer ' + keys[0].plaintext } }))
+    const u = await usage.json() as { remaining: number; balance: number; held: number }; assert.equal(u.remaining, 0); assert.ok(u.balance > 0); assert.ok(u.held >= 999)
+    res = await call('chat', chat); assert.equal(res.status, 402); const frozenText = await res.text(); assert.match(frozenText, /¥999\.00 因请求进行中或待核对被冻结/); assert.ok(!frozenText.includes('请充值'))
+    await db.update(S.requestBudgets).set({ reservedMicroCny: crashReserved }).where(eq(S.requestBudgets.requestId, crashId))
     // ⑦ 流式缺用量：发错误帧、不发 [DONE]、转对账
     mode = 'nousage'; res = await call('chat', { ...chat, stream: true }); text = await res.text(); assert.ok(!text.includes('[DONE]')); assert.match(text, /待核对/); b = await budgetOf(res); assert.equal(b.status, 'review')
+    assert.match(b.reason ?? '', /^unknown: ./)
     const noUsageId = b.requestId
     // ⑧ 客户端中途断开：继续读完上游并结算
     mode = 'slow'; res = await call('chat', { ...chat, stream: true })

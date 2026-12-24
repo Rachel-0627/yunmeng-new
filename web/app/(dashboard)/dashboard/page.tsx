@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { getCurrentUser } from '@/lib/auth'
-import { getBalanceMicroCny } from '@/lib/credits'
+import { availableMicroCny } from '@/lib/gateway/key-info'
 import { LowBalance } from '@/components/dashboard/low-balance'
 import { countActiveKeys, spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { formatCny } from '@/lib/money'
@@ -13,20 +13,20 @@ import { PageHeader, card, panel, statLabel, statValue } from '@/components/dash
 
 export const metadata = { title: `账户概览 — ${site.name}` }
 
-/** 余额来自 credit_ledger 求和 —— 没有余额字段,不会对不上账 */
+/** 可用余额 = 流水求和 − 冻结（进行中或待核对的请求），与 CC Switch、调用检查同一口径 */
 export default async function Overview() {
   const user = await getCurrentUser()
   if (!user) return null
-  const [balance, keyCount, spend7d] = await Promise.all([
-    getBalanceMicroCny(user.id),
+  const [money, keyCount, spend7d] = await Promise.all([
+    availableMicroCny(user.id),
     countActiveKeys(user.id),
     spendSinceMicroCny(user.id, 7),
   ])
 
   const stats = [
-    { label: '账户余额', value: formatCny(balance), href: '/dashboard/billing', link: '查看充值状态' },
-    { label: '近 7 日消费', value: formatCny(spend7d), href: '/dashboard/usage', link: '查看用量' },
-    { label: '启用的密钥', value: String(keyCount), href: '/dashboard/keys', link: keyCount === 0 ? '查看密钥' : '管理密钥' },
+    { label: '可用余额', value: formatCny(money.available), extra: money.held > 0 ? `总余额 ${formatCny(money.balance)}，冻结 ${formatCny(money.held)}` : '', href: '/dashboard/billing', link: '查看充值状态' },
+    { label: '近 7 日消费', value: formatCny(spend7d), extra: '', href: '/dashboard/usage', link: '查看用量' },
+    { label: '启用的密钥', value: String(keyCount), extra: '', href: '/dashboard/keys', link: keyCount === 0 ? '查看密钥' : '管理密钥' },
   ]
 
   return (
@@ -40,7 +40,7 @@ export default async function Overview() {
       )}
 
       <div className="mt-8">
-        <LowBalance balanceMicroCny={balance} spend7dMicroCny={spend7d} />
+        <LowBalance balanceMicroCny={money.balance} heldMicroCny={money.held} spend7dMicroCny={spend7d} />
       </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
@@ -48,6 +48,7 @@ export default async function Overview() {
           <div key={s.label} className={card}>
             <div className={statLabel}>{s.label}</div>
             <div className={statValue}>{s.value}</div>
+            {s.extra && <p className="mt-1 text-sm text-[var(--muted)]">{s.extra}</p>}
             <Link
               href={s.href}
               className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-[var(--accent)] hover:underline hover:underline-offset-4"
