@@ -6,7 +6,10 @@
  *
  * 失败处理：
  *   - 上游明确拒绝（4xx、429、503/529 过载）：确定未产生用量，释放预占，把错误原因转给客户端；
- *   - 其它失败（超时、断线、缺用量、超预算）：保留预占转人工对账，客户端收到 503 且不应自动重试。
+ *   - 请求确定没发到上游（DNS、连接、TLS 握手失败）：当场释放预占。
+ *   - 其它失败（超时、断线、缺用量）：保留预占转待核对，等待期后自动退回（auto-release.ts）。
+ *   - 已有可信用量但结算失败（如超过预占）：保留预占，由管理员按实际用量结算。
+ *   两种保留预占的情况，客户端都收到 503 且不应自动重试。
  *   - 不记录提示词内容；上游密钥与错误细节不回传。
  */
 import { randomUUID } from 'node:crypto'
@@ -15,7 +18,7 @@ import { findActiveKeyByHash, touchKeyUsed, isUnpickedLegacyKey, LEGACY_KEY_MESS
 import { checkRate } from '../rate-limit'
 import { logger } from '../logger'
 import { resolveRoute } from './route-store'
-import { reserveMockBudget, claimMockDispatch, finishBudget, releaseRejected, NO_USAGE_STATUSES } from './budget'
+import { reserveMockBudget, claimMockDispatch, finishBudget, releaseRejected, releaseNotSent, NO_USAGE_STATUSES } from './budget'
 import { recordCnyUsage } from './meter'
 import { liveGatewayEnabled, type RouteSnapshot } from './route-types'
 import { dispatchUpstream } from './dispatch'
@@ -25,6 +28,8 @@ import { parseLive, KIND_PROTOCOL, KIND_PATH, LIVE_MAX_REQUEST_BYTES, type Endpo
 import { meterJson, LiveStreamMeter } from './live-meter'
 import { clientIp } from './client-ip'
 import { availableMicroCny } from './key-info'
+import { tryReleaseExpiredHolds } from './auto-release'
+import { NotSentError } from './egress'
 import { formatCny } from '../money'
 
 const NONSTREAM_TIMEOUT_MS = 15 * 60 * 1000
@@ -107,6 +112,7 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
 
   const requestId = randomUUID()
   const idHeader = { 'x-request-id': requestId }
+  await tryReleaseExpiredHolds(user.id)
   let budget: Awaited<ReturnType<typeof reserveMockBudget>>['budget']
   try {
     const result = await reserveMockBudget({ requestId, userId: user.id, keyId: key.id, checkId: route.checkId, maxInput: Math.max(1, Math.min(route.maxPromptTokens, parsed.inputBound)), maxOutput: parsed.reserveOutput, binding: { id: route.bindingId, revision: route.revision } })
@@ -118,8 +124,8 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
     if (/每日限额|并发/.test(msg)) return gatewayError(kind, 429, '超过密钥每日限额或并发上限', { ...idHeader, 'Retry-After': '10' })
     return gatewayError(kind, 503, '计费服务暂不可用', idHeader)
   }
-  const hold = async (dispatched: boolean, detail?: string) => {
-    try { await finishBudget(user.id, requestId, dispatched ? 'unknown' : 'not_dispatched', detail) } catch { /* 失败仍保留预占 */ }
+  const hold = async (dispatched: boolean, detail?: string, usageKnown = false) => {
+    try { await finishBudget(user.id, requestId, dispatched ? 'unknown' : 'not_dispatched', detail, usageKnown) } catch { /* 失败仍保留预占 */ }
     return gatewayError(kind, 503, dispatched ? '上游结果待核对，本次请求暂不扣费，请勿自动重试' : '请求未发送，请稍后重试', idHeader)
   }
   if (req.signal.aborted) return hold(false)
@@ -136,7 +142,11 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   } catch (e) {
     const detail = failureDetail(e)
     logger.error('上游请求失败', { requestId, model: parsed.model, detail })
-    aborter.abort(); return hold(true, '上游请求失败：' + detail)
+    aborter.abort()
+    if (e instanceof NotSentError) {
+      try { await releaseNotSent(user.id, requestId, detail); return gatewayError(kind, 503, '上游连接失败，本次请求未发送、不扣费，请稍后重试', { ...idHeader, 'Retry-After': '10' }) } catch { /* 释放失败则按待核对处理 */ }
+    }
+    return hold(true, '上游请求失败：' + detail)
   }
 
   if (!upstream.ok) {
@@ -153,25 +163,27 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   const settle = (usage: Parameters<typeof recordCnyUsage>[1]) => recordCnyUsage({ requestId, userId: user.id, keyId: key.id, requestedModel: parsed.model, snapshot: budget.snapshot, requireBudget: true }, usage)
 
   if (!parsed.stream) {
+    let usageKnown = false
     try {
       if (!upstream.headers.get('content-type')?.includes('application/json')) throw new Error('上游响应不是 JSON')
       const body = await readBody(upstream.body, MAX_RESPONSE_BYTES)
       const metered = meterJson(kind, body.value, bound.upstreamModel, parsed.model)
       // 先持久化结算再交付；无可信用量或超预算均不交付内容。
+      usageKnown = true
       await settle(metered.usage)
       try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
       return Response.json(metered.body, { headers: { 'Cache-Control': 'no-store', ...idHeader } })
     } catch (e) {
       const detail = failureDetail(e)
       logger.error('非流式计量失败', { requestId, detail })
-      aborter.abort(); return hold(true, detail)
+      aborter.abort(); return hold(true, detail, usageKnown)
     }
   }
 
   if (!upstream.body || !upstream.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) { await upstream.body?.cancel(); aborter.abort(); return hold(true, '上游未返回流式响应') }
   const events = readSse(upstream.body, signal, SSE_LIMITS)
   const meter = new LiveStreamMeter(kind, bound.upstreamModel, parsed.model)
-  const markUnknown = async (detail: string) => { try { await finishBudget(user.id, requestId, 'unknown', detail) } catch { /* 保留预占 */ } }
+  const markUnknown = async (detail: string, usageKnown: boolean) => { try { await finishBudget(user.id, requestId, 'unknown', detail, usageKnown) } catch { /* 保留预占 */ } }
   let closed = false, settled = false
   const errorFrame = (): SseFrame => {
     const message = '流式请求结果待核对，本次暂不扣费，请勿自动重试（' + requestId + '）'
@@ -194,7 +206,7 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
           finish()
           try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
         } catch (e) {
-          if (!settled) { const detail = failureDetail(e); logger.error('流式计量失败', { requestId, detail }); await markUnknown(detail) }
+          if (!settled) { const detail = failureDetail(e); logger.error('流式计量失败', { requestId, detail }); await markUnknown(detail, meter.usageKnown) }
           push(errorFrame()); finish()
         } finally { aborter.abort() }
       })()

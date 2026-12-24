@@ -83,6 +83,8 @@ export class LiveStreamMeter {
   private sawDelta = false
   private terminal: SseFrame[] = []
   constructor(private kind: EndpointKind, private alias: string, private publicModel: string) {}
+  /** 是否已拿到可信的最终用量（此后的失败应按该用量结算，不能当作零费用）。 */
+  get usageKnown() { return this.used !== null }
   private matches(model: unknown) { if (!upstreamModelMatches(this.alias, model)) throw new Error('流式响应模型不匹配') }
   private hold(frame: SseFrame): null { this.terminal.push(frame); return null }
 

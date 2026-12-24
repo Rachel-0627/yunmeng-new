@@ -12,6 +12,7 @@ import { egressGrants } from '../gateway/egress'
 import { isCredentialRef } from '../gateway/credentials'
 import { validRefLimits } from '../gateway/video-seedance'
 import { heldStates } from '../gateway/budget'
+import { tryReleaseExpiredHolds } from '../gateway/auto-release'
 import type { RouteConfig } from '../gateway/route-types'
 
 /** 当前开放网关的类型；视频待确定上游接口格式后开放。 */
@@ -88,6 +89,7 @@ export async function liveUnitModel(modelId: string, kind: string) {
 
 /** 预扣：用户锁内校验在售版本与可用余额（含 Token 请求预占），写待结算记录与负流水。 */
 export async function holdUnits(input: { requestId: string; userId: string; keyId: string; modelId: string; version: number; variant: string; units: number }) {
+  await tryReleaseExpiredHolds(input.userId)
   return db.transaction(async tx => {
     const [user] = await tx.select({ id: users.id, status: users.status }).from(users).where(eq(users.id, input.userId)).for('update')
     if (!user || user.status !== 'active') throw new Error('用户不可用')

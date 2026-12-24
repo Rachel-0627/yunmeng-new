@@ -1,6 +1,6 @@
 /** 3A 统一上游派发：模拟路由走本机固定地址；真实路由走安全出口并在此读取凭据。 */
 import { MOCK_ORIGIN,liveGatewayEnabled,productionMode,type RouteSnapshot } from './route-types'
-import { egressFetch } from './egress'
+import { egressFetch,notSent } from './egress'
 import { readCredential } from './credentials'
 /** Anthropic beta 头白名单：不放行会改变计价的功能（如 1M 上下文）。 */
 const ANTHROPIC_BETAS=new Set(['interleaved-thinking-2025-05-14','fine-grained-tool-streaming-2025-05-14','token-efficient-tools-2025-02-19','prompt-caching-2024-07-31',
@@ -19,6 +19,7 @@ export async function dispatchUpstream(route:RouteSnapshot,input:{path:string;pa
   return fetch(MOCK_ORIGIN+input.path,{method:'POST',headers:{'Content-Type':'application/json',...extra,...(route.protocol==='anthropic'?{'anthropic-version':'2023-06-01'}:{})},body,redirect:'error',cache:'no-store',signal:input.signal})
  }
  if(!liveGatewayEnabled())throw new Error('真实调用仍关闭')
- const credential=await readCredential(route.credentialRef)
+ let credential:string
+ try{credential=await readCredential(route.credentialRef)}catch(e){throw notSent(e)}
  return egressFetch(route,{method:'POST',path:input.path,headers:extra,body,signal:input.signal,credential})
 }

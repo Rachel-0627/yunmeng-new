@@ -52,10 +52,11 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
   const b = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
   seen.push(b)
   if (mode === 'reject') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'context too long for sk-abcdefghijklmnop' } })); return }
+  if (mode === 'drop') { req.socket.destroy(); return }
   if (mode === 'crash') { res.statusCode = 500; res.end('{}'); return }
   const dated = String(b.model) + '-2025-01-01'
   if (req.url === '/v1/chat/completions') {
-    const usage = { prompt_tokens: 300, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 100 } }
+    const usage = { prompt_tokens: 300, completion_tokens: mode === 'huge' ? 90000 : 50, prompt_tokens_details: { cached_tokens: 100 } }
     if (!b.stream) { res.end(JSON.stringify({ id: 'c1', object: 'chat.completion', model: dated, choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'ls', arguments: '{}' } }] }, finish_reason: 'tool_calls' }], ...(b.max_tokens === 1 ? {} : { usage }) })); return }
     const chunk = (choices: unknown[], u: unknown = null) => [null, { id: 'c1', object: 'chat.completion.chunk', model: dated, choices, usage: u }] as [null, unknown]
     const frames: [string | null, unknown][] = [chunk([{ index: 0, delta: { role: 'assistant', content: '' } }]), chunk([{ index: 0, delta: { tool_calls: [{ index: 0, id: 't1', type: 'function', function: { name: 'ls', arguments: '' } }] } }]), chunk([{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '{}' } }] } }]), chunk([{ index: 0, delta: {}, finish_reason: 'tool_calls' }])]
@@ -256,6 +257,40 @@ async function main() {
     const u = await usage.json() as { remaining: number; balance: number; held: number }; assert.equal(u.remaining, 0); assert.ok(u.balance > 0); assert.ok(u.held >= 999)
     res = await call('chat', chat); assert.equal(res.status, 402); const frozenText = await res.text(); assert.match(frozenText, /¥999\.00 因请求进行中或待核对被冻结/); assert.ok(!frozenText.includes('请充值'))
     await db.update(S.requestBudgets).set({ reservedMicroCny: crashReserved }).where(eq(S.requestBudgets.requestId, crashId))
+    // ⑥c 连接阶段就失败：确定没发到上游，当场释放
+    E.setEgressTestHooks({ resolve: async () => ['127.0.0.1'], port: 55499, ca: cert, allowLoopback: true })
+    res = await call('chat', chat); assert.equal(res.status, 503); assert.match(await res.text(), /未发送、不扣费/); b = await budgetOf(res); assert.equal(b.status, 'released'); assert.match(b.reason ?? '', /^not_sent: /)
+    E.setEgressTestHooks({ resolve: async () => ['127.0.0.1'], port: 55444, ca: 'invalid', allowLoopback: true })
+    res = await call('chat', chat); b = await budgetOf(res); assert.equal(b.status, 'released', 'TLS 未完成'); 
+    E.setEgressTestHooks({ resolve: async () => ['127.0.0.1'], port: 55444, ca: cert, allowLoopback: true })
+    // ⑥d 请求已送达但上游断开：不能确定，转待核对
+    mode = 'drop'; res = await call('chat', chat); b = await budgetOf(res); assert.equal(b.status, 'review'); assert.match(b.reason ?? '', /^unknown: 上游请求失败/)
+    const dropId = b.requestId
+    // ⑥e 自动退回：旧记录、已有用量、未到时间的不动；开关关闭不动；超过每日上限不动
+    const { releaseExpiredHolds, listAutoReleased } = await import('../lib/gateway/auto-release')
+    const set = (v: Partial<typeof S.requestBudgets.$inferInsert>) => db.update(S.requestBudgets).set(v).where(eq(S.requestBudgets.requestId, dropId))
+    const state = async () => (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.requestId, dropId)))[0]
+    const old = new Date(Date.now() - 180000), dropReason = b.reason
+    assert.equal(await releaseExpiredHolds(admin.id), 0)
+    for (const reason of ['unknown', 'metered: 实际用量超过预占']) { await set({ updatedAt: old, reason }); assert.equal(await releaseExpiredHolds(admin.id), 0, reason) }
+    await set({ reason: dropReason, updatedAt: old })
+    process.env.YUNMENG_AUTO_RELEASE = 'off'; assert.equal(await releaseExpiredHolds(admin.id), 0); delete process.env.YUNMENG_AUTO_RELEASE
+    const beforeRelease = await getBalanceMicroCny(admin.id)
+    assert.deepEqual((await Promise.all([1, 2, 3].map(() => releaseExpiredHolds(admin.id)))).sort(), [0, 0, 1]) // 并发只退一次
+    b = await state(); assert.equal(b.status, 'released'); assert.match(b.reason ?? '', /^auto_released: 上游请求失败/); assert.equal(await getBalanceMicroCny(admin.id), beforeRelease)
+    assert.ok((await listAutoReleased()).some(r => r.requestId === dropId))
+    process.env.YUNMENG_AUTO_RELEASE_DAILY = '1'
+    mode = 'drop'; res = await call('chat', chat); const second = (await budgetOf(res)).requestId
+    await db.update(S.requestBudgets).set({ updatedAt: old }).where(eq(S.requestBudgets.requestId, second))
+    assert.equal(await releaseExpiredHolds(admin.id), 0, '达到每日上限'); delete process.env.YUNMENG_AUTO_RELEASE_DAILY
+    const heldNow = (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.requestId, second)))[0].reservedMicroCny
+    assert.ok(heldNow > 0); await availableMicroCny(admin.id) // 查余额即触发退回
+    assert.equal((await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.requestId, second)))[0].status, 'released')
+    // 服务重启留下的在途请求：30 分钟内不动，35 分钟后退回
+    await set({ status: 'pending', reason: null, updatedAt: new Date(Date.now() - 30 * 60000) }); assert.equal(await releaseExpiredHolds(admin.id), 0)
+    await set({ updatedAt: new Date(Date.now() - 36 * 60000) }); assert.equal(await releaseExpiredHolds(admin.id), 1); assert.match((await state()).reason ?? '', /请求中断/)
+    // ⑥f 有可信用量但超过预占：记为 metered，留给管理员按实际用量结算
+    for (const stream of [false, true]) { mode = 'huge'; res = await call('chat', { ...chat, stream }); await res.text(); b = await budgetOf(res); assert.equal(b.status, 'review'); assert.match(b.reason ?? '', /^metered: /); await db.delete(S.requestBudgets).where(eq(S.requestBudgets.requestId, b.requestId)) }
     // ⑦ 流式缺用量：发错误帧、不发 [DONE]、转对账
     mode = 'nousage'; res = await call('chat', { ...chat, stream: true }); text = await res.text(); assert.ok(!text.includes('[DONE]')); assert.match(text, /待核对/); b = await budgetOf(res); assert.equal(b.status, 'review')
     assert.match(b.reason ?? '', /^unknown: ./)
@@ -277,6 +312,7 @@ async function main() {
     assert.equal(queued.length, 2); assert.ok(queued.every(r => r.mode === 'real' && r.status === 'review'))
     const proof = { actorId: admin.id, evidence: 'fixture-upstream-log-1' }
     await assert.rejects(() => reconcileRequest(crashId, proof, { kind: 'release' }), /两分钟/)
+    process.env.YUNMENG_AUTO_RELEASE = 'off' // 以下验证人工对账，避免查余额时被自动退回
     await db.update(S.requestBudgets).set({ updatedAt: new Date(Date.now() - 180000) }).where(inArray(S.requestBudgets.requestId, [crashId, noUsageId]))
     const heldBefore = (await availableMicroCny(admin.id)).held, balBefore = await getBalanceMicroCny(admin.id)
     const crashRow = (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.requestId, crashId)))[0]

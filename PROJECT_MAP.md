@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- 失败请求自动退回（`web/lib/gateway/auto-release.ts`）：连接或 TLS 阶段失败的（`egress.ts` 的 NotSentError）当场释放；分不清上游是否收费的转待核对，2 分钟后自动解冻、不扣费，费用由平台承担；已有可信用量但结算失败的（reason 以 `metered:` 开头）和上线前的旧记录仍需人工。无定时任务，查余额和发起调用前按用户触发。`YUNMENG_AUTO_RELEASE=off` 关闭，`YUNMENG_AUTO_RELEASE_MINUTES`（默认 2）、`YUNMENG_AUTO_RELEASE_DAILY`（每用户 24 小时次数上限，默认 20）。后台「异常对账」页底部列出记录。
 - 冻结余额显示：概览、账单、API 密钥页的余额与 `/v1/usage`、调用检查统一用 `lib/gateway/key-info.ts` 的 availableMicroCny（可用 = 流水合计 − pending/review 预占），有冻结时另列总余额和冻结金额；`low-balance.tsx` 按可用余额提醒。调用因冻结被拒时 402 提示写明总余额与冻结金额。请求转待核对的原因写进 `request_budgets.reason`（`unknown: …`，`gateway.ts` 的 failureDetail 脱敏），后台「异常对账」直接可见。
 - 一键导入 CC Switch 自动启用：`web/lib/connect/links.ts` 的 ccswitch:// 链接带 enabled=true（CC Switch v3.20.2 源码 src-tauri/src/deeplink/parser.rs 读取、provider.rs 在导入后调用 ProviderService::switch），用户在确认框点「导入」后直接成为当前供应商，Claude 和 Codex 都生效。
 - Codex 不适用提示：`web/lib/connect/links.ts` 的 `codexCompatible` 按模型名判断（有 gpt-*/o1…/*codex* 对话模型才算兼容），不兼容的分组（如 Gemini）给 Codex 导入链接加 `warning`，`connect-panel.tsx` 以琥珀色醒目提示显示；GPT 分组不显示。
