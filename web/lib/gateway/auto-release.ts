@@ -20,18 +20,19 @@ import { db } from '../db'
 import { requestBudgets, users } from '../db/schema'
 import { logger } from '../logger'
 
-const PREFIX = 'auto_released: '
+export const AUTO_RELEASED_PREFIX = 'auto_released: '
 /** 流式请求最长 30 分钟；超过 35 分钟仍在途的，只可能是服务重启时中断的。 */
 const STALE_PENDING_MS = 35 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 const positive = (name: string, fallback: number) => { const v = Number(process.env[name]); return Number.isSafeInteger(v) && v > 0 ? v : fallback }
 
 export function autoReleaseEnabled() { return process.env.YUNMENG_AUTO_RELEASE !== 'off' }
+export const autoReleaseDailyLimit = () => positive('YUNMENG_AUTO_RELEASE_DAILY', 20)
 
 /** 解冻该用户已过等待期的待核对请求，返回解冻条数。 */
 export async function releaseExpiredHolds(userId: string): Promise<number> {
   if (!autoReleaseEnabled()) return 0
-  const waitMs = positive('YUNMENG_AUTO_RELEASE_MINUTES', 2) * 60 * 1000, daily = positive('YUNMENG_AUTO_RELEASE_DAILY', 20)
+  const waitMs = positive('YUNMENG_AUTO_RELEASE_MINUTES', 2) * 60 * 1000, daily = autoReleaseDailyLimit()
   const eligible = () => and(eq(requestBudgets.userId, userId), sql`${requestBudgets.route}->>'mode' = 'real'`, or(
     and(eq(requestBudgets.status, 'review'), like(requestBudgets.reason, 'unknown: %'), lt(requestBudgets.updatedAt, new Date(Date.now() - waitMs))),
     and(eq(requestBudgets.status, 'pending'), lt(requestBudgets.updatedAt, new Date(Date.now() - STALE_PENDING_MS)))))
@@ -41,12 +42,12 @@ export async function releaseExpiredHolds(userId: string): Promise<number> {
     // 与预占、结算、人工裁决共用用户锁，锁内重新筛选，避免重复处理。
     const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update')
     if (!user) return []
-    const [used] = await tx.select({ n: count() }).from(requestBudgets).where(and(eq(requestBudgets.userId, userId), eq(requestBudgets.status, 'released'), like(requestBudgets.reason, PREFIX + '%'), gte(requestBudgets.updatedAt, new Date(Date.now() - DAY_MS))))
+    const [used] = await tx.select({ n: count() }).from(requestBudgets).where(and(eq(requestBudgets.userId, userId), eq(requestBudgets.status, 'released'), like(requestBudgets.reason, AUTO_RELEASED_PREFIX + '%'), gte(requestBudgets.updatedAt, new Date(Date.now() - DAY_MS))))
     const quota = daily - used.n
     if (quota <= 0) return []
     const rows = await tx.select({ id: requestBudgets.requestId }).from(requestBudgets).where(eligible()).orderBy(asc(requestBudgets.createdAt)).limit(quota)
     if (!rows.length) return []
-    return tx.update(requestBudgets).set({ status: 'released', actualMicroCny: 0, updatedAt: new Date(), reason: sql`${PREFIX} || coalesce(regexp_replace(${requestBudgets.reason}, '^unknown: ', ''), '请求中断，未结束')` })
+    return tx.update(requestBudgets).set({ status: 'released', actualMicroCny: 0, updatedAt: new Date(), reason: sql`${AUTO_RELEASED_PREFIX} || coalesce(regexp_replace(${requestBudgets.reason}, '^unknown: ', ''), '请求中断，未结束')` })
       .where(inArray(requestBudgets.requestId, rows.map(r => r.id))).returning({ id: requestBudgets.requestId, reserved: requestBudgets.reservedMicroCny })
   })
   for (const r of released) logger.info('待核对请求自动退回', { requestId: r.id, userId, reservedMicroCny: r.reserved })
@@ -61,5 +62,5 @@ export async function tryReleaseExpiredHolds(userId: string): Promise<void> {
 /** 后台核对用：最近自动退回的请求。 */
 export async function listAutoReleased() {
   return db.select({ requestId: requestBudgets.requestId, userId: requestBudgets.userId, model: sql<string>`${requestBudgets.snapshot}->>'modelId'`, reserved: requestBudgets.reservedMicroCny, reason: requestBudgets.reason, dispatchedAt: requestBudgets.dispatchedAt, updatedAt: requestBudgets.updatedAt })
-    .from(requestBudgets).where(and(eq(requestBudgets.status, 'released'), like(requestBudgets.reason, PREFIX + '%'))).orderBy(desc(requestBudgets.updatedAt)).limit(100)
+    .from(requestBudgets).where(and(eq(requestBudgets.status, 'released'), like(requestBudgets.reason, AUTO_RELEASED_PREFIX + '%'))).orderBy(desc(requestBudgets.updatedAt)).limit(100)
 }

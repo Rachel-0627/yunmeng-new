@@ -9,6 +9,7 @@ import { RegenerateKey } from '@/components/dashboard/regenerate-key'
 import { availableMicroCny } from '@/lib/gateway/key-info'
 import { spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { LowBalance } from '@/components/dashboard/low-balance'
+import { RequestNotice } from '@/components/dashboard/request-notice'
 
 export const metadata = { title: `API 密钥 — ${site.name}` }
 
@@ -37,6 +38,7 @@ export default async function Keys() {
       {/* 建完 key 正要去调 API,这是最该提醒余额的时刻 */}
       <div className="mt-6">
         <LowBalance balanceMicroCny={money.balance} heldMicroCny={money.held} spend7dMicroCny={spend7d} />
+        <RequestNotice userId={user.id} />
       </div>
       <p className="mt-4 max-w-2xl text-base leading-7 text-[var(--muted)]">
         {open ? '新建密钥后可一键导入 CC Switch（Claude Code / Codex）或 Cherry Studio，也可复制配置手动填写。' : '当前 API 尚未开放；以下密钥仅用于开发管理。'}

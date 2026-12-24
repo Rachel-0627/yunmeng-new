@@ -98,6 +98,8 @@ jobs:
         run: npm exec -- tsx ops/verify-key-regenerate-db.ts
       - name: Ops user list and balances
         run: npm exec -- tsx ops/verify-ops-users-db.ts
+      - name: Failed request alerts
+        run: npm exec -- tsx ops/verify-alerts-db.ts
       - name: Legacy user, key and balance migration
         run: npm exec -- tsx ops/verify-legacy-db.ts
       - name: new-api user and balance migration

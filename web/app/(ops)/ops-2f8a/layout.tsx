@@ -1,5 +1,7 @@
 import Link from 'next/link'
 import { opsAccessState } from '@/lib/auth/ops'
+import { opsAlerts } from '@/lib/gateway/alerts'
+import { AlertBanner } from '@/components/ops/alert-banner'
 
 const NAV = [
   { href: '/ops-2f8a', label: '总览' },
@@ -46,6 +48,9 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
     )
   }
 
+  // 提醒查询失败不能让整个后台打不开
+  const alerts = await opsAlerts().catch(() => null)
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-[var(--border)]">
@@ -63,10 +68,12 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
               className="-mb-px border-b-2 border-transparent py-2.5 text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--fg)]"
             >
               {n.label}
+              {n.href.endsWith('/reviews') && !!alerts?.manual && <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-medium text-white">{alerts.manual}</span>}
             </Link>
           ))}
         </nav>
       </header>
+      {alerts && <AlertBanner alerts={alerts} />}
       {children}
     </div>
   )

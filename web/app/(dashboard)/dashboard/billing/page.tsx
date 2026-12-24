@@ -6,6 +6,7 @@ import { listLedger, listOrders } from '@/lib/db/queries/ledger'
 import { Topup } from '@/components/dashboard/topup'
 import { cardShopUrl } from '@/lib/card-shop'
 import { LowBalance } from '@/components/dashboard/low-balance'
+import { RequestNotice } from '@/components/dashboard/request-notice'
 
 export const metadata = { title: `账单 — ${site.name}` }
 
@@ -34,7 +35,7 @@ export default async function Billing() {
   return (
     <>
       <PageHeader title="账单" />
-      <div className="mt-8"><LowBalance balanceMicroCny={funds.balance} heldMicroCny={funds.held} /></div>
+      <div className="mt-8"><LowBalance balanceMicroCny={funds.balance} heldMicroCny={funds.held} /><RequestNotice userId={user.id} /></div>
 
       <div className={`mt-8 ${card}`}>
         <div className={statLabel}>可用余额</div>

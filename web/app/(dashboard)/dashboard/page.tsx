@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { getCurrentUser } from '@/lib/auth'
 import { availableMicroCny } from '@/lib/gateway/key-info'
 import { LowBalance } from '@/components/dashboard/low-balance'
+import { RequestNotice } from '@/components/dashboard/request-notice'
 import { countActiveKeys, spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { formatCny } from '@/lib/money'
 import { site } from '@/lib/site'
@@ -41,6 +42,7 @@ export default async function Overview() {
 
       <div className="mt-8">
         <LowBalance balanceMicroCny={money.balance} heldMicroCny={money.held} spend7dMicroCny={spend7d} />
+        <RequestNotice userId={user.id} />
       </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
