@@ -6,6 +6,7 @@ import { signOut } from '@/app/actions/auth'
 import { displayName } from '@/lib/auth/identity'
 import { SideNav, MobileNav, type NavGroup } from '@/components/dashboard/nav'
 import { SupportEmail } from '@/components/support-email'
+import { partnerEnabled } from '@/lib/pricing/tiers'
 import { Logo } from '@/components/logo'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -13,6 +14,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const user = await getCurrentUser()
   if (!user) redirect('/login')
 
+  // 渠道不参与邀请；通过邀请注册的用户不显示代理/渠道入口
+  const earn = partnerEnabled() ? [
+    ...(user.priceTier !== 'channel' ? [{ href: '/dashboard/referral', label: '邀请返佣' }] : []),
+    ...(!user.invitedBy ? [{ href: '/dashboard/partner', label: user.priceTier === 'standard' ? '成为代理 / 渠道' : '代理与渠道' }] : []),
+  ] : []
   const groups: NavGroup[] = [
     {
       items: [
@@ -29,6 +35,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         { href: '/docs', label: '接入说明' },
       ],
     },
+    ...(earn.length ? [{ title: '合作', items: earn }] : []),
     ...(user.role === 'admin' ? [{ title: '管理', items: [{ href: '/ops-2f8a', label: '运营后台' }] }] : []),
   ]
   const name = displayName(user)

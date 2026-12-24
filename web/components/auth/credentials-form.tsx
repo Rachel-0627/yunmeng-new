@@ -10,11 +10,14 @@ export function CredentialsForm({
   submitLabel,
   passwordHint,
   mode = 'register',
+  invite,
 }: {
   action: Action
   submitLabel: string
   passwordHint?: string
   mode?: 'login' | 'register'
+  /** 传入时显示邀请码；code 来自邀请链接，有值时不可改 */
+  invite?: { code: string }
 }) {
   const login = mode === 'login'
   const [state, formAction, pending] = useActionState<FormState, FormData>(action, undefined)
@@ -65,6 +68,23 @@ export function CredentialsForm({
           <p className="mt-1.5 text-sm text-[var(--muted)]">{passwordHint}</p>
         ) : null}
       </div>
+
+      {invite && (
+        <div>
+          <label htmlFor="invite" className="block text-[15px] font-medium">
+            邀请码{!invite.code && <span className="font-normal text-[var(--muted)]">（选填）</span>}
+          </label>
+          <input
+            id="invite"
+            name="invite"
+            defaultValue={invite.code}
+            readOnly={!!invite.code}
+            autoComplete="off"
+            className="mt-2 w-full rounded-lg border border-[var(--border)] bg-transparent px-3.5 py-2.5 font-mono text-[15px] uppercase outline-none read-only:bg-[var(--card)] read-only:text-[var(--muted)] focus:border-[var(--accent)]"
+          />
+          {state?.fieldErrors?.invite && <p className="mt-1.5 text-sm text-red-500">{state.fieldErrors.invite[0]}</p>}
+        </div>
+      )}
 
       <button
         type="submit"

@@ -3,7 +3,9 @@ import { and, eq, sql, inArray } from 'drizzle-orm'
 import { db } from '../db'
 import { creditLedger, usageDaily, users, apiKeys, models, requestBudgets, budgetReviews } from '../db/schema'
 import { usageCharges, modelPriceHistory } from '../db/schema-price-history'
-import { quoteCny, normalizePrices, type PriceSnapshot } from '../pricing/cny'
+import { quoteCny, chargeMicroCny, normalizePrices, type PriceSnapshot } from '../pricing/cny'
+import { tierPrices } from '../pricing/tiers'
+import { recordCommission } from '../partner/commission'
 import { heldStates, sameSnapshot } from './budget'
 import { assertReviewable,validateReviewProof,type ReviewProof } from './review-policy'
 import type { TokenUsage } from './usage'
@@ -21,7 +23,7 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
   const amount = quoteCny(ctx.snapshot, usage)
   return db.transaction(async tx => {
     // 同一用户串行扣款；真实流式调用前仍需 1D 增加预算预占。
-    const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, ctx.userId)).for('update')
+    const [user] = await tx.select({ id: users.id, priceTier: users.priceTier, invitedBy: users.invitedBy, referralStatus: users.referralStatus }).from(users).where(eq(users.id, ctx.userId)).for('update')
     if (!user) throw new Error('用户不存在')
     const [key] = await tx.select({ id: apiKeys.id }).from(apiKeys).where(and(eq(apiKeys.id, ctx.keyId), eq(apiKeys.userId, ctx.userId)))
     if (!key) throw new Error('Key 与用户不匹配')
@@ -50,7 +52,7 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
       .innerJoin(models, eq(models.id, modelPriceHistory.modelRowId))
       .where(and(eq(models.modelId, ctx.requestedModel), eq(modelPriceHistory.version, ctx.snapshot.version))).limit(1)
     if (!history || history.maxPromptTokens !== ctx.snapshot.maxPromptTokens) throw new Error('价格历史不存在或上下文不一致')
-    const frozen = normalizePrices(ctx.snapshot.prices)
+    const frozen = normalizePrices(ctx.snapshot.standard ?? ctx.snapshot.prices)
     const saved = normalizePrices(history.prices)
     if ((['input','output','cacheRead','cacheWrite'] as const).some(k => frozen[k] !== saved[k])) throw new Error('价格快照与历史记录不一致')
     const [balance] = await tx.select({ total: sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}), 0)` }).from(creditLedger).where(eq(creditLedger.userId, ctx.userId))
@@ -61,6 +63,8 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
     if (!Number.isSafeInteger(Number(balance.total)) || (!overdraftOk && BigInt(balance.total)-BigInt(held.total)+BigInt(own)<BigInt(amount.revenueMicroCny))) throw new Error('余额不足')
     await tx.insert(usageCharges).values({ requestId: ctx.requestId, userId: ctx.userId, keyId: ctx.keyId, modelId: ctx.requestedModel, priceVersion: ctx.snapshot.version, snapshot: ctx.snapshot, tokens: usage, ...amount })
     if (amount.revenueMicroCny > 0) await tx.insert(creditLedger).values({ userId: ctx.userId, deltaMicroCny: -amount.revenueMicroCny, type: 'usage', refType: 'request', refId: ctx.requestId, note: ctx.requestedModel })
+    // 有邀请人的标准价用户：直接邀请人拿「标准价 − 代理价」的差价
+    if (user.invitedBy && !ctx.snapshot.tier && amount.revenueMicroCny > 0) await recordCommission(tx, user, { requestId: ctx.requestId, modelId: ctx.requestedModel, ...amount, agentMicroCny: chargeMicroCny(tierPrices(ctx.snapshot.prices, ctx.snapshot.cost, 'agent'), usage) })
     const day = new Date().toISOString().slice(0, 10)
     await tx.insert(usageDaily).values({ userId: ctx.userId, day, model: ctx.requestedModel, requests: 1, inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, ...amount }).onConflictDoUpdate({
       target: [usageDaily.userId, usageDaily.day, usageDaily.model],

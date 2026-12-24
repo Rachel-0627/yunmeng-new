@@ -30,10 +30,18 @@ export const users = pgTable(
     status: text('status').notNull().default('active'), // active | suspended
     /** user | admin。admin 才能进 /ops-2f8a,用 npm run ops:grant <邮箱> 授权 */
     role: text('role').notNull().default('user'),
+    /** 价格档位：standard | agent | channel，见 lib/pricing/tiers.ts */
+    priceTier: text('price_tier').notNull().default('standard'),
+    inviteCode: text('invite_code'),                // 首次打开邀请页时生成
+    invitedBy: uuid('invited_by'),                  // 注册时绑定，之后不变
+    /** 邀请关系：ok | flagged(同一网络，待人工确认) | blocked(作弊，不再返佣) */
+    referralStatus: text('referral_status').notNull().default('ok'),
+    /** 注册/登录 IP 的加密摘要，只用来发现自己邀请自己，还原不出 IP */
+    ipHash: text('ip_hash'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('users_email_uq').on(t.email), uniqueIndex('users_username_uq').on(t.username)],
+  (t) => [uniqueIndex('users_email_uq').on(t.email), uniqueIndex('users_username_uq').on(t.username), uniqueIndex('users_invite_code_uq').on(t.inviteCode), index('users_invited_by_idx').on(t.invitedBy)],
 )
 
 /** 支付订单 —— (provider, external_id) 唯一索引是 webhook 幂等的根基 */
@@ -65,7 +73,7 @@ export const creditLedger = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id),
     deltaMicroCny: money('delta_micro_cny').notNull(), // 正=充值 负=消费
-    type: text('type').notNull(),        // topup | usage | refund | adjustment
+    type: text('type').notNull(),        // topup | usage | refund | adjustment | commission | withdraw
     refType: text('ref_type'),           // order | usage_daily | null
     refId: text('ref_id'),
     note: text('note'),
@@ -184,3 +192,5 @@ export { rateBuckets,budgetReviews } from './schema-security'
 export { redeemBatches, redeemCodes } from './schema-redeem'
 // 3D 按张/按秒计费
 export { unitModels, unitCharges } from './schema-unit'
+// 三档价格与邀请返佣
+export { commissions, withdrawals, tierApplications } from './schema-partner'

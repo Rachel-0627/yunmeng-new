@@ -17,7 +17,7 @@ const dt = (d: Date | null) =>
   d ? new Date(d).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
 
 const LEDGER_LABEL: Record<string, string> = {
-  topup: '用户充值', usage: 'API 消费', refund: '退款', adjustment: '手动调整',
+  topup: '用户充值', usage: 'API 消费', refund: '退款', adjustment: '手动调整', commission: '邀请佣金', withdraw: '佣金提现',
 }
 
 export default async function UserDetail({ params }: { params: Promise<{ id: string }> }) {

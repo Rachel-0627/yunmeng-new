@@ -3,12 +3,15 @@ import { and,eq,inArray,sql,gte } from 'drizzle-orm'
 import { db } from '../db'
 import { users,apiKeys,models,creditLedger,requestBudgets,usageCharges,modelPublishChecks,modelRoutes,productGroupSettings } from '../db/schema'
 import { normalizePrices,type PriceSnapshot } from '../pricing/cny'
+import { effectiveTier,tierSnapshot } from '../pricing/tiers'
 import { assertBinding,resolveRoute } from './route-store'
 import { validateRoute,liveGatewayEnabled } from './route-types'
 import type { RouteSnapshot,RouteProtocol } from './route-types'
 import { maxCharge } from './budget-math'
 export const heldStates=['pending','review']
 export function sameSnapshot(a:PriceSnapshot,b:PriceSnapshot){
+ if((a.tier??null)!==(b.tier??null)||(a.standard===undefined)!==(b.standard===undefined))return false
+ if(a.standard&&b.standard){const s=normalizePrices(a.standard),t=normalizePrices(b.standard);if((['input','output','cacheRead','cacheWrite'] as const).some(k=>s[k]!==t[k]))return false}
  const x=normalizePrices(a.prices),y=normalizePrices(b.prices),c=normalizePrices(a.cost),d=normalizePrices(b.cost)
  return a.modelId===b.modelId&&a.version===b.version&&a.costGroup===b.costGroup&&a.maxPromptTokens===b.maxPromptTokens&&(['input','output','cacheRead','cacheWrite'] as const).every(k=>x[k]===y[k]&&c[k]===d[k])
 }
@@ -44,7 +47,8 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
    const [counts]=await tx.select({pending:sql<number>`count(*) filter (where ${requestBudgets.status}='pending')::int`,held:sql<number>`count(*)::int`,keyPending:sql<number>`count(*) filter (where ${requestBudgets.status}='pending' and ${requestBudgets.keyId}=${key.id})::int`,keyHeld:sql<number>`count(*) filter (where ${requestBudgets.keyId}=${key.id})::int`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),inArray(requestBudgets.status,heldStates)))
    if(counts.pending>=16||counts.held>=50||counts.keyPending>=8||counts.keyHeld>=20)throw new Error('请求并发或待对账额度数量达到上限')
   }
-  const snapshot:PriceSnapshot={modelId:model.modelId,version:check.priceVersion,prices:check.prices,cost:check.costs,costGroup:check.upstreamGroup,maxPromptTokens:check.maxPromptTokens}
+  // 按用户当前档位（标准/代理/渠道）锁定这次请求的价格
+  const snapshot=tierSnapshot({modelId:model.modelId,version:check.priceVersion,prices:check.prices,cost:check.costs,costGroup:check.upstreamGroup,maxPromptTokens:check.maxPromptTokens},effectiveTier(user))
   const reservedMicroCny=maxCharge(snapshot,input.maxInput,input.maxOutput)
   const [balance]=await tx.select({total:sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)`}).from(creditLedger).where(eq(creditLedger.userId,input.userId))
   const [held]=await tx.select({total:sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),inArray(requestBudgets.status,heldStates)))

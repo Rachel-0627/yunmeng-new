@@ -35,6 +35,8 @@ export const unitCharges = pgTable('unit_charges', {
   variant: text('variant').notNull(),
   units: integer('units').notNull(),
   heldMicroCny: bigint('held_micro_cny', { mode: 'number' }).notNull(),
+  /** 同样的单位数按代理价是多少；只有会产生佣金的请求才记（下单时锁定，见 lib/partner/commission.ts）。 */
+  agentHeldMicroCny: bigint('agent_held_micro_cny', { mode: 'number' }),
   revenueMicroCny: bigint('revenue_micro_cny', { mode: 'number' }),
   costMicroCny: bigint('cost_micro_cny', { mode: 'number' }),
   status: text('status').notNull().default('pending'), // pending | settled | refunded | review

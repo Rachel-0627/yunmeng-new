@@ -19,6 +19,8 @@ const LABEL: Record<string, string> = {
   usage: '模型消费',
   refund: '退款',
   adjustment: '额度调整',
+  commission: '邀请佣金',
+  withdraw: '佣金提现',
 }
 
 export default async function Billing() {
