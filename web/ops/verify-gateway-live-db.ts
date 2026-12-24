@@ -154,11 +154,11 @@ async function main() {
   assert.equal(codex.get('configFormat'), 'json')
   const toml = (JSON.parse(Buffer.from(codex.get('config')!, 'base64').toString()) as { config: string }).config
   assert.match(toml, /^model_provider = "custom"\nmodel = "gpt-5-codex"\nmodel_reasoning_effort = "high"\nweb_search = "disabled"\n\n\[model_providers\.custom\]\nname = "云梦API"\n/)
-  assert.match(toml, /\nmodel_catalog_url = "https:\/\/api\.yunmeng\.example\/v1\/codex\/models\?model=gpt-5-codex"$/)
+  assert.doesNotMatch(toml, /model_catalog_url/)
   const longest = buildConnect({ origin: 'https://www.yunmengapi.com', siteName: '云梦API', apiKey: 'sk-gr-' + 'x'.repeat(48), protocol: 'openai', models: ['gpt-6.1-terra'] }).links[0].url
   assert.ok(longest.length < 2000, 'link length ' + longest.length)
   assert.doesNotMatch(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'openai', models: ['gemini-4-neon'] }).snippets.find(x => x.id === 'codex-toml')!.text, /model_catalog_url/)
-  assert.match(oa.snippets.find(x => x.id === 'codex-toml')!.text, /env_key = "YUNMENG_API_KEY"\nmodel_catalog_url = "https:\/\/api\.yunmeng\.example\/v1\/codex\/models\?model=gpt-5-codex"$/)
+  assert.match(oa.snippets.find(x => x.id === 'codex-toml')!.text, /env_key = "YUNMENG_API_KEY"$/)
   const cat = codexCatalog([{ id: 'gpt-5.6-sol', name: 'x' }, { id: 'gpt-6.2-sol', name: 'x' }, { id: 'gpt-future', name: '新模型' }, { id: 'gemini-4-neon', name: 'x' }, { id: 'gpt-image-2.5-flare', name: 'x' }], '0.180.0').models
   assert.deepEqual(cat.map(m => m.slug), ['gpt-6.2-sol', 'gpt-5.6-sol', 'gpt-future'])
   assert.equal(cat[1].tool_mode, 'code_mode_only'); assert.equal(cat[2].display_name, '新模型')

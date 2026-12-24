@@ -63,7 +63,7 @@ export function codexCompatible(models: string[]) {
 export const CODEX_UNSUPPORTED_WARNING = '这个分组的模型暂不支持 Codex，导入后 Codex 会无法使用；请用下方的 Cherry Studio 或 OpenAI SDK。'
 
 /**
- * Codex 的 config.toml。model_catalog_url 让 Codex 的模型菜单只列用户导入时选的那一个模型（Codex 0.161 起；更旧的忽略它）。
+ * Codex 的 config.toml。暂不带 model_catalog_url（只列所选模型的菜单）：有用户重新导入后菜单全空，Codex 取不到目录时不会退回自带列表。
  * web_search 关闭：本站不支持托管的联网搜索；Codex 拿不到模型目录时会带上它，请求会被拒绝。
  * CC Switch 4.0.10 起导入链接会保留这些设置，更旧的版本只取地址、密钥和模型，照常可用。
  */
@@ -73,7 +73,6 @@ function codexToml(o: { id: string; name: string; v1: string; model: string; env
     `model_provider = ${q(o.id)}`, `model = ${q(o.model)}`, ...(o.envKey ? [] : ['model_reasoning_effort = "high"']), 'web_search = "disabled"', '',
     `[model_providers.${o.id}]`, `name = ${q(o.name)}`, `base_url = ${q(o.v1)}`, 'wire_api = "responses"',
     o.envKey ? `env_key = ${q(o.envKey)}` : 'requires_openai_auth = true',
-    ...(isCodexModel(o.model) ? [`model_catalog_url = ${q(o.v1 + '/codex/models?model=' + encodeURIComponent(o.model))}`] : []),
   ].join('\n')
 }
 
@@ -110,7 +109,7 @@ export function buildConnect(input: ConnectInput): { links: ImportLink[]; snippe
     snippets.push({ id: 'claude-settings', title: 'Claude Code · ~/.claude/settings.json', hint: '不想改环境变量时，把这段合并进设置文件', text: JSON.stringify({ env: Object.fromEntries(env) }, null, 2) })
   } else {
     const model = input.model && chatModels(input.models).includes(input.model) ? input.model : preferredCodexModel(chatModels(input.models))
-    links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用。然后完全退出 Codex 再打开，新建任务。模型菜单只会显示上面选的这一个模型，想换模型就在这里重新选、重新导入（需要较新的 CC Switch 和 Codex，菜单里还有别的模型时请先更新这两个软件，再重新导入）', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model, configFormat: 'json', config: b64(JSON.stringify({ config: codexToml({ id: 'custom', name, v1, model }) })) }), ...(codexCompatible(input.models) ? {} : { warning: CODEX_UNSUPPORTED_WARNING }) })
+    links.push({ id: 'ccswitch-codex', label: '一键导入 CC Switch（Codex）', hint: '需先安装 CC Switch；在弹出的确认框里点「导入」后会自动启用。然后完全退出 Codex 再打开，新建任务。默认用上面选的模型；Codex 菜单里会列出它自带的全部模型，本站没有的选了会提示可用模型', url: ccswitch({ ...common, app: 'codex', endpoint: v1, apiFormat: 'openai_responses', model, configFormat: 'json', config: b64(JSON.stringify({ config: codexToml({ id: 'custom', name, v1, model }) })) }), ...(codexCompatible(input.models) ? {} : { warning: CODEX_UNSUPPORTED_WARNING }) })
     links.push({ id: 'cherry', label: '一键导入 Cherry Studio（ChatGPT 式聊天）', hint: '桌面聊天客户端，导入后在设置里勾选要用的模型', url: cherry('openai') })
     snippets.push({ id: 'chat-client', title: 'ChatGPT 式聊天客户端（ChatBox、NextChat、LobeChat 等）', hint: '在客户端设置里选择「OpenAI API 兼容」，填入下面两项；如果客户端要求地址带 /v1，用第二行', text: `API 地址：${origin}\nAPI 地址（带 /v1）：${v1}\nAPI 密钥：${input.apiKey}\n可用模型：${input.models.join('、') || '（见控制台模型列表）'}` })
     snippets.push({ id: 'codex-toml', title: 'Codex · ~/.codex/config.toml', hint: '保存后在终端执行下一段设置密钥，再运行 codex', text: codexToml({ id: 'yunmeng', name, v1, model, envKey: 'YUNMENG_API_KEY' }) })
