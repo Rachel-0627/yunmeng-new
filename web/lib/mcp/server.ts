@@ -23,6 +23,7 @@ import { parseSeedanceRequest, refLimitError } from '../gateway/video-seedance'
 import { liveUnitModel, listUnitPrices, unitAmount } from '../billing/unit'
 import { DEFAULT_IMAGE, DEFAULT_VIDEO } from './defaults'
 import { signVideoLink } from './video-link'
+import { previewImages, type PreviewContent } from './preview'
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 const DEDUPE_MS = 10 * 60 * 1000, KEEP_MS = 24 * 60 * 60 * 1000, MAX_TASKS = 5000
@@ -40,8 +41,8 @@ function prune() {
 }
 
 type Args = Record<string, unknown>
-type Result = { content: { type: 'text'; text: string }[]; isError?: boolean }
-const say = (text: string, isError = false): Result => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) })
+type Result = { content: ({ type: 'text'; text: string } | PreviewContent)[]; isError?: boolean }
+const say = (text: string, isError = false, images: PreviewContent[] = []): Result => ({ content: [{ type: 'text', text }, ...images], ...(isError ? { isError } : {}) })
 const yuan = (micro: number) => (micro / 1_000_000).toFixed(6).replace(/0{1,4}$/, '')
 const str = (d: string, extra: Args = {}) => ({ type: 'string', description: d, ...extra })
 const COST = str('用户已同意的费用（元），原样填报价里的数字，如 "0.06"。用户没同意时不要调用。')
@@ -62,7 +63,7 @@ export const TOOLS = [
   { name: 'generate_video', title: '生成视频（扣费）', description: '用云梦生成视频，通常要几分钟。' + PAY, inputSchema: schema({ ...VIDEO_PROPS, confirmed_cost: COST, new_copy: COPY }, ['prompt', 'confirmed_cost']), annotations: SPEND },
   { name: 'get_task', title: '查询生成结果', description: '查询图片或视频任务，最多等约 45 秒。还在生成就继续用同一个 task_id 查，不要重新生成。不扣费。', inputSchema: schema({ task_id: str('任务号') }, ['task_id']), annotations: READ },
 ]
-const INSTRUCTIONS = '云梦的生图、生视频工具。规则：1. 生成要花用户的钱，先用 quote_image 或 quote_video 报价，用户同意后才带 confirmed_cost 生成。2. 任务还在生成时用 get_task 继续查，不要重新提交。3. 提示「待核对」时停下来告诉用户，不要重试。4. 完成后把下载链接原样给用户，24 小时内有效。5. 不要向用户索要密钥。'
+const INSTRUCTIONS = '云梦的生图、生视频工具。规则：1. 生成要花用户的钱，先用 quote_image 或 quote_video 报价，用户同意后才带 confirmed_cost 生成。2. 任务还在生成时用 get_task 继续查，不要重新提交。3. 提示「待核对」时停下来告诉用户，不要重试。4. 图片完成后，结果里附带预览图，直接展示给用户，并给出原图链接（24 小时内有效）。5. 视频报价时顺便问用户要不要把成片保存到电脑并在对话里播放；用户同意了，完成后才保存到当前工作目录，用 ![视频](本地完整路径) 展示；没同意就只给播放链接。6. 不要向用户索要密钥。'
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 /** 内部调用沿用用户请求的密钥与来源地址。 */
@@ -101,7 +102,7 @@ async function settle(t: Task) {
   await Promise.race([t.work, sleep(waitMs())])
   const s = t.state
   if (s.status === 'running') return say('「' + t.label + '」还在生成。任务号：' + t.id + '。请用 get_task 继续查询，不要重新生成。')
-  if (s.status === 'done') return say(s.text)
+  if (s.status === 'done') return say(s.text, false, await previewImages(s.urls ?? []))
   return say(s.text, true)
 }
 
@@ -134,7 +135,7 @@ async function generateImage(req: Request, owner: string, a: Args, quoteOnly = f
     const urls = data.map(d => d.url).filter((u): u is string => typeof u === 'string')
     if (!data.length) return { status: 'failed', text: '没有生成出图片，费用已全额退回。' }
     if (!urls.length) return { status: 'review', text: '图片已生成并扣费，但上游没有返回下载链接。请不要重新生成，联系云梦客服处理：' + site.supportEmail }
-    return { status: 'done', text: '图片已生成（' + label + '）。下载链接，24 小时内有效：\n' + urls.join('\n'), urls }
+    return { status: 'done', text: '图片已生成（' + label + '）。原图链接，24 小时内有效：\n' + urls.join('\n'), urls }
   }))
 }
 
@@ -184,7 +185,7 @@ async function videoStatus(req: Request, id: string, wait: boolean): Promise<{ t
     const res = await retrieveVideo(inner(req, '/v1/videos/' + id), id)
     if (!res.ok && res.status !== 503) return { text: '查不到这个任务：' + await errorText(res), failed: true }
     const v = res.ok ? await res.json() as { status: string; error?: { message?: string } | null } : { status: 'unknown' as string, error: null }
-    if (v.status === 'completed') return { text: '视频已生成。下载链接，24 小时内有效：\n' + apiOrigin() + '/v1/videos/file/' + signVideoLink(id), failed: false }
+    if (v.status === 'completed') return { text: '视频已生成。播放链接，浏览器打开就能看，24 小时内有效（末尾加 ?download=1 是下载）：\n' + apiOrigin() + '/v1/videos/file/' + signVideoLink(id) + '\n用户同意过保存到电脑的话，把它存成 mp4，再用 ![视频](本地完整路径) 在对话里播放。', failed: false }
     if (v.status === 'failed') return { text: '视频生成失败，费用已全额退回。' + (v.error?.message ?? ''), failed: true }
     if (!wait || Date.now() + pollMs() >= until) return { text: '视频已提交，还在生成，通常要几分钟。任务号：' + id + '。请用 get_task 继续查询，不要重新生成。', failed: false }
     await sleep(pollMs())

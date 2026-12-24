@@ -19,6 +19,10 @@ services:
       # 小内存服务器：连接数压低，避免和老站抢 postgres 连接
       YUNMENG_DB_POOL: "5"
       NODE_OPTIONS: --max-old-space-size=256
+      # 生成的图片、视频保存约 24 小时（见 web/lib/gateway/media-store.ts）
+      YUNMENG_MEDIA_DIR: /data/media
+    volumes:
+      - media:/data/media
     expose: ["3000"]
     # 机器只剩约 850M 可用内存，给新版本封顶，防止拖垮老站
     mem_limit: 400m
@@ -26,6 +30,9 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  media:
 
 # 加入老站已有的两个网络：edge 让老 caddy 能转发进来，backend 让它能连老 postgres。
 networks:

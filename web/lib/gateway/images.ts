@@ -15,6 +15,7 @@ import { readCredential } from './credentials'
 import { egressFetch } from './egress'
 import { pendingTaskId, pollImageTask } from './image-task'
 import { rewriteImageUrls } from './image-link'
+import { storeImages } from './image-file'
 import { liveGatewayEnabled } from './route-types'
 import { gatewayError, readBody, upstreamMessage } from './gateway'
 import { NO_USAGE_STATUSES } from './budget'
@@ -139,6 +140,7 @@ export async function handleImages(req: Request): Promise<Response> {
     await settleUnits(requestId, count)
     try { await recordUnitUsage(requestId, body.usage) } catch { /* 仅用于成本核对 */ }
     try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
+    try { await storeImages(data) } catch (e) { logger.error('生图保存异常', { requestId, detail: e instanceof Error ? e.message.slice(0, 160) : 'unknown' }) }
     return Response.json({ ...body, data, model: parsed.model }, { headers: { 'Cache-Control': 'no-store', ...idHeader } })
   } catch (e) {
     logger.error('生图结算失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })

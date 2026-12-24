@@ -18,6 +18,11 @@ docker save yunmeng-next:$TAG | gzip | ssh 服务器 'gunzip | sudo docker load'
 cd /opt/yunmeng-next && sudo docker compose up -d   # 启动时自动建表/迁移
 ```
 
+## 生成的图片、视频存在哪里
+存在 Docker 卷 `yunmeng-next_media`（容器内 `/data/media`），约 24 小时后自动删除，不用备份。
+首次发布这个功能前先看磁盘：`df -h /`，至少要有 2 GB 空闲再加上打算留给它的空间；不够就在 `.env` 调小 `YUNMENG_MEDIA_MAX_MB`。
+单个视频按最大 500 MB 预留，所以总量要设在 600 以上，否则视频不会保存。查看占用：`sudo docker exec yunmeng-next du -sh /data/media`。
+
 ## 接入老 Caddy（只第一次）
 1. 备份：`cp /opt/yunmeng/deploy/Caddyfile /opt/yunmeng/deploy/Caddyfile.bak-日期`
 2. 把 `Caddyfile.snippet` 追加到老 Caddyfile 末尾。注意要原地追加（`cat >>`），

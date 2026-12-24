@@ -1,13 +1,14 @@
 /**
  * 生图、生视频 MCP 工具验收（零外网）：本机 HTTPS 假上游 + 真实账本。
  * 覆盖：协议握手、先报价后扣费、金额不符不提交、重复与并发请求只扣一次、慢任务查询、失败退款后可重试、
- *      待核对不重复提交、他人查不到任务、视频签名链接免密钥下载、链接被改动或过期即失效。
+ *      待核对不重复提交、他人查不到任务、视频签名链接免密钥下载、链接被改动或过期即失效、
+ *      图片视频存到本站后上游删除仍可下载、对话内预览图、视频分段播放。
  * 运行：tsx --conditions=react-server ops/verify-mcp-db.ts
  */
 import assert from 'node:assert/strict'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:https'
@@ -25,6 +26,10 @@ const cert = readFileSync(join(dir, 'cert.pem'), 'utf8'), tlsKey = readFileSync(
 rmSync(dir, { recursive: true, force: true })
 
 const suffix = randomUUID().slice(0, 8), IMG = 'mcp-img-' + suffix, VID = 'mcp-video-' + suffix
+const MEDIA_DIR = process.env.YUNMENG_MEDIA_DIR = mkdtempSync(join(tmpdir(), 'yunmeng-media-'))
+process.env.YUNMENG_MEDIA_MIN_FREE_MB = '1'
+const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom0000MP4DATA')])
+let png = Buffer.alloc(0), gone = false, fileGets = 0
 let mode = 'ok', delay = 0, imagePosts = 0, videoPosts = 0, videoState = 'running'
 const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
   const chunks: Buffer[] = []; for await (const c of req) chunks.push(Buffer.from(c))
@@ -40,11 +45,18 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
     if (now === 'crash') { res.statusCode = 500; res.end('{}'); return }
     res.end(JSON.stringify(isVideo ? { id: 'task_' + videoPosts, status: 'queued' } : { created: 1, data: Array.from({ length: n }, (_, i) => ({ url: ORIGIN + '/img/' + i + '.png' })) })); return
   }
-  if (req.url?.startsWith('/media/')) { res.setHeader('Content-Type', 'video/mp4'); res.end('MP4DATA'); return }
+  if (req.url?.startsWith('/media/') || req.url?.startsWith('/img/')) {
+    fileGets++
+    if (gone) { res.statusCode = 404; res.end('{}'); return }
+    const video = req.url.startsWith('/media/')
+    res.setHeader('Content-Type', video ? 'video/mp4' : 'image/png'); res.end(video ? MP4 : png); return
+  }
   res.end(JSON.stringify({ id: req.url!.split('/').pop(), status: videoState, ...(videoState === 'succeeded' ? { content: { video_url: ORIGIN + '/media/a.mp4' }, usage: { billing_seconds: 4 } } : {}) }))
 })
 
 async function main() {
+  const { default: sharp } = await import('sharp')
+  png = await sharp({ create: { width: 2000, height: 1000, channels: 4, background: { r: 200, g: 80, b: 20, alpha: 0.5 } } }).png().toBuffer()
   await new Promise<void>(r => upstream.listen(55446, '127.0.0.1', r))
   const { db } = await import('../lib/db')
   const { eq, inArray } = await import('drizzle-orm')
@@ -53,6 +65,7 @@ async function main() {
   const U = await import('../lib/billing/unit')
   const route = await import('../app/mcp/route')
   const file = await import('../app/v1/videos/file/[token]/route')
+  const imageFile = await import('../app/v1/images/file/[token]/route')
   const L = await import('../lib/mcp/video-link')
   const { appendLedger, getBalanceMicroCny } = await import('../lib/credits')
   const { generateKey } = await import('../lib/keys')
@@ -78,8 +91,8 @@ async function main() {
     const post = (body: unknown, key: string | null = g.plaintext) => route.POST(new Request('http://localhost/mcp', { method: 'POST', headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'X-Forwarded-For': '203.0.113.9' }, body: JSON.stringify(body) }))
     const rpc = async (method: string, params: unknown = {}, key?: string) => (await (await post({ jsonrpc: '2.0', id: 1, method, params }, key)).json()) as { result?: Record<string, unknown>; error?: { code: number } }
     const tool = async (name: string, args: unknown, key?: string) => {
-      const r = (await rpc('tools/call', { name, arguments: args }, key)).result as { content: { text: string }[]; isError?: boolean }
-      return { text: r.content[0].text, error: r.isError === true }
+      const r = (await rpc('tools/call', { name, arguments: args }, key)).result as { content: { type: string; text: string; data: string; mimeType: string }[]; isError?: boolean }
+      return { text: r.content[0].text, images: r.content.filter(c => c.type === 'image'), error: r.isError === true }
     }
     const taskId = (t: string) => /任务号：(\w+)/.exec(t)![1]
 
@@ -108,6 +121,13 @@ async function main() {
     const burst = await Promise.all(Array.from({ length: 5 }, () => tool('generate_image', { ...img, confirmed_cost: '0.06' })))
     assert.ok(burst.every(x => !x.error && x.text === burst[0].text)); assert.match(burst[0].text, /https:\/\/api\.fixture\.test\/v1\/images\/file\//)
     assert.equal(imagePosts, 1); assert.equal(await getBalanceMicroCny(admin.id), 9_940_000)
+    // 预览图直接随结果返回；上游删图后，原图仍能从本站下载
+    assert.equal(burst[0].images.length, 1); assert.equal(burst[0].images[0].mimeType, 'image/jpeg')
+    const pv = await sharp(Buffer.from(burst[0].images[0].data, 'base64')).metadata(); assert.deepEqual([pv.format, pv.width, pv.height], ['jpeg', 1024, 512])
+    const imgToken = /\/v1\/images\/file\/(\S+)/.exec(burst[0].text)![1]
+    gone = true; const gets = fileGets
+    const orig = await imageFile.GET(new Request('http://localhost/v1/images/file/' + imgToken, { headers: { 'X-Forwarded-For': '203.0.113.9' } }), { params: Promise.resolve({ token: imgToken }) })
+    assert.equal(orig.status, 200); assert.equal(orig.headers.get('content-type'), 'image/png'); assert.ok(Buffer.from(await orig.arrayBuffer()).equals(png)); assert.equal(fileGets, gets); gone = false
     await tool('generate_image', { ...img, confirmed_cost: '0.06' }); assert.equal(imagePosts, 1)
     await tool('generate_image', { ...img, confirmed_cost: 0.06, new_copy: true }); assert.equal(imagePosts, 2)
 
@@ -143,16 +163,21 @@ async function main() {
     videoState = 'succeeded'; r = await tool('get_task', { task_id: vt }); assert.match(r.text, /视频已生成/)
     assert.equal(vb - await getBalanceMicroCny(admin.id), 649_600)
     const token = /\/v1\/videos\/file\/(\S+)/.exec(r.text)![1]
-    const get = (t: string) => file.GET(new Request('http://localhost/v1/videos/file/' + t, { headers: { 'X-Forwarded-For': '203.0.113.9' } }), { params: Promise.resolve({ token: t }) })
-    const dl = await get(token); assert.equal(dl.status, 200); assert.equal(await dl.text(), 'MP4DATA'); assert.match(dl.headers.get('content-disposition')!, /\.mp4/)
+    const get = (t: string, h: Record<string, string> = {}, q = '') => file.GET(new Request('http://localhost/v1/videos/file/' + t + q, { headers: { 'X-Forwarded-For': '203.0.113.9', ...h } }), { params: Promise.resolve({ token: t }) })
+    for (let i = 0; i < 50 && !readdirSync(MEDIA_DIR).some(f => f.endsWith('.mp4')); i++) await new Promise(r => setTimeout(r, 100))
+    gone = true // 上游删掉成片后仍能播放
+    const dl = await get(token); assert.equal(dl.status, 200); assert.ok(Buffer.from(await dl.arrayBuffer()).equals(MP4)); assert.match(dl.headers.get('content-disposition')!, /^inline.*\.mp4/)
+    const part = await get(token, { Range: 'bytes=0-1' }); assert.equal(part.status, 206); assert.equal((await part.arrayBuffer()).byteLength, 2); assert.equal(part.headers.get('content-range'), 'bytes 0-1/' + MP4.length)
+    assert.match((await get(token, {}, '?download=1')).headers.get('content-disposition')!, /^attachment/)
+    gone = false; rmSync(MEDIA_DIR, { recursive: true }); assert.equal((await get(token)).status, 200) // 本地没有时照旧向上游取
     assert.equal((await get(token.slice(0, -2) + 'AA')).status, 404); assert.equal((await get(token.replace(vt, 'video_' + '0'.repeat(32)))).status, 404)
     assert.equal(L.openVideoLink(token, Date.now() + L.VIDEO_LINK_TTL_MS + 1000), null)
     videoState = 'failed'; const fb = await getBalanceMicroCny(admin.id)
     r = await tool('generate_video', { ...vid, prompt: '坏', confirmed_cost: '0.6496' }); assert.match(r.text, /失败，费用已全额退回/); assert.equal(await getBalanceMicroCny(admin.id), fb)
     /* E2E */
-    console.log('MCP：握手、先报价后扣费、金额不符拦截、重复与并发只扣一次、慢任务、失败退款、待核对不重提、越权、视频签名下载 通过')
+    console.log('MCP：握手、先报价后扣费、金额不符拦截、重复与并发只扣一次、慢任务、失败退款、待核对不重提、越权、视频签名下载、本站存储、预览图、分段播放 通过')
   } finally {
-    E.setEgressTestHooks(null)
+    E.setEgressTestHooks(null); rmSync(MEDIA_DIR, { recursive: true, force: true })
     await db.delete(S.unitCharges).where(eq(S.unitCharges.userId, admin.id))
     if (ids.length) await db.delete(S.unitModels).where(inArray(S.unitModels.id, ids))
     for (const u of people) { await db.delete(S.creditLedger).where(eq(S.creditLedger.userId, u.id)); await db.delete(S.apiKeys).where(eq(S.apiKeys.userId, u.id)); await db.delete(S.users).where(eq(S.users.id, u.id)) }

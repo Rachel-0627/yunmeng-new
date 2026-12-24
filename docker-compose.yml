@@ -24,6 +24,10 @@ services:
       YUNMENG_DEPLOY_MODE: production
       YUNMENG_DATABASE_URL: postgres://yunmeng:${POSTGRES_PASSWORD}@db:5432/yunmeng
       YUNMENG_TRUSTED_PROXIES: "1"
+      # 生成的图片、视频保存约 24 小时（见 web/lib/gateway/media-store.ts）
+      YUNMENG_MEDIA_DIR: /data/media
+    volumes:
+      - media:/data/media
     depends_on:
       db:
         condition: service_healthy
@@ -62,5 +66,6 @@ services:
 
 volumes:
   pgdata:
+  media:
   caddy_data:
   caddy_config:

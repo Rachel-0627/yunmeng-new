@@ -3,7 +3,7 @@
  *
  *   POST /v1/videos                  创建：预扣「秒数 × 单价」→ 上游创建任务 → 返回任务（id 为本站 ID）
  *   GET  /v1/videos/{id}             查询：转查上游；completed 按实际秒数结算（少出退差），failed 全额退款
- *   GET  /v1/videos/{id}/content     下载：仅已完成并已结算的任务，转发上游内容（variant=video|thumbnail|spritesheet）
+ *   GET  /v1/videos/{id}/content     下载：仅已完成并已结算的任务（variant=video|thumbnail|spritesheet）；成片优先用本站保存的（media-store.ts），没有则转发上游
  *
  * 用户不来查询时，由 reconcileVideoJobs()（后台页面打开时、或 ops/poll-video-jobs.ts 定时）补查结算；
  * 超过 24 小时仍未完成或上游查不到的任务转人工核对，扣款保留。
@@ -26,10 +26,13 @@ import { authUnitRequest } from './images'
 import { checkRate } from '../rate-limit'
 import { clientIp } from './client-ip'
 import { openVideoLink } from '../mcp/video-link'
+import { openMedia, saveMedia, videoKey } from './media-store'
+import { serveMedia } from './media-serve'
 import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, attachJob, findCharge, recordUnitUsage } from '../billing/unit'
 
 const MAX_REQUEST_BYTES = 24 * 1024 * 1024 // input_reference 可为 base64 图片（上游上限 20MB）
 const JOB_TIMEOUT_MS = 24 * 60 * 60 * 1000
+const KEEP_WITHIN_MS = 48 * 60 * 60 * 1000 // 只保存两天内创建的任务，再早的上游也没有了
 const kind = 'chat' as const
 export { parseVideoRequest, pickVideoVariant, type ParsedVideo } from './video-request'
 const publicId = (requestId: string) => 'video_' + requestId.replace(/-/g, '')
@@ -128,6 +131,12 @@ async function applyStatus(requestId: string, v: UpstreamVideo): Promise<string 
   return 'completed'
 }
 
+/** 完成并结算后在后台把成片存到本站；saveMedia 不抛错，存不下来时下载仍实时向上游取。 */
+function keepVideo(charge: Awaited<ReturnType<typeof findCharge>>) {
+  if (charge?.status !== 'settled' || !charge.upstreamRoute || !charge.upstreamJobId || Date.now() - charge.createdAt.getTime() > KEEP_WITHIN_MS) return
+  void saveMedia(videoKey(charge.requestId), 'video', () => streamVideo(charge, 'video'))
+}
+
 async function ownCharge(req: Request, id: string) {
   const auth = await authUnitRequest(req); if (auth instanceof Response) return auth
   const requestId = requestIdOf(id)
@@ -146,6 +155,7 @@ export async function retrieveVideo(req: Request, id: string): Promise<Response>
     const v = normalize(charge.upstreamRoute!, (await readBody(res.body, 1024 * 1024)).value)
     const final = await applyStatus(charge.requestId, v)
     const now = await findCharge(charge.requestId)
+    keepVideo(now)
     // 已退款的任务对外一律显示 failed；已结算才显示 completed。
     const status = final ?? (now?.status === 'refunded' ? 'failed' : now?.status === 'settled' ? 'completed' : v.status === 'completed' || v.status === 'failed' ? 'in_progress' : v.status)
     return Response.json({ ...present(v, charge.requestId, charge.modelId), status }, { headers: { 'Cache-Control': 'no-store' } })
@@ -159,10 +169,10 @@ export async function downloadVideo(req: Request, id: string): Promise<Response>
   let charge: Awaited<ReturnType<typeof ownCharge>>
   try { charge = await ownCharge(req, id) } catch { return gatewayError(kind, 503, '服务暂不可用') }
   if (charge instanceof Response) return charge
-  return streamVideo(charge, new URL(req.url).searchParams.get('variant') ?? 'video')
+  return deliverVideo(req, charge, new URL(req.url).searchParams.get('variant') ?? 'video')
 }
 
-/** 签名链接下载（见 mcp/video-link.ts）：链接本身就是凭证，只能下载这一条视频。 */
+/** 签名链接（见 mcp/video-link.ts）：链接本身就是凭证，只能看这一条视频。浏览器打开直接播放，加 ?download=1 则下载。 */
 export async function downloadVideoByLink(req: Request, token: string): Promise<Response> {
   try { if (!(await checkRate('video-file:' + clientIp(req.headers), 120, 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '30' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
   const id = openVideoLink(token), requestId = id && requestIdOf(id)
@@ -170,9 +180,16 @@ export async function downloadVideoByLink(req: Request, token: string): Promise<
   let charge: Awaited<ReturnType<typeof findCharge>>
   try { charge = await findCharge(requestId) } catch { return gatewayError(kind, 503, '服务暂不可用') }
   if (!charge?.upstreamJobId || !charge.upstreamRoute) return gatewayError(kind, 404, '视频链接无效或已过期')
-  const res = await streamVideo(charge, 'video')
-  if (res.ok) res.headers.set('Content-Disposition', 'attachment; filename="' + id + '.mp4"')
+  const res = await deliverVideo(req, charge, 'video')
+  const mode = new URL(req.url).searchParams.get('download') === '1' ? 'attachment' : 'inline'
+  if (res.ok) res.headers.set('Content-Disposition', mode + '; filename="' + id + '.mp4"')
   return res
+}
+
+/** 成片优先用本站保存的文件，没有再实时向上游取。 */
+async function deliverVideo(req: Request, charge: NonNullable<Awaited<ReturnType<typeof findCharge>>>, variant: string): Promise<Response> {
+  const stored = charge.status === 'settled' && variant === 'video' ? await openMedia(videoKey(charge.requestId)) : null
+  return stored ? serveMedia(req, stored) : streamVideo(charge, variant)
 }
 
 async function streamVideo(charge: NonNullable<Awaited<ReturnType<typeof findCharge>>>, variant: string): Promise<Response> {
@@ -218,7 +235,7 @@ export async function reconcileVideoJobs(limit = 50) {
       const res = await upstreamCall(c.upstreamRoute!, { method: 'GET', path: '/v1/videos/' + c.upstreamJobId, timeoutMs: 30_000 })
       if (res.ok) {
         const final = await applyStatus(c.requestId, normalize(c.upstreamRoute!, (await readBody(res.body, 1024 * 1024)).value))
-        if (final === 'completed') { out.settled++; continue }
+        if (final === 'completed') { out.settled++; keepVideo(await findCharge(c.requestId)); continue }
         if (final === 'failed') { out.refunded++; continue }
       } else await res.body?.cancel()
     } catch (e) { logger.error('视频补查失败', { requestId: c.requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' }) }
