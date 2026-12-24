@@ -1,0 +1,43 @@
+/**
+ * Codex 模型目录：让 Codex 的模型菜单只列出当前密钥能用的模型。
+ *
+ * Codex 0.161 起，供应商配置里写了 model_catalog_url 就只认这个地址返回的模型（不再混入内置列表）。
+ * 返回的是 Codex 自己的格式，不是 /v1/models 的格式；模型信息（提示词、推理强度、工具方式）照抄官方快照
+ * codex-models.json，请求内容与不设目录时一致。快照用 ops/update-codex-models.ts 更新。
+ */
+import { isCodexModel } from '../connect/links'
+import snapshot from './codex-models.json'
+
+type Row = Record<string, unknown> & { slug: string; priority: number }
+const official = new Map((snapshot.models as unknown as Row[]).map(m => [m.slug, m]))
+
+/** a < b（只比较 x.y.z；认不出版本号时当作新版）。 */
+function olderThan(a: string | null, b: unknown) {
+  const parse = (v: unknown) => typeof v === 'string' ? /^(\d+)\.(\d+)\.(\d+)/.exec(v)?.slice(1).map(Number) : undefined
+  const x = parse(a), y = parse(b)
+  if (!x || !y) return false
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]
+  return false
+}
+
+/** 官方快照里没有的模型，或客户端版本太旧、用不了官方信息时：只用最基本的能力，字段取自 Codex 对未知模型的默认值。 */
+function genericRow(slug: string, name: string): Row {
+  return {
+    slug, display_name: name, description: null, priority: 90, visibility: 'list', supported_in_api: true,
+    default_reasoning_level: 'medium', supported_reasoning_levels: [{ effort: 'low', description: 'Low' }, { effort: 'medium', description: 'Medium' }, { effort: 'high', description: 'High' }],
+    shell_type: 'unified_exec', support_verbosity: false, default_verbosity: null, apply_patch_tool_type: null,
+    truncation_policy: { mode: 'bytes', limit: 10_000 }, context_window: 272_000, max_context_window: 272_000,
+    experimental_supported_tools: [], availability_nux: null, upgrade: null,
+    model_messages: { instructions_template: snapshot.prompt },
+  }
+}
+
+export function codexCatalog(models: { id: string; name: string }[], clientVersion: string | null): { models: Row[] } {
+  const rows = models.filter(m => isCodexModel(m.id)).map(m => {
+    const row = official.get(m.id)
+    if (!row || olderThan(clientVersion, row.minimal_client_version)) return genericRow(m.id, row ? String(row.display_name) : m.name)
+    // 升级提示会推荐云梦没有的模型；Fast 档（priority）网关不支持。都去掉，免得误导。
+    return { ...row, upgrade: null, availability_nux: null, service_tiers: [], additional_speed_tiers: [], default_service_tier: null }
+  })
+  return { models: rows.sort((a, b) => a.priority - b.priority) }
+}

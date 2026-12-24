@@ -90,6 +90,8 @@ async function main() {
   const { listKeyModels, availableMicroCny } = await import('../lib/gateway/key-info')
   const { clientIp } = await import('../lib/gateway/client-ip')
   const { buildConnect, CC_SWITCH_USAGE_SCRIPT } = await import('../lib/connect/links')
+  const { codexCatalog } = await import('../lib/gateway/codex-catalog')
+  const { GET: codexModels } = await import('../app/v1/codex/models/route')
 
   // ── 纯函数 ──
   const p = parseLive({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }, 'chat', 1000)
@@ -137,6 +139,21 @@ async function main() {
   const oa = buildConnect({ origin: 'https://api.yunmeng.example', siteName: '云梦API', apiKey: 'sk-gr-abc', protocol: 'openai', models: ['gpt-4.1', 'gpt-5-codex'] })
   const codex = new URL(oa.links[0].url.replace('ccswitch://', 'https://ccswitch/')).searchParams
   assert.equal(codex.get('app'), 'codex'); assert.equal(codex.get('endpoint'), 'https://api.yunmeng.example/v1'); assert.equal(codex.get('apiKey'), 'sk-gr-abc'); assert.equal(codex.get('model'), 'gpt-5-codex'); assert.equal(codex.get('apiFormat'), 'openai_responses')
+  // Codex 模型菜单：链接带上同源的模型目录地址；链接长度须低于 Windows 上 Chrome 的 2048 上限
+  assert.equal(codex.get('configFormat'), 'json')
+  const toml = (JSON.parse(Buffer.from(codex.get('config')!, 'base64').toString()) as { config: string }).config
+  assert.match(toml, /^model_provider = "custom"\nmodel = "gpt-5-codex"\nmodel_reasoning_effort = "high"\nweb_search = "disabled"\n\n\[model_providers\.custom\]\nname = "云梦API"\n/)
+  assert.match(toml, /\nmodel_catalog_url = "https:\/\/api\.yunmeng\.example\/v1\/codex\/models"$/)
+  const longest = buildConnect({ origin: 'https://www.yunmengapi.com', siteName: '云梦API', apiKey: 'sk-gr-' + 'x'.repeat(48), protocol: 'openai', models: ['gpt-6.1-terra'] }).links[0].url
+  assert.ok(longest.length < 2000, 'link length ' + longest.length)
+  assert.doesNotMatch(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'openai', models: ['gemini-4-neon'] }).snippets.find(x => x.id === 'codex-toml')!.text, /model_catalog_url/)
+  assert.match(oa.snippets.find(x => x.id === 'codex-toml')!.text, /env_key = "YUNMENG_API_KEY"\nmodel_catalog_url = "https:\/\/api\.yunmeng\.example\/v1\/codex\/models"$/)
+  const cat = codexCatalog([{ id: 'gpt-5.6-sol', name: 'x' }, { id: 'gpt-6.2-sol', name: 'x' }, { id: 'gpt-future', name: '新模型' }, { id: 'gemini-4-neon', name: 'x' }, { id: 'gpt-image-2.5-flare', name: 'x' }], '0.180.0').models
+  assert.deepEqual(cat.map(m => m.slug), ['gpt-6.2-sol', 'gpt-5.6-sol', 'gpt-future'])
+  assert.equal(cat[1].tool_mode, 'code_mode_only'); assert.equal(cat[2].display_name, '新模型')
+  for (const m of cat) { assert.equal(m.upgrade, null); assert.deepEqual(m.service_tiers ?? [], []); assert.ok((m.model_messages as { instructions_template: string }).instructions_template.length > 1000) }
+  // 客户端比模型要求的最低版本旧：改用通用信息，仍列在菜单里
+  assert.equal(codexCatalog([{ id: 'gpt-6.2-sol', name: 'x' }], '0.161.0').models[0].tool_mode, undefined)
   assert.equal(Buffer.from(codex.get('usageScript')!, 'base64').toString(), CC_SWITCH_USAGE_SCRIPT)
   // 非 GPT 分组（如 Gemini）的 Codex 按钮带醒目提示；GPT 分组、空列表、只有生图模型时不带
   const warnOf = (models: string[]) => buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'openai', models }).links.find(l => l.id === 'ccswitch-codex')!.warning
@@ -196,6 +213,8 @@ async function main() {
     await appendLedger({ userId: admin.id, deltaMicroCny: 50_000_000, type: 'adjustment' })
     // 不支持的模型 / 托管工具 / 会话引用：不发上游
     const before = posts
+    const missing = await call('responses', { model: 'gpt-6.3-astra', input: 'x' }); assert.equal(missing.status, 400)
+    assert.equal(((await missing.json()) as { error: { message: string } }).error.message, '模型 gpt-6.3-astra 不存在或当前密钥分组不可用。可用模型：' + GPT + '。请换一个再试')
     assert.equal((await call('chat', { ...chat, model: 'nope' })).status, 404)
     assert.equal((await call('responses', { model: GPT, input: 'x', tools: [{ type: 'web_search' }] })).status, 400)
     assert.equal((await call('responses', { model: GPT, input: 'x', previous_response_id: 'resp_0' })).status, 400)
@@ -263,6 +282,11 @@ async function main() {
     // ⑨ 余额查询与模型列表
     const money = await availableMicroCny(admin.id); assert.equal(money.held, (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.userId, admin.id))).filter(x => x.status === 'review').reduce((n, x) => n + x.reservedMicroCny, 0))
     assert.deepEqual((await listKeyModels(groups[0])).map(m => m.id), [GPT])
+    // Codex 模型目录：只有这个密钥分组的模型；错误密钥 401
+    const codexGet = (key: string) => codexModels(new Request('http://gw.local/v1/codex/models?client_version=0.180.0', { headers: { Authorization: 'Bearer ' + key, 'x-forwarded-for': '9.9.9.8' } }))
+    const menu = await codexGet(keys[0].plaintext); assert.equal(menu.status, 200)
+    assert.deepEqual(((await menu.json()) as { models: { slug: string }[] }).models.map(m => m.slug), [GPT])
+    assert.equal((await codexGet('sk-gr-wrong')).status, 401)
     // ⑪ 真实线路人工对账：后台列出、等待期内拒绝、释放零用量、按核实用量结算（可超预占），均写审计
     const { listReviewQueue, reconcileRequest } = await import('../lib/gateway/reconcile')
     const queued = (await listReviewQueue()).filter(r => r.requestId === crashId || r.requestId === noUsageId)

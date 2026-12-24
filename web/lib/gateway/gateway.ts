@@ -24,6 +24,7 @@ import { RequestFault } from './nonstream-request'
 import { parseLive, KIND_PROTOCOL, KIND_PATH, LIVE_MAX_REQUEST_BYTES, type EndpointKind, type ParsedLive } from './live-request'
 import { meterJson, LiveStreamMeter } from './live-meter'
 import { clientIp } from './client-ip'
+import { listKeyModels } from './key-info'
 
 const NONSTREAM_TIMEOUT_MS = 15 * 60 * 1000
 const STREAM_TIMEOUT_MS = 30 * 60 * 1000
@@ -61,6 +62,13 @@ export async function upstreamMessage(res: Response): Promise<string> {
   } catch { return '' }
 }
 
+/** 选了密钥分组里没有的模型：写明能用哪些，不替用户换模型。 */
+async function unavailableModel(model: unknown, group: string) {
+  const usable = await listKeyModels(group).then(rows => rows.map(r => r.id), () => [])
+  const list = usable.length ? '可用模型：' + usable.slice(0, 20).join('、') + (usable.length > 20 ? ' 等' : '') + '。请换一个再试' : ''
+  return '模型 ' + String(model).slice(0, 80) + ' 不存在或当前密钥分组不可用。' + list
+}
+
 export async function handleGateway(req: Request, kind: EndpointKind): Promise<Response> {
   const protocol = KIND_PROTOCOL[kind]
   if (req.method !== 'POST') return gatewayError(kind, 405, '仅支持 POST')
@@ -83,7 +91,10 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   try { raw = await readBody(req.body, LIVE_MAX_REQUEST_BYTES) } catch (e) { return gatewayError(kind, 400, e instanceof RequestFault ? e.message : '请求无效') }
   const model = (raw.value as { model?: unknown })?.model
   let route: RouteSnapshot
-  try { route = await resolveRoute({ userId: user.id, keyId: key.id, modelId: typeof model === 'string' ? model : '', protocol }) } catch { return gatewayError(kind, 404, '模型 ' + String(model).slice(0, 80) + ' 不存在或当前密钥分组不可用') }
+  try { route = await resolveRoute({ userId: user.id, keyId: key.id, modelId: typeof model === 'string' ? model : '', protocol }) } catch {
+    // Codex（responses）收到 404 会先自动重连 5 次才显示原因，400 则立刻显示
+    return gatewayError(kind, kind === 'responses' ? 400 : 404, await unavailableModel(model, key.productGroup))
+  }
   if (route.mode === 'real' && !liveGatewayEnabled()) return gatewayError(kind, 503, '服务暂未开放', { 'Retry-After': '60' })
   let parsed: ParsedLive
   try { parsed = parseLive(raw.value, kind, raw.bytes, { cacheWrite: route.costs.cacheWrite !== null }) } catch (e) { return gatewayError(kind, 400, e instanceof RequestFault ? e.message : '请求格式无效') }
