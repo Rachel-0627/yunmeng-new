@@ -43,7 +43,7 @@ export function CreateKey({ groups, siteName }: { groups: GroupOption[]; siteNam
             {copied ? '已复制' : '复制'}
           </button>
         </div>
-        <ConnectPanel origin={state.origin} siteName={siteName} apiKey={state.plaintext} protocol={state.protocol} models={state.models} />
+        <ConnectPanel origin={state.origin} siteName={siteName} apiKey={state.plaintext} protocol={state.protocol} models={state.models} maxInput={state.maxInput} />
         <button
           onClick={() => location.reload()}
           className="mt-4 text-sm text-[var(--muted)] underline underline-offset-2 hover:text-[var(--fg)]"

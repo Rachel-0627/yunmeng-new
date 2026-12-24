@@ -6,7 +6,11 @@
  *
  * 失败处理：
  *   - 上游明确拒绝（4xx、429、503/529 过载）：确定未产生用量，释放预占，把错误原因转给客户端；
- *   - 其它失败（超时、断线、缺用量、超预算）：保留预占转人工对账，客户端收到 503 且不应自动重试。
+ *   - 请求确定没发到上游（DNS、连接、TLS 握手失败）：当场释放预占；
+ *   - 其它失败（超时、断线、5xx、缺用量），分不清上游是否收费：当场退回、不扣费，平台承担的部分每日封顶，
+ *     超出后才冻结估算金额待核对（auto-release.ts）；
+ *   - 已有可信用量但结算失败：保留预占，由管理员按实际用量结算；
+ *   - 同一密钥同一模型连续失败 5 次，暂停 1 分钟（breaker.ts）。
  *   - 不记录提示词内容；上游密钥与错误细节不回传。
  */
 import { randomUUID } from 'node:crypto'
@@ -15,7 +19,7 @@ import { findActiveKeyByHash, touchKeyUsed, isUnpickedLegacyKey, LEGACY_KEY_MESS
 import { checkRate } from '../rate-limit'
 import { logger } from '../logger'
 import { resolveRoute } from './route-store'
-import { reserveMockBudget, claimMockDispatch, finishBudget, releaseRejected, NO_USAGE_STATUSES } from './budget'
+import { reserveMockBudget, claimMockDispatch, finishBudget, releaseRejected, releaseNotSent, NO_USAGE_STATUSES } from './budget'
 import { recordCnyUsage } from './meter'
 import { liveGatewayEnabled, type RouteSnapshot } from './route-types'
 import { dispatchUpstream } from './dispatch'
@@ -24,8 +28,12 @@ import { RequestFault } from './nonstream-request'
 import { parseLive, KIND_PROTOCOL, KIND_PATH, LIVE_MAX_REQUEST_BYTES, type EndpointKind, type ParsedLive } from './live-request'
 import { meterJson, LiveStreamMeter } from './live-meter'
 import { clientIp } from './client-ip'
-import { listKeyModels } from './key-info'
-import { CONTEXT_CODE, contextMessage, promptTokens, rememberOverLimit, stillOverLimit } from './context-limit'
+import { availableMicroCny, listKeyModels } from './key-info'
+import { releaseStalePending, settleFailure } from './auto-release'
+import { noteFailure, noteSuccess, pausedSeconds } from './breaker'
+import { NotSentError } from './egress'
+import { formatCny } from '../money'
+import { CONTEXT_CODE, contextMessage, promptTokens, rememberSize, stillOverLimit } from './context-limit'
 import { hasForeignHistory, saysForeignHistory, stripForeignHistory, stripRemembered, worthStripping } from './foreign-history'
 
 const NONSTREAM_TIMEOUT_MS = 15 * 60 * 1000
@@ -64,6 +72,20 @@ async function upstreamError(res: Response): Promise<{ code: string; message: st
     const code = b && typeof b === 'object' && typeof b.error === 'object' && b.error ? (b.error as { code?: unknown }).code : undefined
     return { code: typeof code === 'string' ? code : '', message: typeof e === 'string' ? e.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').slice(0, 500) : '' }
   } catch { return { code: '', message: '' } }
+}
+
+/** 失败原因（写日志和数据库）：密钥打码；JSON 解析错误的原文会带上游内容片段，不保留。 */
+function failureDetail(e: unknown): string {
+  if (e instanceof SyntaxError) return '上游数据不是有效 JSON'
+  return e instanceof Error ? e.message.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').slice(0, 200) : 'unknown'
+}
+/** 总余额为正、只是被冻结时说明清楚，避免用户误以为要充值。 */
+async function insufficientMessage(userId: string): Promise<string> {
+  try {
+    const m = await availableMicroCny(userId)
+    if (m.balance > 0 && m.held > 0) return '可用余额不足：总余额 ' + formatCny(m.balance) + '，其中 ' + formatCny(m.held) + ' 因请求进行中或待核对被冻结。请稍后再试，仍不可用请联系客服'
+  } catch { /* 查询失败用通用提示 */ }
+  return '余额已用完，请充值后再试'
 }
 
 /** 选了密钥分组里没有的模型：写明能用哪些，不替用户换模型。 */
@@ -162,6 +184,10 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
     logger.info('会话仍超出计价上限，未发给上游', { requestId, model: parsed.model })
     return gatewayError(kind, 400, contextMessage(route.maxPromptTokens), idHeader, CONTEXT_CODE)
   }
+  const paused = pausedSeconds(key.id, parsed.model)
+  // Codex 收到 503 会自动重试且不显示原因，400 则立刻显示
+  if (paused) return gatewayError(kind, kind === 'responses' ? 400 : 503, '上游故障，这个模型连续失败，已暂停调用，没有扣费。请 ' + paused + ' 秒后再试，或先换一个模型', { ...idHeader, 'Retry-After': String(paused) })
+  await releaseStalePending(user.id)
   let budget: Awaited<ReturnType<typeof reserveMockBudget>>['budget']
   try {
     const result = await reserveMockBudget({ requestId, userId: user.id, keyId: key.id, checkId: route.checkId, maxInput: Math.max(1, Math.min(route.maxPromptTokens, parsed.inputBound)), maxOutput: parsed.reserveOutput, binding: { id: route.bindingId, revision: route.revision } })
@@ -169,18 +195,30 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
     budget = result.budget
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
-    if (/余额不足/.test(msg)) return gatewayError(kind, 402, '余额已用完，请充值后再试', idHeader)
-    if (/每日限额|并发/.test(msg)) return gatewayError(kind, 429, '超过密钥每日限额或并发上限', { ...idHeader, 'Retry-After': '10' })
+    if (/余额不足/.test(msg)) return gatewayError(kind, 402, await insufficientMessage(user.id), idHeader)
+    if (/每日限额|并发/.test(msg)) logger.info('请求被本站限制拒绝', { requestId, keyId: key.id, detail: msg })
+    if (/每日限额/.test(msg)) return gatewayError(kind, kind === 'responses' ? 400 : 429, '这个密钥已到你设置的每日限额，请在控制台调高，或明天再用', idHeader)
+    if (/并发/.test(msg)) return gatewayError(kind, 429, '同时进行的请求太多（每个密钥最多 8 个，每个账号最多 16 个），请等前面的完成', { ...idHeader, 'Retry-After': '10' })
     return gatewayError(kind, 503, '计费服务暂不可用', idHeader)
   }
-  const hold = async (dispatched: boolean, status = 503) => {
-    try { await finishBudget(user.id, requestId, dispatched ? 'unknown' : 'not_dispatched') } catch { /* 失败仍保留预占 */ }
-    return gatewayError(kind, status, dispatched ? '上游结果待核对，本次请求暂不扣费，请勿自动重试' : '请求未发送，请稍后重试', idHeader)
+  /** 请求失败后的处理，返回给客户端看的说明。usageKnown：已有可信用量，留给管理员按实际用量结算。 */
+  const settleFailed = async (detail: string, usageKnown = false, outputTokens = 0): Promise<string> => {
+    noteFailure(key.id, parsed.model)
+    const pending = '上游结果待核对，本次请求暂不扣费，相应金额先冻结。请稍后再试，不要连续重试'
+    try {
+      if (usageKnown) { await finishBudget(user.id, requestId, 'unknown', detail); return pending }
+      const r = await settleFailure(user.id, requestId, detail, { input: Math.min(route.maxPromptTokens, parsed.inputBound / 4), output: outputTokens })
+      return r.released ? '上游出错，本次没有扣费，请稍后再试' : pending
+    } catch (e) { logger.error('失败请求处理出错，预占保留', { requestId, detail: failureDetail(e) }); return pending }
   }
-  if (req.signal.aborted) return hold(false)
-  try { budget = await claimMockDispatch(user.id, requestId) } catch { return hold(true) }
+  const fail = async (detail: string, usageKnown = false) => gatewayError(kind, 503, await settleFailed(detail, usageKnown), idHeader)
+  if (req.signal.aborted) {
+    try { await finishBudget(user.id, requestId, 'not_dispatched') } catch { /* 失败仍保留预占 */ }
+    return gatewayError(kind, 503, '请求未发送，请稍后重试', idHeader)
+  }
+  try { budget = await claimMockDispatch(user.id, requestId) } catch (e) { return fail('认领派发失败：' + failureDetail(e)) }
   const bound = budget.route
-  if (!bound) return hold(true)
+  if (!bound) return fail('缺少路由快照')
 
   // 派发后不跟随客户端断开：上游已在生成并计费，继续读完以取得可信用量并结算（与官方计费一致）。
   const aborter = new AbortController()
@@ -189,15 +227,20 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
   try {
     upstream = await dispatchUpstream(bound, { path: KIND_PATH[kind], payload: { ...parsed.payload, model: bound.upstreamModel }, stream: parsed.stream, signal, clientHeaders: req.headers })
   } catch (e) {
-    logger.error('上游请求失败', { requestId, model: parsed.model, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
-    aborter.abort(); return hold(true)
+    const detail = failureDetail(e)
+    logger.error('上游请求失败', { requestId, model: parsed.model, detail })
+    aborter.abort()
+    if (e instanceof NotSentError) {
+      try { await releaseNotSent(user.id, requestId, detail); noteFailure(key.id, parsed.model); return gatewayError(kind, 503, '上游连接失败，本次请求未发送、不扣费，请稍后重试', { ...idHeader, 'Retry-After': '10' }) } catch { /* 释放失败则按普通失败处理 */ }
+    }
+    return fail('上游请求失败：' + detail)
   }
 
   if (!upstream.ok) {
     const status = upstream.status
     const { code, message } = await upstreamError(upstream)
-    if (!NO_USAGE_STATUSES.has(status)) { logger.error('上游异常状态', { requestId, status }); return hold(true) }
-    try { await releaseRejected(user.id, requestId, status) } catch { return hold(true) }
+    if (!NO_USAGE_STATUSES.has(status)) { logger.error('上游异常状态', { requestId, status }); return fail('上游返回 HTTP ' + status + (/^[a-z0-9_.-]{1,60}$/i.test(code) ? '（' + code + '）' : '')) }
+    try { await releaseRejected(user.id, requestId, status) } catch { return fail('释放预占失败（上游 HTTP ' + status + '）') }
     if (strippable && worthStripping(status, code, message)) return retryStripped(requestId)
     if (status === 401 || status === 403) { logger.error('上游鉴权失败，请检查上游密钥', { requestId, status, model: parsed.model }); return gatewayError(kind, 503, '上游渠道暂不可用', { ...idHeader, 'Retry-After': '30' }) }
     if (status === 429) return gatewayError(kind, 429, message || '上游限流，请稍后重试', { ...idHeader, 'Retry-After': upstream.headers.get('retry-after') ?? '10' })
@@ -206,49 +249,51 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
   }
 
   remember?.()
-  // 上游已处理但超出计价上限：不能结算，照旧冻结待核对；记下来，后续仍超限的请求不再发给上游。
+  // 记下会话大小，后续明显超限的请求不再发给上游。GPT 超限的这一次照常结算交付；其它模型不能结算，冻结待核对。
   const overLimit = (usage: Parameters<typeof promptTokens>[0]) => {
-    if (kind !== 'responses' || promptTokens(usage) <= route.maxPromptTokens) return false
-    rememberOverLimit(key.id, parsed.payload, promptTokens(usage))
-    return true
+    if (kind !== 'responses') return false
+    rememberSize(key.id, parsed.payload, promptTokens(usage), route.maxPromptTokens)
+    return promptTokens(usage) > route.maxPromptTokens
   }
-  const settle = (usage: Parameters<typeof recordCnyUsage>[1]) => recordCnyUsage({ requestId, userId: user.id, keyId: key.id, requestedModel: parsed.model, snapshot: budget.snapshot, requireBudget: true }, usage)
+  const settle = (usage: Parameters<typeof recordCnyUsage>[1]) => recordCnyUsage({ requestId, userId: user.id, keyId: key.id, requestedModel: parsed.model, snapshot: budget.snapshot, requireBudget: true, inputBound: parsed.inputBound }, usage)
 
   if (!parsed.stream) {
-    let over = false
+    let over = false, usageKnown = false
     try {
       if (!upstream.headers.get('content-type')?.includes('application/json')) throw new Error('上游响应不是 JSON')
       const body = await readBody(upstream.body, MAX_RESPONSE_BYTES)
       const metered = meterJson(kind, body.value, bound.upstreamModel, parsed.model)
       // 先持久化结算再交付；无可信用量或超预算均不交付内容。
+      usageKnown = true
       over = overLimit(metered.usage)
       await settle(metered.usage)
+      noteSuccess(key.id, parsed.model)
       try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
       return Response.json(metered.body, { headers: { 'Cache-Control': 'no-store', ...idHeader } })
     } catch (e) {
-      logger.error('非流式计量失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
+      const detail = failureDetail(e)
+      logger.error('非流式计量失败', { requestId, detail })
       aborter.abort()
-      const held = await hold(true)
+      const held = await fail(detail, usageKnown)
       return over ? gatewayError(kind, 400, contextMessage(route.maxPromptTokens), idHeader, CONTEXT_CODE) : held
     }
   }
 
-  if (!upstream.body || !upstream.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) { await upstream.body?.cancel(); aborter.abort(); return hold(true) }
+  if (!upstream.body || !upstream.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) { await upstream.body?.cancel(); aborter.abort(); return fail('上游未返回流式响应') }
   let events = readSse(upstream.body, signal, SSE_LIMITS)
   if (strippable) {
     const start = await peekRejection(events)
     if (start.rejected) {
       aborter.abort()
-      try { await releaseRejected(user.id, requestId, 400) } catch { return hold(true) }
+      try { await releaseRejected(user.id, requestId, 400) } catch { return fail('释放预占失败（旧会话加密内容）') }
       return retryStripped(requestId)
     }
     events = start.events
   }
   const meter = new LiveStreamMeter(kind, bound.upstreamModel, parsed.model)
-  const markUnknown = async () => { try { await finishBudget(user.id, requestId, 'unknown') } catch { /* 保留预占 */ } }
   let closed = false, settled = false, over = false
-  const errorFrame = (): SseFrame => {
-    const message = '流式请求结果待核对，本次暂不扣费，请勿自动重试（' + requestId + '）'
+  const errorFrame = (reason: string): SseFrame => {
+    const message = reason + '（' + requestId + '）'
     if (kind === 'messages') return { event: 'error', data: JSON.stringify({ type: 'error', error: { type: 'api_error', message } }) }
     // Codex 不认 error 事件里的原因，会当成断线自动重试 5 次，每次再冻结一笔。改用 response.failed 和它认得的、不会重试的错误码。
     if (kind === 'responses') {
@@ -270,12 +315,20 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
           over = overLimit(result.usage)
           await settle(result.usage)
           settled = true
+          noteSuccess(key.id, parsed.model)
           for (const f of result.terminal) push(f)
           finish()
           try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
         } catch (e) {
-          if (!settled) { logger.error('流式计量失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown', ...(meter.early.length ? { early: meter.early.join(',') } : {}) }); await markUnknown() }
-          push(errorFrame()); finish()
+          let reason = '连接中断，本次请求已正常扣费'
+          if (!settled) {
+            const detail = failureDetail(e)
+            // 上游在流里说上下文超限：同样让 Codex 去压缩，而不是当成故障
+            if (detail.includes(CONTEXT_CODE)) over = true
+            logger.error('流式计量失败', { requestId, detail, ...(meter.early.length ? { early: meter.early.join(',') } : {}) })
+            reason = await settleFailed(detail, meter.usageKnown, meter.events)
+          }
+          push(errorFrame(reason)); finish()
         } finally { aborter.abort() }
       })()
     },

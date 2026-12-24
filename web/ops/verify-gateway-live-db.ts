@@ -54,6 +54,7 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
   seen.push(b)
   if (mode === 'reject') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'context too long for sk-abcdefghijklmnop' } })); return }
   if (mode === 'reject-other') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'bad request' } })); return }
+  if (mode === 'drop') { req.socket.destroy(); return }
   if (mode === 'crash') { res.statusCode = 500; res.end('{}'); return }
   const dated = String(b.model) + '-2025-01-01'
   if (req.url === '/v1/chat/completions') {
@@ -93,7 +94,7 @@ async function main() {
   const { parseLive } = await import('../lib/gateway/live-request')
   const { appendLedger, getBalanceMicroCny } = await import('../lib/credits')
   const { generateKey } = await import('../lib/keys')
-  const { listKeyModels, availableMicroCny } = await import('../lib/gateway/key-info')
+  const { listKeyModels, availableMicroCny, connectModels } = await import('../lib/gateway/key-info')
   const { LOST_SUMMARY_NOTE } = await import('../lib/gateway/foreign-history')
   const { clientIp } = await import('../lib/gateway/client-ip')
   const { buildConnect, buildMediaConnect, CC_SWITCH_USAGE_SCRIPT } = await import('../lib/connect/links')
@@ -153,8 +154,9 @@ async function main() {
   // Codex 模型菜单：链接带上同源的模型目录地址；链接长度须低于 Windows 上 Chrome 的 2048 上限
   assert.equal(codex.get('configFormat'), 'json')
   const toml = (JSON.parse(Buffer.from(codex.get('config')!, 'base64').toString()) as { config: string }).config
-  assert.match(toml, /^model_provider = "custom"\nmodel = "gpt-5-codex"\nmodel_reasoning_effort = "high"\nweb_search = "disabled"\n\n\[model_providers\.custom\]\nname = "云梦API"\n/)
+  assert.match(toml, /^model_provider = "custom"\nmodel = "gpt-5-codex"\nmodel_reasoning_effort = "high"\nweb_search = "disabled"\nmodel_context_window = 272000\n\n\[model_providers\.custom\]\nname = "云梦API"\n/)
   assert.doesNotMatch(toml, /model_catalog_url/)
+  assert.match(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'openai', models: ['gpt-6.2-sol'], maxInput: 200000 }).snippets.find(x => x.id === 'codex-toml')!.text, /^model_context_window = 200000$/m)
   const longest = buildConnect({ origin: 'https://www.yunmengapi.com', siteName: '云梦API', apiKey: 'sk-gr-' + 'x'.repeat(48), protocol: 'openai', models: ['gpt-6.1-terra'] }).links[0].url
   assert.ok(longest.length < 2000, 'link length ' + longest.length)
   assert.doesNotMatch(buildConnect({ origin: 'https://a.example', siteName: 'x', apiKey: 'k', protocol: 'openai', models: ['gemini-4-neon'] }).snippets.find(x => x.id === 'codex-toml')!.text, /model_catalog_url/)
@@ -311,19 +313,20 @@ async function main() {
     assert.equal((await budgetOf(res)).status, 'released'); assert.equal((await availableMicroCny(admin.id)).held, 0)
     mode = 'ok'
 
-    // ③c 会话超出计价上限（128000）：只冻结一笔并告诉 Codex 是上下文超限；之后仍超限的不再发给上游；压缩后恢复正常
+    // ③c GPT 会话超出计价上限（128000）但上游已处理：照常交付、按实际用量收费，不留冻结；之后明显超限的不再发给上游；压缩后恢复正常
     for (const stream of [true, false]) {
-      const long = { model: GPT, input: [{ type: 'message', role: 'user', content: 'x'.repeat(40000) }], stream, prompt_cache_key: 'long-' + stream }
-      mode = 'long'; sentBefore = posts
-      res = await call('responses', long); text = await res.text()
-      assert.match(text, /"code":"context_length_exceeded"/); assert.match(text, /128,000/); if (stream) assert.match(text, /event: response\.failed/); else assert.equal(res.status, 400)
-      b = await budgetOf(res); assert.equal(b.status, 'review'); const longId = b.requestId, heldNow = (await availableMicroCny(admin.id)).held
-      for (let i = 0; i < 3; i++) { res = await call('responses', { ...long, input: [...long.input, { type: 'message', role: 'user', content: '压缩' + 'y'.repeat(i * 1000 + 1500) }] }); assert.equal(res.status, 400); assert.match(await res.text(), /"code":"context_length_exceeded"/) }
-      assert.equal(posts, sentBefore + 1); assert.equal((await availableMicroCny(admin.id)).held, heldNow)
-      mode = 'ok'; res = await call('responses', { ...long, input: [{ type: 'message', role: 'user', content: 'x'.repeat(20000) }] }); assert.equal(res.status, 200); await res.text()
+      const long = { model: GPT, input: [{ type: 'message', role: 'user', content: 'x'.repeat(140000) }], stream, prompt_cache_key: 'long-' + stream }
+      mode = 'long'; sentBefore = posts; const was = await getBalanceMicroCny(admin.id)
+      res = await call('responses', long); assert.equal(res.status, 200); text = await res.text(); assert.doesNotMatch(text, /context_length_exceeded|response\.failed/)
+      b = await budgetOf(res); assert.equal(b.status, 'settled'); assert.equal(b.actualMicroCny, 130000 * 10 + 30 * 40); assert.equal(await getBalanceMicroCny(admin.id), was - 1301200)
+      for (let i = 0; i < 3; i++) { res = await call('responses', { ...long, input: [...long.input, { type: 'message', role: 'user', content: '压缩' + 'y'.repeat(i * 1000 + 6000) }] }); assert.equal(res.status, 400); text = await res.text(); assert.match(text, /"code":"context_length_exceeded"/); assert.match(text, /128,000/) }
+      assert.equal(posts, sentBefore + 1); assert.equal((await availableMicroCny(admin.id)).held, 0)
+      mode = 'ok'; res = await call('responses', { ...long, input: [{ type: 'message', role: 'user', content: 'x'.repeat(70000) }] }); assert.equal(res.status, 200); await res.text()
       assert.equal((await budgetOf(res)).status, 'settled'); assert.equal(posts, sentBefore + 2)
-      await db.update(S.requestBudgets).set({ status: 'released' }).where(eq(S.requestBudgets.requestId, longId))
     }
+    // 上游报的用量比请求字节还多：不可信，不自动收费，留给管理员
+    mode = 'long'; res = await call('responses', { model: GPT, input: 'hi', stream: true }); await res.text(); b = await budgetOf(res); assert.equal(b.status, 'review'); assert.match(b.reason ?? '', /^metered: /)
+    await db.update(S.requestBudgets).set({ status: 'released' }).where(eq(S.requestBudgets.requestId, b.requestId)); mode = 'ok'
     // ④ Messages 流式：思考块、工具块透传，缓存读写计费；beta 头过滤 1M 上下文
     res = await call('messages', { model: CLAUDE, max_tokens: 4096, stream: true, thinking: { type: 'enabled', budget_tokens: 1024 }, messages: [{ role: 'user', content: 'hi' }], tools: [{ name: 'Bash', input_schema: { type: 'object' } }] })
     text = await res.text()
@@ -338,23 +341,40 @@ async function main() {
     const bal = await getBalanceMicroCny(admin.id)
     mode = 'reject'; res = await call('chat', chat); assert.equal(res.status, 400); const rej = await res.text(); assert.match(rej, /context too long/); assert.ok(!rej.includes('abcdefghijklmnop'))
     b = await budgetOf(res); assert.equal(b.status, 'released'); assert.equal(b.reason, 'upstream_http_400')
-    // ⑥ 上游 500：转人工对账
-    mode = 'crash'; res = await call('chat', chat); assert.equal(res.status, 503); b = await budgetOf(res); assert.equal(b.status, 'review')
+    // ⑥ 上游 500、断开、流式缺用量：当场退回，不扣费、不留冻结，记下估算成本和原因
+    mode = 'crash'; res = await call('chat', chat); assert.equal(res.status, 503); assert.match(await res.text(), /没有扣费/); b = await budgetOf(res); assert.equal(b.status, 'released'); assert.match(b.reason ?? '', /^auto_released:\d+: 上游返回 HTTP 500/)
+    mode = 'drop'; res = await call('chat', chat); assert.equal(res.status, 503); b = await budgetOf(res); assert.equal(b.status, 'released'); assert.match(b.reason ?? '', /^auto_released:\d+: 上游请求失败/)
+    mode = 'nousage'; res = await call('chat', { ...chat, stream: true }); text = await res.text(); assert.ok(!text.includes('[DONE]')); assert.match(text, /没有扣费/); assert.equal((await budgetOf(res)).status, 'released')
+    assert.equal((await availableMicroCny(admin.id)).held, 0); assert.equal(await getBalanceMicroCny(admin.id), bal)
+    // ⑥b 连接阶段就失败：确定没发到上游，直接释放，不占额度
+    E.setEgressTestHooks({ resolve: async () => ['127.0.0.1'], port: 55499, ca: cert, allowLoopback: true })
+    res = await call('chat', chat); assert.equal(res.status, 503); assert.match(await res.text(), /未发送、不扣费/); b = await budgetOf(res); assert.equal(b.status, 'released'); assert.match(b.reason ?? '', /^not_sent: /)
+    // ⑥c 连续失败 5 次（含上面用量不可信的那次）：暂停 1 分钟，不再发给上游；Responses 用 400 让 Codex 直接显示原因
+    E.setEgressTestHooks({ resolve: async () => ['127.0.0.1'], port: 55444, ca: cert, allowLoopback: true })
+    mode = 'ok'; sentBefore = posts
+    res = await call('chat', chat); assert.equal(res.status, 503); assert.match(await res.text(), /已暂停调用，没有扣费/); assert.ok(Number(res.headers.get('retry-after')) > 50)
+    assert.equal((await call('responses', { model: GPT, input: 'hi' })).status, 400); assert.equal(posts, sentBefore)
+    const { noteSuccess } = await import('../lib/gateway/breaker'); noteSuccess(keys[0].id, GPT)
+    // ⑦ 额度用完：转人工，只冻结估算金额；冻结再多笔也不锁密钥
+    process.env.YUNMENG_AUTO_RELEASE_USER_CNY = '0'
+    mode = 'crash'; res = await call('chat', chat); assert.match(await res.text(), /待核对/); b = await budgetOf(res); assert.equal(b.status, 'review'); assert.match(b.reason ?? '', /^unknown: 今日自动退回额度已用完；上游返回 HTTP 500/); assert.ok(b.reservedMicroCny < 100_000)
     const crashId = b.requestId
-    // ⑦ 流式缺用量：发错误帧、不发 [DONE]、转对账
-    mode = 'nousage'; res = await call('chat', { ...chat, stream: true }); text = await res.text(); assert.ok(!text.includes('[DONE]')); assert.match(text, /待核对/); b = await budgetOf(res); assert.equal(b.status, 'review')
-    const noUsageId = b.requestId
+    mode = 'nousage'; res = await call('chat', { ...chat, stream: true }); await res.text(); b = await budgetOf(res); assert.equal(b.status, 'review'); const noUsageId = b.requestId
+    delete process.env.YUNMENG_AUTO_RELEASE_USER_CNY; noteSuccess(keys[0].id, GPT)
+    const many = Array.from({ length: 60 }, () => ({ ...b, requestId: randomUUID(), reservedMicroCny: 1 })); await db.insert(S.requestBudgets).values(many)
+    mode = 'ok'; res = await call('chat', chat); assert.equal(res.status, 200); await res.text(); await db.delete(S.requestBudgets).where(inArray(S.requestBudgets.requestId, many.map(m => m.requestId)))
     // ⑧ 客户端中途断开：继续读完上游并结算
     mode = 'slow'; res = await call('chat', { ...chat, stream: true })
     const reader = res.body!.getReader(); await reader.read(); await reader.cancel()
     for (let i = 0; i < 50; i++) { b = await budgetOf(res); if (b.status !== 'pending') break; await new Promise(r => setTimeout(r, 50)) }
     assert.equal(b.status, 'settled'); assert.equal(b.actualMicroCny, 4100)
     mode = 'ok'
-    assert.equal(await getBalanceMicroCny(admin.id), bal - 4100)
+    assert.equal(await getBalanceMicroCny(admin.id), bal - 8200)
 
     // ⑨ 余额查询与模型列表
     const money = await availableMicroCny(admin.id); assert.equal(money.held, (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.userId, admin.id))).filter(x => x.status === 'review').reduce((n, x) => n + x.reservedMicroCny, 0))
     assert.deepEqual((await listKeyModels(groups[0])).map(m => m.id), [GPT])
+    assert.deepEqual(await connectModels(groups[0]), { models: [GPT], maxInput: 128000 })
     // Codex 模型目录：只有这个密钥分组的模型；错误密钥 401
     const codexGet = (key: string) => codexModels(new Request('http://gw.local/v1/codex/models?client_version=0.180.0', { headers: { Authorization: 'Bearer ' + key, 'x-forwarded-for': '9.9.9.8' } }))
     const menu = await codexGet(keys[0].plaintext); assert.equal(menu.status, 200)

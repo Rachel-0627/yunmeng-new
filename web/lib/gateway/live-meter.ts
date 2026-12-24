@@ -51,10 +51,17 @@ export function responsesUsage(raw: unknown): TokenUsage {
   return { input: input - cached, cacheRead: cached, cacheWrite: 0, output }
 }
 
+/** 上游错误代码（如 server_error）附在失败原因后面；只取代码样式的短字符串，不带上游原文。 */
+function errorCode(raw: unknown): string {
+  const e = raw && typeof raw === 'object' ? raw as Obj : null
+  const code = e?.code ?? e?.type
+  return typeof code === 'string' && /^[a-z][a-z0-9_.-]{0,59}$/i.test(code) ? '（' + code + '）' : ''
+}
+
 /** 非流式响应：校验结构与模型，返回可信用量及改写模型名后的响应体。 */
 export function meterJson(kind: EndpointKind, body: unknown, alias: string, publicModel: string): { usage: TokenUsage; body: Obj } {
   const b = object(body)
-  if (b.error) throw new Error('上游返回错误')
+  if (b.error) throw new Error('上游返回错误' + errorCode(b.error))
   if (!upstreamModelMatches(alias, b.model)) throw new Error('响应模型不匹配')
   if (kind === 'chat') {
     if (!Array.isArray(b.choices) || b.choices.length !== 1) throw new Error('choices 无效')
@@ -78,15 +85,20 @@ export class LiveStreamMeter {
   /** response.created 之前收到的事件类型（如上游排队时的保活），供网关记日志。只记类型，不记内容。 */
   readonly early: string[] = []
   constructor(private kind: EndpointKind, private alias: string, private publicModel: string) {}
+  /** 已收到的事件数，断流时粗估输出 Token（每个增量约 1 个 Token）。 */
+  events = 0
+  /** 是否已拿到可信的最终用量（此后的失败应按该用量结算，不能当作零费用）。 */
+  get usageKnown() { return this.used !== null }
   private matches(model: unknown) { if (!upstreamModelMatches(this.alias, model)) throw new Error('流式响应模型不匹配') }
   private hold(frame: SseFrame): null { this.terminal.push(frame); return null }
 
   accept(frame: SseFrame): SseFrame | null {
     if (this.ended) throw new Error('终止事件后仍有数据')
+    this.events++
     if (this.kind === 'chat') {
       if (frame.data === '[DONE]') { if (!this.used) throw new Error('缺少最终用量'); this.ended = true; return this.hold({ event: null, data: '[DONE]' }) }
       const b = object(JSON.parse(frame.data))
-      if (b.error) throw new Error('上游流式错误')
+      if (b.error) throw new Error('上游流式错误' + errorCode(b.error))
       if (b.model !== undefined && b.model !== '') this.matches(b.model)
       if (!Array.isArray(b.choices)) throw new Error('choices 无效')
       const mapped: SseFrame = { event: null, data: JSON.stringify({ ...b, model: this.publicModel }) }
@@ -96,7 +108,7 @@ export class LiveStreamMeter {
     }
     const b = object(JSON.parse(frame.data)), type = b.type
     if (typeof type !== 'string' || (frame.event !== null && frame.event !== type)) throw new Error('事件类型无效')
-    if (type === 'error') throw new Error('上游流式错误')
+    if (type === 'error') throw new Error('上游流式错误' + errorCode(b.error ?? { code: b.code }))
     if (this.kind === 'messages') {
       if (type === 'ping') return this.sawDelta ? null : frame
       if (type === 'message_start') {
@@ -123,7 +135,7 @@ export class LiveStreamMeter {
     const mapped: SseFrame = resp ? { event: frame.event, data: JSON.stringify({ ...b, response: { ...resp, model: this.publicModel } }) } : frame
     if (type === 'response.completed' || type === 'response.incomplete' || type === 'response.failed') {
       if (!this.started) throw new Error('缺少 response.created')
-      if (!resp || resp.usage == null) throw new Error('终止事件缺少用量')
+      if (!resp || resp.usage == null) throw new Error('终止事件缺少用量：' + type + errorCode(resp?.error))
       this.used = responsesUsage(resp.usage); this.ended = true
       return this.hold(mapped)
     }

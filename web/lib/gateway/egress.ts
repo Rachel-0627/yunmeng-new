@@ -87,6 +87,10 @@ export function upstreamAuthHeaders(credential: string, style: RouteAuth): Recor
   return { Authorization: 'Bearer ' + credential }
 }
 
+/** 请求内容确定没有发到上游（解析、连接或 TLS 握手阶段就失败），不可能产生费用。 */
+export class NotSentError extends Error {}
+export const notSent = (e: unknown) => e instanceof NotSentError ? e : new NotSentError(e instanceof Error ? e.message : '未发送')
+
 const agent = new Agent({ keepAlive: true, maxSockets: 512, timeout: 15 * 60 * 1000 })
 const DROP_RESPONSE_HEADERS = new Set(['set-cookie', 'connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding'])
 
@@ -101,8 +105,8 @@ export async function egressFetch(config: RouteConfig, init: EgressInit): Promis
   const pathOk = init.download ? init.method === 'GET' && init.body === undefined && DOWNLOAD_PATH.test(init.path) : API_PATH.test(init.path)
   if (!pathOk || init.path.includes('..')) throw new Error('上游路径无效')
   const url = new URL(grant.origin)
-  const address = await resolvePinned(url.hostname)
-  init.signal.throwIfAborted()
+  let address: string
+  try { address = await resolvePinned(url.hostname); init.signal.throwIfAborted() } catch (e) { throw notSent(e) }
   const headers: Record<string, string> = {
     Accept: 'application/json, text/event-stream',
     'User-Agent': 'yunmeng-gateway/1.0',
@@ -113,6 +117,8 @@ export async function egressFetch(config: RouteConfig, init: EgressInit): Promis
   if (config.protocol === 'anthropic') headers['anthropic-version'] ??= '2023-06-01'
   if (init.body !== undefined) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = String(Buffer.byteLength(init.body)) }
   return new Promise<Response>((resolve, reject) => {
+    // TLS 握手完成前不会写出请求内容；复用的连接视为已发送（保守）。
+    let sent = false
     const req = httpsRequest({
       host: url.hostname, servername: url.hostname, port: hooks?.port ?? 443, path: init.path, method: init.method, headers,
       lookup: pinnedLookup(address), agent: hooks ? false : agent, ...(hooks ? { ca: hooks.ca } : {}),
@@ -129,7 +135,8 @@ export async function egressFetch(config: RouteConfig, init: EgressInit): Promis
     })
     // 套接字空闲超时（推理模型非流式可能数分钟无数据）；总时长由调用方信号控制。
     req.on('timeout', () => req.destroy(new Error('上游连接超时')))
-    req.on('error', reject)
+    req.on('socket', socket => { if (req.reusedSocket || !socket.connecting) sent = true; else socket.once('secureConnect', () => { sent = true }) })
+    req.on('error', e => reject(sent ? e : notSent(e)))
     if (init.body !== undefined) req.end(init.body); else req.end()
   })
 }

@@ -15,12 +15,15 @@ export type MeterContext = { userId: string; keyId: string; requestedModel: stri
 export async function recordUsage(_ctx: MeterContext, _usage: TokenUsage, _actualModel?: string): Promise<void> {
   throw new Error('真实网关暂未启用')
 }
-export type CnyMeterContext = MeterContext & { requestId: string; snapshot: PriceSnapshot; requireBudget?: boolean; reconciliation?:ReviewProof }
+export type CnyMeterContext = MeterContext & { requestId: string; snapshot: PriceSnapshot; requireBudget?: boolean; /** 由请求字节推导的输入上界；给出时，GPT 超过计价上限但不超过它的真实请求也按实际用量结算 */ inputBound?: number; reconciliation?:ReviewProof }
 export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
   if (ctx.snapshot.modelId !== ctx.requestedModel) throw new Error('计费模型与快照不一致')
   const proof=ctx.reconciliation
   if(proof)validateReviewProof(proof)
-  const amount = quoteCny(ctx.snapshot, usage)
+  // GPT 超长请求：上游已处理且用量可信，按现价照常结算（长档成本约翻倍，售价仍覆盖）。人工核实的真实请求同样可以。
+  const prompt = usage.input + usage.cacheRead + usage.cacheWrite, limit = ctx.snapshot.maxPromptTokens
+  const long = limit !== null && prompt > limit && ctx.requestedModel.startsWith('gpt-') && (!!proof || (ctx.inputBound !== undefined && prompt <= ctx.inputBound))
+  const amount = long ? { revenueMicroCny: chargeMicroCny(ctx.snapshot.prices, usage), costMicroCny: chargeMicroCny(ctx.snapshot.cost, usage) } : quoteCny(ctx.snapshot, usage)
   return db.transaction(async tx => {
     // 同一用户串行扣款；真实流式调用前仍需 1D 增加预算预占。
     const [user] = await tx.select({ id: users.id, priceTier: users.priceTier, invitedBy: users.invitedBy, referralStatus: users.referralStatus }).from(users).where(eq(users.id, ctx.userId)).for('update')
@@ -40,13 +43,14 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
       if(!actor)throw new Error('未授权')
       assertReviewable(budget)
     }
+    if(long&&budget?.route?.mode!=='real')throw new Error('上下文超出已验证价格范围或尚未配置')
     if(ctx.requireBudget&&!budget)throw new Error('缺少请求预算')
     if(budget){
       if(budget.route&&!budget.dispatchedAt)throw new Error('绑定请求尚未认领派发')
       if(budget.userId!==ctx.userId||budget.keyId!==ctx.keyId||!sameSnapshot(budget.snapshot,ctx.snapshot)||!heldStates.includes(budget.status))throw new Error('预算状态或快照不一致')
       // 真实线路转对账多半正是因为上游实际用量超过预占：管理员凭证核实后按实际用量结算，不再受预占上限约束。
       const manualReal=!!proof&&budget.route?.mode==='real'
-      if(!manualReal&&(BigInt(usage.input)+BigInt(usage.cacheRead)+BigInt(usage.cacheWrite)>BigInt(budget.maxInput)||usage.output>budget.maxOutput||amount.revenueMicroCny>budget.reservedMicroCny))throw new Error('实际用量超过预占，需人工对账')
+      if(!manualReal&&(usage.output>budget.maxOutput||(!long&&(prompt>budget.maxInput||amount.revenueMicroCny>budget.reservedMicroCny))))throw new Error('实际用量超过预占，需人工对账')
     }
     const [history] = await tx.select({ prices: modelPriceHistory.prices, maxPromptTokens: modelPriceHistory.maxPromptTokens }).from(modelPriceHistory)
       .innerJoin(models, eq(models.id, modelPriceHistory.modelRowId))

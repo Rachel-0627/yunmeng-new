@@ -21,7 +21,7 @@ export function KeyDialog({ state, siteName, title, note, closeLabel, onClose }:
           <code className="flex-1 overflow-x-auto rounded border border-[var(--border)] px-3 py-2 font-mono text-[14px]">{state.plaintext}</code>
           <button onClick={copy} className="shrink-0 rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white">{copied ? '已复制' : '复制'}</button>
         </div>
-        <ConnectPanel origin={state.origin} siteName={siteName} apiKey={state.plaintext} protocol={state.protocol} models={state.models} />
+        <ConnectPanel origin={state.origin} siteName={siteName} apiKey={state.plaintext} protocol={state.protocol} models={state.models} maxInput={state.maxInput} />
         <button onClick={onClose} className="mt-4 text-sm text-[var(--muted)] underline underline-offset-2 hover:text-[var(--fg)]">{closeLabel}</button>
       </div>
     </div>

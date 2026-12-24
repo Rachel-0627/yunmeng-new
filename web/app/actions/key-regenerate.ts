@@ -11,7 +11,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { logger } from '@/lib/logger'
 import { checkRate } from '@/lib/rate-limit'
 import { liveGroups } from '@/lib/pricing/groups'
-import { listKeyModels } from '@/lib/gateway/key-info'
+import { connectModels } from '@/lib/gateway/key-info'
 import { apiOrigin } from '@/lib/connect/origin'
 import { regenerateUserKey, revealUserKey } from '@/lib/key-regenerate'
 import type { CreateKeyState } from './keys'
@@ -34,9 +34,7 @@ export async function regenerateKey(_prev: CreateKeyState, formData: FormData): 
     logger.info('重新生成 API key', { userId: user.id, keyId: id, group: group.id })
     revalidatePath('/dashboard/keys')
 
-    let models: string[] = []
-    try { models = (await listKeyModels(group.id)).map((m) => m.id) } catch { /* 列表失败不影响 */ }
-    return { ok: true, plaintext: r.plaintext, name: r.name, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, models, saved: r.saved }
+    return { ok: true, plaintext: r.plaintext, name: r.name, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, ...(await connectModels(group.id)), saved: r.saved }
   } catch (e) {
     logger.error('重新生成 key 失败', { userId: user.id, detail: e instanceof Error ? e.message : String(e) })
     return { ok: false, error: '重新生成失败，请重试' }
@@ -55,9 +53,7 @@ export async function revealKey(id: string): Promise<NonNullable<CreateKeyState>
     if (!r.ok) return r
     const group = groups.find((g) => g.id === r.groupId)!
     logger.info('取回 API key', { userId: user.id, keyId: id })
-    let models: string[] = []
-    try { models = (await listKeyModels(group.id)).map((m) => m.id) } catch { /* 列表失败不影响 */ }
-    return { ok: true, plaintext: r.plaintext, name: r.name, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, models, saved: true }
+    return { ok: true, plaintext: r.plaintext, name: r.name, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, ...(await connectModels(group.id)), saved: true }
   } catch (e) {
     logger.error('取回 key 失败', { userId: user.id, detail: e instanceof Error ? e.message : String(e) })
     return { ok: false, error: '暂时取不到，请稍后再试' }

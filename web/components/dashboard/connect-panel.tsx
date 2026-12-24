@@ -3,13 +3,13 @@
 import { useState } from 'react'
 import { buildConnect, buildMediaConnect, chatModels, preferredCodexModel, type ConnectProtocol } from '@/lib/connect/links'
 import { DEFAULT_IMAGE, DEFAULT_VIDEO } from '@/lib/mcp/defaults'
-export function ConnectPanel({ origin, siteName, apiKey, protocol, models }: { origin: string; siteName: string; apiKey: string; protocol: ConnectProtocol; models: string[] }) {
+export function ConnectPanel({ origin, siteName, apiKey, protocol, models, maxInput }: { origin: string; siteName: string; apiKey: string; protocol: ConnectProtocol; models: string[]; maxInput?: number }) {
   const [copied, setCopied] = useState<string | null>(null)
   // 模型下拉：只列对话模型。Claude 默认「不指定」（Claude Code 用自带默认），Codex 默认 preferredCodexModel。
   const options = chatModels(models)
   const [model, setModel] = useState(protocol === 'anthropic' ? '' : preferredCodexModel(options))
   let built: ReturnType<typeof buildConnect>, media: ReturnType<typeof buildMediaConnect>
-  try { built = buildConnect({ origin, siteName, apiKey, protocol, models, model: model || undefined }); media = buildMediaConnect({ origin, apiKey }) } catch (e) { return <p className="text-sm text-red-500">{e instanceof Error ? e.message : '接口地址配置有误'}</p> }
+  try { built = buildConnect({ origin, siteName, apiKey, protocol, models, model: model || undefined, maxInput }); media = buildMediaConnect({ origin, apiKey }) } catch (e) { return <p className="text-sm text-red-500">{e instanceof Error ? e.message : '接口地址配置有误'}</p> }
   const copy = async (id: string, text: string) => { try { await navigator.clipboard.writeText(text); setCopied(id); setTimeout(() => setCopied(null), 2000) } catch { setCopied(null) } }
   // 对话客户端（带模型选择）、Codex 生图生视频、聊天软件各一张卡片：用途、按钮、导入后去哪里看
   const [main, ...others] = built.links

@@ -15,7 +15,7 @@ import { sealUserKey } from '@/lib/key-vault'
 import { logger } from '@/lib/logger'
 import { checkRate } from '@/lib/rate-limit'
 import { liveGroups } from '@/lib/pricing/groups'
-import { listKeyModels } from '@/lib/gateway/key-info'
+import { connectModels } from '@/lib/gateway/key-info'
 import { apiOrigin } from '@/lib/connect/origin'
 
 
@@ -25,7 +25,7 @@ const MAX_KEYS_PER_USER = 20
 const realApiEnabled = (): boolean => process.env.YUNMENG_PUBLIC_GATEWAY === 'on'
 
 export type CreateKeyState =
-  | { ok: true; plaintext: string; name: string; group: string; origin: string; protocol: 'openai' | 'anthropic'; models: string[]; /** 已加密保存，以后还能复制 */ saved: boolean }
+  | { ok: true; plaintext: string; name: string; group: string; origin: string; protocol: 'openai' | 'anthropic'; models: string[]; /** 分组里 GPT 的单次输入上限 */ maxInput?: number; /** 已加密保存，以后还能复制 */ saved: boolean }
   | { ok: false; error: string }
   | undefined
 
@@ -72,9 +72,7 @@ export async function createKey(_prev: CreateKeyState, formData: FormData): Prom
     })
     logger.info('创建 API key', { userId: user.id, group: group.id })
     revalidatePath('/dashboard/keys')
-    let models: string[] = []
-    try { models = (await listKeyModels(group.id)).map((m) => m.id) } catch { /* 列表失败不影响建 key */ }
-    return { ok: true, plaintext: k.plaintext, name: parsed.data, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, models, saved: keyCipher !== null }
+    return { ok: true, plaintext: k.plaintext, name: parsed.data, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, ...(await connectModels(group.id)), saved: keyCipher !== null }
   } catch (e) {
     logger.error('创建 key 失败', { userId: user.id, detail: e instanceof Error ? e.message : String(e) })
     return { ok: false, error: '创建失败，请重试' }

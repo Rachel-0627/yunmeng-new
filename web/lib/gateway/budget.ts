@@ -44,8 +44,9 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
    if((route.mode==='real')!==live)throw new Error('路由模式与审批来源不一致')
   }
   if(route){
-   const [counts]=await tx.select({pending:sql<number>`count(*) filter (where ${requestBudgets.status}='pending')::int`,held:sql<number>`count(*)::int`,keyPending:sql<number>`count(*) filter (where ${requestBudgets.status}='pending' and ${requestBudgets.keyId}=${key.id})::int`,keyHeld:sql<number>`count(*) filter (where ${requestBudgets.keyId}=${key.id})::int`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),inArray(requestBudgets.status,heldStates)))
-   if(counts.pending>=16||counts.held>=50||counts.keyPending>=8||counts.keyHeld>=20)throw new Error('请求并发或待对账额度数量达到上限')
+   // 只限制同时进行的请求；待核对的冻结按金额占用余额，不按笔数锁密钥。
+   const [counts]=await tx.select({pending:sql<number>`count(*)::int`,keyPending:sql<number>`count(*) filter (where ${requestBudgets.keyId}=${key.id})::int`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),eq(requestBudgets.status,'pending')))
+   if(counts.pending>=16||counts.keyPending>=8)throw new Error('并发请求达到上限')
   }
   // 按用户当前档位（标准/代理/渠道）锁定这次请求的价格
   const snapshot=tierSnapshot({modelId:model.modelId,version:check.priceVersion,prices:check.prices,cost:check.costs,costGroup:check.upstreamGroup,maxPromptTokens:check.maxPromptTokens},effectiveTier(user))
@@ -68,8 +69,8 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
   return {budget,created:true}
  })
 }
-/** 模拟调用结果未知不能释放；仅内部已证实未发送/无用量时才释放。 */
-export async function finishBudget(userId:string,requestId:string,outcome:'not_dispatched'|'confirmed_no_usage'|'unknown'){
+/** 模拟调用结果未知不能释放；仅内部已证实未发送/无用量时才释放。detail 只用于 unknown：已有可信用量但结算失败的原因，存进 reason 供后台查看。 */
+export async function finishBudget(userId:string,requestId:string,outcome:'not_dispatched'|'confirmed_no_usage'|'unknown',detail?:string){
  return db.transaction(async tx=>{
   const [user]=await tx.select({id:users.id}).from(users).where(eq(users.id,userId)).for('update')
   if(!user)throw new Error('用户不存在')
@@ -79,7 +80,7 @@ export async function finishBudget(userId:string,requestId:string,outcome:'not_d
   if((b.dispatchedAt||b.status==='review')&&outcome==='not_dispatched')throw new Error('未知请求需明确对账证据')
   if(b.route&&(b.dispatchedAt||b.status==='review')&&outcome==='confirmed_no_usage')throw new Error('绑定请求必须通过人工对账审计释放')
   const status=outcome==='unknown'?'review':'released'
-  await tx.update(requestBudgets).set({status,reason:outcome,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
+  await tx.update(requestBudgets).set({status,reason:outcome==='unknown'&&detail?'metered: '+detail.slice(0,200):outcome,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
   return status
  })
 }
@@ -120,12 +121,17 @@ export async function claimMockDispatch(userId:string,requestId:string){
 export const NO_USAGE_STATUSES=new Set([400,401,403,404,409,413,415,422,429,503,529])
 export async function releaseRejected(userId:string,requestId:string,httpStatus:number){
  if(!NO_USAGE_STATUSES.has(httpStatus))throw new Error('该状态不能确定未产生用量')
+ return releaseDispatched(userId,requestId,'upstream_http_'+httpStatus)
+}
+/** 已认领派发、但请求内容确定没有发到上游（连接阶段失败）：没有费用，当场释放。 */
+export const releaseNotSent=(userId:string,requestId:string,detail:string)=>releaseDispatched(userId,requestId,'not_sent: '+detail.slice(0,200))
+async function releaseDispatched(userId:string,requestId:string,reason:string){
  return db.transaction(async tx=>{
   const [user]=await tx.select({id:users.id}).from(users).where(eq(users.id,userId)).for('update')
   if(!user)throw new Error('用户不存在')
   const [b]=await tx.select().from(requestBudgets).where(and(eq(requestBudgets.requestId,requestId),eq(requestBudgets.userId,userId))).for('update')
   if(!b||b.status!=='pending'||!b.dispatchedAt)throw new Error('预算状态不允许释放')
-  await tx.update(requestBudgets).set({status:'released',reason:'upstream_http_'+httpStatus,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
+  await tx.update(requestBudgets).set({status:'released',reason,updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
   return 'released' as const
  })
 }
