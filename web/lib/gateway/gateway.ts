@@ -25,6 +25,7 @@ import { parseLive, KIND_PROTOCOL, KIND_PATH, LIVE_MAX_REQUEST_BYTES, type Endpo
 import { meterJson, LiveStreamMeter } from './live-meter'
 import { clientIp } from './client-ip'
 import { listKeyModels } from './key-info'
+import { CONTEXT_CODE, contextMessage, promptTokens, rememberOverLimit, stillOverLimit } from './context-limit'
 import { hasForeignHistory, saysForeignHistory, stripForeignHistory, stripRemembered, worthStripping } from './foreign-history'
 
 const NONSTREAM_TIMEOUT_MS = 15 * 60 * 1000
@@ -35,12 +36,12 @@ const num = (name: string, fallback: number) => { const v = Number(process.env[n
 
 export function publicGatewayEnabled() { return process.env.YUNMENG_PUBLIC_GATEWAY === 'on' }
 
-function errorBody(kind: EndpointKind, status: number, message: string) {
+function errorBody(kind: EndpointKind, status: number, message: string, code?: string) {
   const type = status === 401 ? 'authentication_error' : status === 402 ? 'insufficient_quota' : status === 403 ? 'permission_error' : status === 404 ? 'not_found_error' : status === 429 ? 'rate_limit_error' : status >= 500 ? (status === 529 ? 'overloaded_error' : 'api_error') : 'invalid_request_error'
-  return kind === 'messages' ? { type: 'error', error: { type, message } } : { error: { message, type, code: type } }
+  return kind === 'messages' ? { type: 'error', error: { type, message } } : { error: { message, type, code: code ?? type } }
 }
-export function gatewayError(kind: EndpointKind, status: number, message: string, headers: Record<string, string> = {}) {
-  return Response.json(errorBody(kind, status, message), { status, headers: { 'Cache-Control': 'no-store', ...headers } })
+export function gatewayError(kind: EndpointKind, status: number, message: string, headers: Record<string, string> = {}, code?: string) {
+  return Response.json(errorBody(kind, status, message, code), { status, headers: { 'Cache-Control': 'no-store', ...headers } })
 }
 
 export async function readBody(body: ReadableStream<Uint8Array> | null, limit: number): Promise<{ value: unknown; bytes: number }> {
@@ -157,6 +158,10 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
 
   const requestId = randomUUID()
   const idHeader = { 'x-request-id': requestId }
+  if (kind === 'responses' && stillOverLimit(key.id, parsed.payload, route.maxPromptTokens)) {
+    logger.info('会话仍超出计价上限，未发给上游', { requestId, model: parsed.model })
+    return gatewayError(kind, 400, contextMessage(route.maxPromptTokens), idHeader, CONTEXT_CODE)
+  }
   let budget: Awaited<ReturnType<typeof reserveMockBudget>>['budget']
   try {
     const result = await reserveMockBudget({ requestId, userId: user.id, keyId: key.id, checkId: route.checkId, maxInput: Math.max(1, Math.min(route.maxPromptTokens, parsed.inputBound)), maxOutput: parsed.reserveOutput, binding: { id: route.bindingId, revision: route.revision } })
@@ -197,24 +202,34 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
     if (status === 401 || status === 403) { logger.error('上游鉴权失败，请检查上游密钥', { requestId, status, model: parsed.model }); return gatewayError(kind, 503, '上游渠道暂不可用', { ...idHeader, 'Retry-After': '30' }) }
     if (status === 429) return gatewayError(kind, 429, message || '上游限流，请稍后重试', { ...idHeader, 'Retry-After': upstream.headers.get('retry-after') ?? '10' })
     if (status === 503 || status === 529) return gatewayError(kind, status === 529 ? 529 : 503, message || '上游繁忙，请稍后重试', { ...idHeader, 'Retry-After': upstream.headers.get('retry-after') ?? '10' })
-    return gatewayError(kind, status, message || '上游拒绝了请求', idHeader)
+    return gatewayError(kind, status, message || '上游拒绝了请求', idHeader, code === CONTEXT_CODE ? code : undefined)
   }
 
   remember?.()
+  // 上游已处理但超出计价上限：不能结算，照旧冻结待核对；记下来，后续仍超限的请求不再发给上游。
+  const overLimit = (usage: Parameters<typeof promptTokens>[0]) => {
+    if (kind !== 'responses' || promptTokens(usage) <= route.maxPromptTokens) return false
+    rememberOverLimit(key.id, parsed.payload, promptTokens(usage))
+    return true
+  }
   const settle = (usage: Parameters<typeof recordCnyUsage>[1]) => recordCnyUsage({ requestId, userId: user.id, keyId: key.id, requestedModel: parsed.model, snapshot: budget.snapshot, requireBudget: true }, usage)
 
   if (!parsed.stream) {
+    let over = false
     try {
       if (!upstream.headers.get('content-type')?.includes('application/json')) throw new Error('上游响应不是 JSON')
       const body = await readBody(upstream.body, MAX_RESPONSE_BYTES)
       const metered = meterJson(kind, body.value, bound.upstreamModel, parsed.model)
       // 先持久化结算再交付；无可信用量或超预算均不交付内容。
+      over = overLimit(metered.usage)
       await settle(metered.usage)
       try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
       return Response.json(metered.body, { headers: { 'Cache-Control': 'no-store', ...idHeader } })
     } catch (e) {
       logger.error('非流式计量失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })
-      aborter.abort(); return hold(true)
+      aborter.abort()
+      const held = await hold(true)
+      return over ? gatewayError(kind, 400, contextMessage(route.maxPromptTokens), idHeader, CONTEXT_CODE) : held
     }
   }
 
@@ -231,11 +246,15 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
   }
   const meter = new LiveStreamMeter(kind, bound.upstreamModel, parsed.model)
   const markUnknown = async () => { try { await finishBudget(user.id, requestId, 'unknown') } catch { /* 保留预占 */ } }
-  let closed = false, settled = false
+  let closed = false, settled = false, over = false
   const errorFrame = (): SseFrame => {
     const message = '流式请求结果待核对，本次暂不扣费，请勿自动重试（' + requestId + '）'
     if (kind === 'messages') return { event: 'error', data: JSON.stringify({ type: 'error', error: { type: 'api_error', message } }) }
-    if (kind === 'responses') return { event: 'error', data: JSON.stringify({ type: 'error', code: 'api_error', message }) }
+    // Codex 不认 error 事件里的原因，会当成断线自动重试 5 次，每次再冻结一笔。改用 response.failed 和它认得的、不会重试的错误码。
+    if (kind === 'responses') {
+      const error = over ? { code: CONTEXT_CODE, message: contextMessage(route.maxPromptTokens) } : { code: 'invalid_prompt', message }
+      return { event: 'response.failed', data: JSON.stringify({ type: 'response.failed', response: { id: 'resp_' + requestId, object: 'response', status: 'failed', model: parsed.model, output: [], error, usage: null } }) }
+    }
     return { event: null, data: JSON.stringify({ error: { message, type: 'api_error', code: 'api_error' } }) }
   }
   // 单一消费者：上游帧只在这里读取。客户端断开后继续读完上游（不再推送），拿到用量后照常结算。
@@ -248,6 +267,7 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
           for await (const raw of events) { const frame = meter.accept(raw); if (frame) push(frame) }
           const result = meter.complete()
           if (meter.early.length) logger.info('上游在 response.created 之前先发了其它事件', { requestId, model: parsed.model, types: meter.early.join(',') })
+          over = overLimit(result.usage)
           await settle(result.usage)
           settled = true
           for (const f of result.terminal) push(f)

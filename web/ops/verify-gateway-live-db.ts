@@ -70,7 +70,7 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
     const foreign = JSON.stringify(b.input).match(/"encrypted_content":"(?!own-)/)
     if (foreign && mode !== 'foreign-stream') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'The encrypted content gAAA could not be verified.', type: 'invalid_request_error', code: 'invalid_encrypted_content' } })); return }
     if (foreign) { const r = { id: 'resp_0', object: 'response', model: dated, status: 'in_progress', output: [], usage: null }; sse(res, [['response.created', { type: 'response.created', response: r }], ['response.failed', { type: 'response.failed', response: { ...r, status: 'failed', error: { code: 'invalid_encrypted_content', message: 'The encrypted content gAAA could not be verified.' } } }]]); return }
-    const usage = { input_tokens: 200, input_tokens_details: { cached_tokens: 50 }, output_tokens: 30, output_tokens_details: { reasoning_tokens: 10 }, total_tokens: 230 }
+    const usage = mode === 'long' ? { input_tokens: 130000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 30, total_tokens: 130030 } : { input_tokens: 200, input_tokens_details: { cached_tokens: 50 }, output_tokens: 30, output_tokens_details: { reasoning_tokens: 10 }, total_tokens: 230 }
     const response = { id: 'resp_1', object: 'response', model: dated, status: 'completed', output: [{ type: 'function_call', name: 'shell', arguments: '{}', call_id: 'x' }], usage }
     if (!b.stream) { res.end(JSON.stringify(response)); return }
     sse(res, [['response.created', { type: 'response.created', response: { ...response, status: 'in_progress', usage: null, output: [] } }], ['response.output_item.added', { type: 'response.output_item.added', item: { type: 'function_call' } }], ['response.function_call_arguments.delta', { type: 'response.function_call_arguments.delta', delta: '{}' }], ['response.completed', { type: 'response.completed', response }]]); return
@@ -311,6 +311,19 @@ async function main() {
     assert.equal((await budgetOf(res)).status, 'released'); assert.equal((await availableMicroCny(admin.id)).held, 0)
     mode = 'ok'
 
+    // ③c 会话超出计价上限（128000）：只冻结一笔并告诉 Codex 是上下文超限；之后仍超限的不再发给上游；压缩后恢复正常
+    for (const stream of [true, false]) {
+      const long = { model: GPT, input: [{ type: 'message', role: 'user', content: 'x'.repeat(40000) }], stream, prompt_cache_key: 'long-' + stream }
+      mode = 'long'; sentBefore = posts
+      res = await call('responses', long); text = await res.text()
+      assert.match(text, /"code":"context_length_exceeded"/); assert.match(text, /128,000/); if (stream) assert.match(text, /event: response\.failed/); else assert.equal(res.status, 400)
+      b = await budgetOf(res); assert.equal(b.status, 'review'); const longId = b.requestId, heldNow = (await availableMicroCny(admin.id)).held
+      for (let i = 0; i < 3; i++) { res = await call('responses', { ...long, input: [...long.input, { type: 'message', role: 'user', content: '压缩' + 'y'.repeat(i * 1000 + 1500) }] }); assert.equal(res.status, 400); assert.match(await res.text(), /"code":"context_length_exceeded"/) }
+      assert.equal(posts, sentBefore + 1); assert.equal((await availableMicroCny(admin.id)).held, heldNow)
+      mode = 'ok'; res = await call('responses', { ...long, input: [{ type: 'message', role: 'user', content: 'x'.repeat(20000) }] }); assert.equal(res.status, 200); await res.text()
+      assert.equal((await budgetOf(res)).status, 'settled'); assert.equal(posts, sentBefore + 2)
+      await db.update(S.requestBudgets).set({ status: 'released' }).where(eq(S.requestBudgets.requestId, longId))
+    }
     // ④ Messages 流式：思考块、工具块透传，缓存读写计费；beta 头过滤 1M 上下文
     res = await call('messages', { model: CLAUDE, max_tokens: 4096, stream: true, thinking: { type: 'enabled', budget_tokens: 1024 }, messages: [{ role: 'user', content: 'hi' }], tools: [{ name: 'Bash', input_schema: { type: 'object' } }] })
     text = await res.text()
