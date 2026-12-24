@@ -12,7 +12,7 @@ import { readCredential } from './credentials'
 import { egressFetch } from './egress'
 import { gatewayError } from './gateway'
 import { unitRouteConfig } from '../billing/unit'
-import { openImageLink } from './image-link'
+import { openImageLink, openStoredImage, signStoredImage } from './image-link'
 import { imageKey, openMedia, saveMedia } from './media-store'
 import { serveMedia } from './media-serve'
 
@@ -40,10 +40,22 @@ export async function storeImages(data: unknown): Promise<void> {
   clearTimeout(timer)
 }
 
+/** 图片已存到本站时，把加密长链接换成短链接；没存到的原样返回。 */
+export async function shortImageUrl(url: string): Promise<string> {
+  const at = url.lastIndexOf('/') + 1, link = openImageLink(url.slice(at))
+  const key = link && imageKey(link.modelId, link.path)
+  return key && await openMedia(key) ? url.slice(0, at) + signStoredImage(key) : url
+}
+
 export async function downloadImage(req: Request, token: string): Promise<Response> {
   const kind = 'chat'
   const ip = clientIp(req.headers)
   try { if (!(await checkRate('img-file:' + ip, 300, 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '30' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
+  const key = openStoredImage(token)
+  if (key) {
+    const file = await openMedia(key)
+    return file ? serveMedia(req, file) : gatewayError(kind, 404, '图片已经取不到了，请联系客服')
+  }
   const link = openImageLink(token)
   if (!link) return gatewayError(kind, 404, '图片链接无效或已过期')
   try {

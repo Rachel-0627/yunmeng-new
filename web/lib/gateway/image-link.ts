@@ -5,7 +5,7 @@
  * token = AES-256-GCM 加密的 { 上游路径+查询串, 模型, 过期时间 }，用户既看不到上游地址也无法伪造。
  * 密钥由 AUTH_SECRET 派生（与登录凭证分域）；换 AUTH_SECRET 只会让 24 小时内的旧图片链接失效。
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export const IMAGE_LINK_TTL_MS = 24 * 60 * 60 * 1000
 type Sealed = { p: string; m: string; e: number }
@@ -34,6 +34,19 @@ export function openImageLink(token: string, now = Date.now()): { path: string; 
     if (typeof v.p !== 'string' || typeof v.m !== 'string' || typeof v.e !== 'number' || v.e < now) return null
     return { path: v.p, modelId: v.m }
   } catch { return null }
+}
+
+/** 已存到本站的图片用短链接：存储键.过期时间.HMAC。不含上游路径，对话里好读，也不容易被抄错。 */
+function signStored(text: string) { return createHmac('sha256', linkKey()).update('stored\0' + text).digest('base64url').slice(0, 22) }
+export function signStoredImage(key: string, now = Date.now()): string {
+  const text = key + '.' + (now + IMAGE_LINK_TTL_MS)
+  return text + '.' + signStored(text)
+}
+/** 返回存储键；格式不对、被改过或已过期都返回 null。 */
+export function openStoredImage(token: string, now = Date.now()): string | null {
+  const m = /^([0-9a-f]{64})\.(\d{13})\.([A-Za-z0-9_-]{22})$/.exec(token)
+  if (!m || Number(m[2]) < now) return null
+  return timingSafeEqual(Buffer.from(signStored(m[1] + '.' + m[2])), Buffer.from(m[3])) ? m[1] : null
 }
 
 /**

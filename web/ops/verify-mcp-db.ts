@@ -124,10 +124,18 @@ async function main() {
     // 预览图直接随结果返回；上游删图后，原图仍能从本站下载
     assert.equal(burst[0].images.length, 1); assert.equal(burst[0].images[0].mimeType, 'image/jpeg')
     const pv = await sharp(Buffer.from(burst[0].images[0].data, 'base64')).metadata(); assert.deepEqual([pv.format, pv.width, pv.height], ['jpeg', 1024, 512])
-    const imgToken = /\/v1\/images\/file\/(\S+)/.exec(burst[0].text)![1]
+    const imgToken = /\/v1\/images\/file\/([\w.-]+)/.exec(burst[0].text)![1]; assert.ok(imgToken.length < 120)
     gone = true; const gets = fileGets
     const orig = await imageFile.GET(new Request('http://localhost/v1/images/file/' + imgToken, { headers: { 'X-Forwarded-For': '203.0.113.9' } }), { params: Promise.resolve({ token: imgToken }) })
     assert.equal(orig.status, 200); assert.equal(orig.headers.get('content-type'), 'image/png'); assert.ok(Buffer.from(await orig.arrayBuffer()).equals(png)); assert.equal(fileGets, gets); gone = false
+    const { openStoredImage, IMAGE_LINK_TTL_MS } = await import('../lib/gateway/image-link')
+    assert.ok(openStoredImage(imgToken)); assert.equal(openStoredImage('0' + imgToken.slice(1)), null); assert.equal(openStoredImage(imgToken, Date.now() + IMAGE_LINK_TTL_MS + 1000), null)
+    // 对话内小窗：工具声明、资源内容、只放行本站域名
+    const defs = (await rpc('tools/list')).result!.tools as { name: string; _meta?: { ui: { resourceUri: string } } }[]
+    assert.deepEqual(defs.filter(t => t._meta).map(t => t.name), ['generate_image', 'generate_video', 'get_task'])
+    const view = (await rpc('resources/read', { uri: defs.find(t => t._meta)!._meta!.ui.resourceUri })).result!.contents as { mimeType: string; text: string; _meta: { ui: { csp: { resourceDomains: string[] } } } }[]
+    assert.equal(view[0].mimeType, 'text/html;profile=mcp-app'); assert.deepEqual(view[0]._meta.ui.csp.resourceDomains, ['https://api.fixture.test'])
+    assert.ok((await rpc('resources/read', { uri: 'ui://other' })).error)
     await tool('generate_image', { ...img, confirmed_cost: '0.06' }); assert.equal(imagePosts, 1)
     await tool('generate_image', { ...img, confirmed_cost: 0.06, new_copy: true }); assert.equal(imagePosts, 2)
 
@@ -162,7 +170,7 @@ async function main() {
     assert.ok((await tool('get_task', { task_id: vt }, g2.plaintext)).error)
     videoState = 'succeeded'; r = await tool('get_task', { task_id: vt }); assert.match(r.text, /视频已生成/)
     assert.equal(vb - await getBalanceMicroCny(admin.id), 649_600)
-    const token = /\/v1\/videos\/file\/(\S+)/.exec(r.text)![1]
+    const token = /\/v1\/videos\/file\/([\w.-]+)/.exec(r.text)![1]
     const get = (t: string, h: Record<string, string> = {}, q = '') => file.GET(new Request('http://localhost/v1/videos/file/' + t + q, { headers: { 'X-Forwarded-For': '203.0.113.9', ...h } }), { params: Promise.resolve({ token: t }) })
     for (let i = 0; i < 50 && !readdirSync(MEDIA_DIR).some(f => f.endsWith('.mp4')); i++) await new Promise(r => setTimeout(r, 100))
     gone = true // 上游删掉成片后仍能播放

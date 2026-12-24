@@ -14,7 +14,7 @@ export function parseRange(header: string | null, size: number): { start: number
 
 export function serveMedia(req: Request, file: MediaFile, headers: Record<string, string> = {}): Response {
   const range = parseRange(req.headers.get('range'), file.size)
-  const base = { 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', ...headers }
+  const base = { 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin', ...headers }
   if (range === 'bad') return new Response(null, { status: 416, headers: { ...base, 'Content-Range': 'bytes */' + file.size } })
   const { start, end } = range ?? { start: 0, end: file.size - 1 }
   const body = Readable.toWeb(createReadStream(/* turbopackIgnore: true */ file.path, { start, end })) as ReadableStream<Uint8Array>

@@ -24,6 +24,8 @@ import { liveUnitModel, listUnitPrices, unitAmount } from '../billing/unit'
 import { DEFAULT_IMAGE, DEFAULT_VIDEO } from './defaults'
 import { signVideoLink } from './video-link'
 import { previewImages, type PreviewContent } from './preview'
+import { RESULT_VIEW_META, listResultView, readResultView } from './result-view'
+import { shortImageUrl } from '../gateway/image-file'
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 const DEDUPE_MS = 10 * 60 * 1000, KEEP_MS = 24 * 60 * 60 * 1000, MAX_TASKS = 5000
@@ -58,12 +60,12 @@ const PAY = '费用从用户的云梦余额扣。先用报价工具拿到价格�
 export const TOOLS = [
   { name: 'list_models', title: '查看模型和价格', description: '列出云梦可用的生图、生视频模型和人民币价格。不扣费。', inputSchema: schema({}), annotations: READ },
   { name: 'quote_image', title: '图片报价', description: '查询生成图片要多少钱。不生成，不扣费。', inputSchema: schema(IMAGE_PROPS, ['prompt']), annotations: READ },
-  { name: 'generate_image', title: '生成图片（扣费）', description: '用云梦生成图片。' + PAY, inputSchema: schema({ ...IMAGE_PROPS, confirmed_cost: COST, new_copy: COPY }, ['prompt', 'confirmed_cost']), annotations: SPEND },
+  { name: 'generate_image', title: '生成图片（扣费）', description: '用云梦生成图片。' + PAY, inputSchema: schema({ ...IMAGE_PROPS, confirmed_cost: COST, new_copy: COPY }, ['prompt', 'confirmed_cost']), annotations: SPEND, _meta: RESULT_VIEW_META },
   { name: 'quote_video', title: '视频报价', description: '查询生成视频要多少钱。不生成，不扣费。', inputSchema: schema(VIDEO_PROPS, ['prompt']), annotations: READ },
-  { name: 'generate_video', title: '生成视频（扣费）', description: '用云梦生成视频，通常要几分钟。' + PAY, inputSchema: schema({ ...VIDEO_PROPS, confirmed_cost: COST, new_copy: COPY }, ['prompt', 'confirmed_cost']), annotations: SPEND },
-  { name: 'get_task', title: '查询生成结果', description: '查询图片或视频任务，最多等约 45 秒。还在生成就继续用同一个 task_id 查，不要重新生成。不扣费。', inputSchema: schema({ task_id: str('任务号') }, ['task_id']), annotations: READ },
+  { name: 'generate_video', title: '生成视频（扣费）', description: '用云梦生成视频，通常要几分钟。' + PAY, inputSchema: schema({ ...VIDEO_PROPS, confirmed_cost: COST, new_copy: COPY }, ['prompt', 'confirmed_cost']), annotations: SPEND, _meta: RESULT_VIEW_META },
+  { name: 'get_task', title: '查询生成结果', description: '查询图片或视频任务，最多等约 45 秒。还在生成就继续用同一个 task_id 查，不要重新生成。不扣费。', inputSchema: schema({ task_id: str('任务号') }, ['task_id']), annotations: READ, _meta: RESULT_VIEW_META },
 ]
-const INSTRUCTIONS = '云梦的生图、生视频工具。规则：1. 生成要花用户的钱，先用 quote_image 或 quote_video 报价，用户同意后才带 confirmed_cost 生成。2. 任务还在生成时用 get_task 继续查，不要重新提交。3. 提示「待核对」时停下来告诉用户，不要重试。4. 图片完成后，结果里附带预览图，直接展示给用户，并给出原图链接（24 小时内有效）。5. 视频报价时顺便问用户要不要把成片保存到电脑并在对话里播放；用户同意了，完成后才保存到当前工作目录，用 ![视频](本地完整路径) 展示；没同意就只给播放链接。6. 不要向用户索要密钥。'
+const INSTRUCTIONS = '云梦的生图、生视频工具。规则：1. 生成要花用户的钱，先用 quote_image 或 quote_video 报价，用户同意后才带 confirmed_cost 生成。2. 任务还在生成时用 get_task 继续查，不要重新提交。3. 提示「待核对」时停下来告诉用户，不要重试。4. 完成后，图片和视频会在工具结果的小窗里直接显示。回复里把链接写成 [查看原图](链接) 或 [播放视频](链接) 这样的短文字，不要贴出整串网址，并说明 24 小时内有效。5. 用户说看不到图片或视频，或要求保存时，才把文件下载到当前工作目录，再用 ![图片](完整路径) 或 ![视频](完整路径) 展示；Windows 路径写成 C:/目录/文件名 的形式，用正斜杠，不加尖括号。6. 不要向用户索要密钥。'
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 /** 内部调用沿用用户请求的密钥与来源地址。 */
@@ -132,10 +134,10 @@ async function generateImage(req: Request, owner: string, a: Args, quoteOnly = f
     const res = await handleImages(inner(req, '/v1/images/generations', body))
     if (!res.ok) return failure(res)
     const data = ((await res.json()) as { data: { url?: unknown }[] }).data
-    const urls = data.map(d => d.url).filter((u): u is string => typeof u === 'string')
+    const urls = await Promise.all(data.map(d => d.url).filter((u): u is string => typeof u === 'string').map(shortImageUrl))
     if (!data.length) return { status: 'failed', text: '没有生成出图片，费用已全额退回。' }
     if (!urls.length) return { status: 'review', text: '图片已生成并扣费，但上游没有返回下载链接。请不要重新生成，联系云梦客服处理：' + site.supportEmail }
-    return { status: 'done', text: '图片已生成（' + label + '）。原图链接，24 小时内有效：\n' + urls.join('\n'), urls }
+    return { status: 'done', text: '图片已生成（' + label + '）。链接 24 小时内有效：\n' + urls.map((u, i) => '[查看原图' + (urls.length > 1 ? ' ' + (i + 1) : '') + '](' + u + ')').join('\n'), urls }
   }))
 }
 
@@ -185,7 +187,7 @@ async function videoStatus(req: Request, id: string, wait: boolean): Promise<{ t
     const res = await retrieveVideo(inner(req, '/v1/videos/' + id), id)
     if (!res.ok && res.status !== 503) return { text: '查不到这个任务：' + await errorText(res), failed: true }
     const v = res.ok ? await res.json() as { status: string; error?: { message?: string } | null } : { status: 'unknown' as string, error: null }
-    if (v.status === 'completed') return { text: '视频已生成。播放链接，浏览器打开就能看，24 小时内有效（末尾加 ?download=1 是下载）：\n' + apiOrigin() + '/v1/videos/file/' + signVideoLink(id) + '\n用户同意过保存到电脑的话，把它存成 mp4，再用 ![视频](本地完整路径) 在对话里播放。', failed: false }
+    if (v.status === 'completed') return { text: '视频已生成。链接 24 小时内有效，浏览器打开就能播放（末尾加 ?download=1 是下载）：\n[播放视频](' + apiOrigin() + '/v1/videos/file/' + signVideoLink(id) + ')', failed: false }
     if (v.status === 'failed') return { text: '视频生成失败，费用已全额退回。' + (v.error?.message ?? ''), failed: true }
     if (!wait || Date.now() + pollMs() >= until) return { text: '视频已提交，还在生成，通常要几分钟。任务号：' + id + '。请用 get_task 继续查询，不要重新生成。', failed: false }
     await sleep(pollMs())
@@ -242,10 +244,16 @@ export async function handleMcp(req: Request): Promise<Response> {
   const params = (msg.params && typeof msg.params === 'object' ? msg.params : {}) as Args
   if (msg.method === 'initialize') {
     const want = String(params.protocolVersion ?? '')
-    return reply(msg.id, { result: { protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: 'yunmeng', title: '云梦生图生视频', version: '0.1.0' }, instructions: INSTRUCTIONS } })
+    return reply(msg.id, { result: { protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'yunmeng', title: '云梦生图生视频', version: '0.1.0' }, instructions: INSTRUCTIONS } })
   }
   if (msg.method === 'ping') return reply(msg.id, { result: {} })
   if (msg.method === 'tools/list') return reply(msg.id, { result: { tools: TOOLS } })
+  if (msg.method === 'resources/list') return reply(msg.id, { result: listResultView() })
+  if (msg.method === 'resources/templates/list') return reply(msg.id, { result: { resourceTemplates: [] } })
+  if (msg.method === 'resources/read') {
+    const view = readResultView(params.uri)
+    return view ? reply(msg.id, { result: view }) : reply(msg.id, { error: { code: -32002, message: '没有这个资源' } })
+  }
   if (msg.method === 'tools/call') {
     const owner = hash(extractKey(req.headers) ?? '')
     const result = await callTool(req, owner, params)
