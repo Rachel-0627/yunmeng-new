@@ -97,7 +97,8 @@ async function peekRejection(events: AsyncGenerator<SseFrame>): Promise<{ reject
         if (!b.response?.usage?.total_tokens && saysForeignHistory(String(e.code ?? ''), String(e.message ?? ''))) return { rejected: true, events }
         break
       }
-      if (b.type !== 'response.created' && b.type !== 'response.in_progress' && b.type !== 'response.queued') break
+      // 非 response.* 的事件（如排队时的保活）不算输出，继续往后看
+      if (b.type?.startsWith('response.') && b.type !== 'response.created' && b.type !== 'response.in_progress' && b.type !== 'response.queued') break
       seen.push(r.value)
       next = events.next()
       next.catch(() => { /* 同上 */ })
@@ -246,13 +247,14 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
         try {
           for await (const raw of events) { const frame = meter.accept(raw); if (frame) push(frame) }
           const result = meter.complete()
+          if (meter.early.length) logger.info('上游在 response.created 之前先发了其它事件', { requestId, model: parsed.model, types: meter.early.join(',') })
           await settle(result.usage)
           settled = true
           for (const f of result.terminal) push(f)
           finish()
           try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
         } catch (e) {
-          if (!settled) { logger.error('流式计量失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown' }); await markUnknown() }
+          if (!settled) { logger.error('流式计量失败', { requestId, detail: e instanceof Error ? e.message.slice(0, 200) : 'unknown', ...(meter.early.length ? { early: meter.early.join(',') } : {}) }); await markUnknown() }
           push(errorFrame()); finish()
         } finally { aborter.abort() }
       })()

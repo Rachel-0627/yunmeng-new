@@ -75,6 +75,8 @@ export class LiveStreamMeter {
   private anthropic: Obj | null = null
   private sawDelta = false
   private terminal: SseFrame[] = []
+  /** response.created 之前收到的事件类型（如上游排队时的保活），供网关记日志。只记类型，不记内容。 */
+  readonly early: string[] = []
   constructor(private kind: EndpointKind, private alias: string, private publicModel: string) {}
   private matches(model: unknown) { if (!upstreamModelMatches(this.alias, model)) throw new Error('流式响应模型不匹配') }
   private hold(frame: SseFrame): null { this.terminal.push(frame); return null }
@@ -120,12 +122,14 @@ export class LiveStreamMeter {
     if (resp && resp.model !== undefined) this.matches(resp.model)
     const mapped: SseFrame = resp ? { event: frame.event, data: JSON.stringify({ ...b, response: { ...resp, model: this.publicModel } }) } : frame
     if (type === 'response.completed' || type === 'response.incomplete' || type === 'response.failed') {
+      if (!this.started) throw new Error('缺少 response.created')
       if (!resp || resp.usage == null) throw new Error('终止事件缺少用量')
       this.used = responsesUsage(resp.usage); this.ended = true
       return this.hold(mapped)
     }
     if (type === 'response.created') { if (this.started) throw new Error('重复 response.created'); this.started = true }
-    else if (!this.started) throw new Error('缺少 response.created')
+    // 上游排队或思考较久时会先发保活等事件：照常转发，不因此断开。结算仍要求见过 response.created 且终止事件带可信用量。
+    else if (!this.started && this.early.length < 5) this.early.push(type.slice(0, 40))
     return mapped
   }
 
