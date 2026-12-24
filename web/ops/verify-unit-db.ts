@@ -217,6 +217,26 @@ async function main() {
         await db.update(S.users).set({ priceTier: 'standard' }).where(eq(S.users.id, admin.id))
         if (oldRef === undefined) delete process.env.YUNMENG_REFERRAL; else process.env.YUNMENG_REFERRAL = oldRef
       }
+      // 被邀请人出图：佣金按各自档位的「标准价 − 代理价」（两成）算，降档、少出时跟着减
+      const [inviter] = await db.insert(S.users).values({ email: 'unit-inviter-' + suffix + '@test.local' }).returning()
+      await db.update(S.users).set({ invitedBy: inviter.id }).where(eq(S.users.id, admin.id)); process.env.YUNMENG_REFERRAL = 'on'
+      try {
+        await db.insert(S.creditLedger).values({ userId: admin.id, deltaMicroCny: 100_000_000, type: 'topup', note: 'fixture' })
+        const cases: [string, [number, number][], number, number, number][] = [
+          ['1K', [[1254, 1254]], 1, 200_000, 40_000], ['2K', [[2048, 2048]], 1, 300_000, 60_000], ['4K', [[3840, 2160]], 1, 400_000, 80_000],
+          ['4K', [[2048, 2048]], 1, 300_000, 60_000], ['4K', [[1254, 1254]], 1, 200_000, 40_000], ['4K', [[2880, 2880], [2048, 2048]], 2, 700_000, 140_000], ['4K', [[1254, 1254]], 3, 200_000, 40_000],
+        ]
+        for (const [size, out, n, paid, commission] of cases) {
+          const s = await shot(size, out, n), label = size + ' → ' + out.join(' / '); assert.equal(s.paid, paid, label)
+          const [row] = await db.select().from(S.commissions).where(eq(S.commissions.requestId, (await charge(s.res)).requestId))
+          assert.equal(row.revenueMicroCny, paid, label); assert.equal(row.amountMicroCny, commission, label); assert.equal(row.inviterId, inviter.id)
+        }
+      } finally {
+        await appendLedger({ userId: admin.id, deltaMicroCny: -100_000_000, type: 'adjustment', note: 'fixture' })
+        await db.delete(S.commissions).where(eq(S.commissions.inviterId, inviter.id))
+        await db.update(S.users).set({ invitedBy: null }).where(eq(S.users.id, admin.id)); await db.delete(S.users).where(eq(S.users.id, inviter.id))
+        if (oldRef === undefined) delete process.env.YUNMENG_REFERRAL; else process.env.YUNMENG_REFERRAL = oldRef
+      }
       // 图片取不回来（没开本站存储）：按下单档位收
       delete process.env.YUNMENG_MEDIA_DIR
       assert.equal((await shot('4K', [[1254, 1254]])).paid, 400_000)
