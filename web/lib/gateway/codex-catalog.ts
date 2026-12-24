@@ -1,5 +1,5 @@
 /**
- * Codex 模型目录：让 Codex 的模型菜单只列出当前密钥能用的模型。
+ * Codex 模型目录：让 Codex 的模型菜单只列出用户导入时选的那一个模型（地址里的 ?model=）。
  *
  * Codex 0.161 起，供应商配置里写了 model_catalog_url 就只认这个地址返回的模型（不再混入内置列表）。
  * 返回的是 Codex 自己的格式，不是 /v1/models 的格式；模型信息（提示词、推理强度、工具方式）照抄官方快照
@@ -32,8 +32,11 @@ function genericRow(slug: string, name: string): Row {
   }
 }
 
-export function codexCatalog(models: { id: string; name: string }[], clientVersion: string | null): { models: Row[] } {
-  const rows = models.filter(m => isCodexModel(m.id)).map(m => {
+/** only：只列这一个；没给，或它已下架、密钥分组里没有时，列出全部可用的，避免菜单变空。 */
+export function codexCatalog(models: { id: string; name: string }[], clientVersion: string | null, only?: string | null): { models: Row[] } {
+  const usable = models.filter(m => isCodexModel(m.id))
+  const picked = usable.filter(m => m.id === only)
+  const rows = (picked.length ? picked : usable).map(m => {
     const row = official.get(m.id)
     if (!row || olderThan(clientVersion, row.minimal_client_version)) return genericRow(m.id, row ? String(row.display_name) : m.name)
     // 升级提示会推荐云梦没有的模型；Fast 档（priority）网关不支持。都去掉，免得误导。
