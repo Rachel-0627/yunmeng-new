@@ -74,7 +74,7 @@ export const creditLedger = pgTable(
   (t) => [index('ledger_user_time_idx').on(t.userId, t.createdAt)],
 )
 
-/** API Key —— 明文 key 不落库,只存前缀用于展示 + new-api 的 token id */
+/** API Key —— 明文 key 不落库:鉴权用哈希,再次复制用密文 */
 export const apiKeys = pgTable(
   'api_keys',
   {
@@ -88,8 +88,10 @@ export const apiKeys = pgTable(
     productGroup: text('product_group').notNull().default('claude'),
     // A 方案下不再给每个用户在 new-api 开 token,此列保留但不用
     newapiTokenId: integer('newapi_token_id'),
-    // ⚠️ 明文 key 只在创建时返回给用户一次,库里只存 SHA-256
+    // 鉴权只用 SHA-256;明文不落库
     keyHash: text('key_hash').notNull(),
+    // 加密后的完整密钥,供本人在控制台再次复制/导入(lib/key-vault.ts)。旧密钥没有,为空
+    keyCipher: text('key_cipher'),
     keyPrefix: text('key_prefix'),                   // 如 sk-gr-ab12...yz89
     dailyLimitMicroCny: money('daily_limit_micro_cny'), // 空 = 不限
     status: text('status').notNull().default('active'), // active | disabled

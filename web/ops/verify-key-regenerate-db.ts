@@ -6,7 +6,8 @@ import { db } from '../lib/db'
 import { users, apiKeys } from '../lib/db/schema'
 import { generateKey, hashKey } from '../lib/keys'
 import { findActiveKeyByHash } from '../lib/db/queries/keys'
-import { regenerateUserKey } from '../lib/key-regenerate'
+import { regenerateUserKey, revealUserKey } from '../lib/key-regenerate'
+import { openUserKey, sealUserKey } from '../lib/key-vault'
 
 async function main() {
   const s = randomUUID().slice(0, 8)
@@ -37,7 +38,17 @@ async function main() {
     assert.equal(found!.key.name, '我的电脑'); assert.equal(found!.key.productGroup, 'claude'); assert.equal(found!.key.dailyLimitMicroCny, 5_000_000)
     assert.equal(found!.key.lastUsedAt, null)
     assert.ok(found!.key.keyPrefix?.startsWith('sk-gr-') && win.plaintext.endsWith(found!.key.keyPrefix!.slice(-4)))
-    console.log('重新生成密钥：归属校验、旧密钥失效、设置保留、并发只生效一次、老密钥未选分组拒绝 通过')
+    // 再次复制：新密钥取得回来；别人的、旧的（没存密文）、禁用的、密文与哈希对不上的都取不到
+    const got = await revealUserKey(u1.id, k.id, ['claude'])
+    assert.ok(got.ok && got.plaintext === win.plaintext && win.saved)
+    assert.equal((await revealUserKey(u2.id, k.id, ['claude'])).ok, false)
+    const [row] = await db.select().from(apiKeys).where(eq(apiKeys.id, k.id))
+    assert.ok(!row.keyCipher!.includes(win.plaintext)); assert.equal(openUserKey({ ...row, keyHash: old.hash }), null)
+    assert.equal(openUserKey({ ...row, keyCipher: row.keyCipher!.slice(0, -6) + 'AAAAAA' }), null)
+    await db.update(apiKeys).set({ status: 'disabled' }).where(eq(apiKeys.id, k.id)); assert.equal((await revealUserKey(u1.id, k.id, ['claude'])).ok, false)
+    await db.update(apiKeys).set({ status: 'active', keyCipher: null }).where(eq(apiKeys.id, k.id)); assert.match(String((await revealUserKey(u1.id, k.id, ['claude']) as { error?: string }).error), /重新生成/)
+    assert.notEqual(sealUserKey('a'), sealUserKey('a'))
+    console.log('重新生成与取回密钥：归属校验、旧密钥失效、设置保留、并发只生效一次、老密钥未选分组拒绝 通过')
   } finally {
     await db.delete(apiKeys).where(inArray(apiKeys.userId, [u1.id, u2.id]))
     await db.delete(users).where(inArray(users.id, [u1.id, u2.id]))

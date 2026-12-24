@@ -95,6 +95,8 @@ jobs:
       - name: Redeem codes (card-key recharge)
         run: npm exec -- tsx ops/verify-redeem-db.ts
       - name: Regenerate API key
+        env:
+          SECRETS_KEK: Y2ktZml4dHVyZS1rZWstbm90LWZvci1wcm9kdWN0aW8=
         run: npm exec -- tsx ops/verify-key-regenerate-db.ts
       - name: Ops user list and balances
         run: npm exec -- tsx ops/verify-ops-users-db.ts

@@ -2,8 +2,7 @@
 /**
  * API Key 管理。
  *
- * ⚠️ 明文 key **只在创建时返回这一次**,库里只存 SHA-256。
- *    用户没存下来就只能重新建一把 —— 这是有意的,不是缺陷。
+ * 鉴权只用 SHA-256;另存一份密文(lib/key-vault.ts)供本人再次复制、导入,取回见 key-regenerate.ts 的 revealKey。
  */
 import { revalidatePath } from 'next/cache'
 import { and, eq } from 'drizzle-orm'
@@ -12,6 +11,7 @@ import { db } from '@/lib/db'
 import { apiKeys } from '@/lib/db/schema'
 import { getCurrentUser } from '@/lib/auth'
 import { generateKey } from '@/lib/keys'
+import { sealUserKey } from '@/lib/key-vault'
 import { logger } from '@/lib/logger'
 import { checkRate } from '@/lib/rate-limit'
 import { liveGroups } from '@/lib/pricing/groups'
@@ -25,7 +25,7 @@ const MAX_KEYS_PER_USER = 20
 const realApiEnabled = (): boolean => process.env.YUNMENG_PUBLIC_GATEWAY === 'on'
 
 export type CreateKeyState =
-  | { ok: true; plaintext: string; name: string; group: string; origin: string; protocol: 'openai' | 'anthropic'; models: string[] }
+  | { ok: true; plaintext: string; name: string; group: string; origin: string; protocol: 'openai' | 'anthropic'; models: string[]; /** 已加密保存，以后还能复制 */ saved: boolean }
   | { ok: false; error: string }
   | undefined
 
@@ -60,21 +60,21 @@ export async function createKey(_prev: CreateKeyState, formData: FormData): Prom
       return { ok: false, error: `最多 ${MAX_KEYS_PER_USER} 把密钥，请先删除不用的` }
     }
 
-    const k = generateKey()
+    const k = generateKey(), keyCipher = sealUserKey(k.plaintext)
     await db.insert(apiKeys).values({
       userId: user.id,
       name: parsed.data,
       productGroup: group.id,
       keyHash: k.hash,
       keyPrefix: k.display,
+      keyCipher,
       status: 'active',
     })
     logger.info('创建 API key', { userId: user.id, group: group.id })
     revalidatePath('/dashboard/keys')
-    // 明文只此一次
     let models: string[] = []
     try { models = (await listKeyModels(group.id)).map((m) => m.id) } catch { /* 列表失败不影响建 key */ }
-    return { ok: true, plaintext: k.plaintext, name: parsed.data, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, models }
+    return { ok: true, plaintext: k.plaintext, name: parsed.data, group: group.displayName, origin: apiOrigin(), protocol: group.protocol, models, saved: keyCipher !== null }
   } catch (e) {
     logger.error('创建 key 失败', { userId: user.id, detail: e instanceof Error ? e.message : String(e) })
     return { ok: false, error: '创建失败，请重试' }

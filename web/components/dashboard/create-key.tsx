@@ -27,10 +27,10 @@ export function CreateKey({ groups, siteName }: { groups: GroupOption[]; siteNam
     return (
       <div className="rounded-lg border border-[var(--accent)] bg-[var(--accent)]/[0.04] p-5">
         <h3 className="text-lg font-semibold">
-          {state.group} 密钥已创建，请立即保存
+          {state.group} 密钥已创建
         </h3>
         <p className="mt-2 text-[15px] leading-7 text-[var(--muted)]">
-          密钥只显示这一次（我们只保存哈希）。直接点下面的一键连接按钮最省事。
+          {state.saved ? '直接点下面的按钮导入最省事。关掉后，也可以在下方的密钥列表里再次复制或导入。' : '密钥只显示这一次，请立即保存。直接点下面的按钮导入最省事。'}
         </p>
         <div className="mt-3 flex items-center gap-2">
           <code className="flex-1 overflow-x-auto rounded border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-[14px]">
@@ -48,7 +48,7 @@ export function CreateKey({ groups, siteName }: { groups: GroupOption[]; siteNam
           onClick={() => location.reload()}
           className="mt-4 text-sm text-[var(--muted)] underline underline-offset-2 hover:text-[var(--fg)]"
         >
-          我已保存，完成
+          {state.saved ? '完成' : '我已保存，完成'}
         </button>
       </div>
     )

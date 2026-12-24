@@ -5,6 +5,7 @@ import { listKeys } from '@/lib/db/queries/keys'
 import { chooseKeyGroup, deleteKey, toggleKey } from '@/app/actions/keys'
 import { getGroups, liveGroups } from '@/lib/pricing/groups'
 import { CreateKey } from '@/components/dashboard/create-key'
+import { AddToCcSwitch, CopyKey } from '@/components/dashboard/key-reuse'
 import { RegenerateKey } from '@/components/dashboard/regenerate-key'
 import { getBalanceMicroCny } from '@/lib/credits'
 import { spendSinceMicroCny } from '@/lib/db/queries/usage'
@@ -13,7 +14,7 @@ import { LowBalance } from '@/components/dashboard/low-balance'
 export const metadata = { title: `API 密钥 — ${site.name}` }
 
 const fmtDate = (d: Date | null) =>
-  d ? new Date(d).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
+  d ? new Date(d).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', ...(new Date(d).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }) : '—'
 
 export default async function Keys() {
   const user = await getCurrentUser()
@@ -29,6 +30,7 @@ export default async function Keys() {
   const nameOf = (id: string) => allGroups.find((g) => g.id === id)?.displayName ?? id
   // 老站迁来的密钥分组是老站名字,不在当前可购买分组里:让用户自己选一个新分组再启用
   const needsGroup = (group: string) => !live.some((g) => g.id === group)
+  const canUse = (k: { status: string; productGroup: string }) => open && k.status === 'active' && !needsGroup(k.productGroup)
 
   return (
     <>
@@ -58,8 +60,8 @@ export default async function Keys() {
                 <th className={th}>名称</th>
                 <th className={th}>分组</th>
                 <th className={th}>密钥</th>
-                <th className={th}>创建时间</th>
-                <th className={th}>最近使用</th>
+                <th className={`${th} whitespace-nowrap`}>创建时间</th>
+                <th className={`${th} whitespace-nowrap`}>最近使用</th>
                 <th className={`${th} text-right`}>操作</th>
               </tr>
             </thead>
@@ -69,7 +71,7 @@ export default async function Keys() {
                   <td className={td}>
                     <span className="font-medium">{k.name}</span>
                     {k.status !== 'active' && (
-                      <span className="ml-2 rounded-md bg-[var(--muted)]/15 px-2 py-0.5 text-[13px] font-medium text-[var(--muted)]">
+                      <span className="ml-2 inline-block whitespace-nowrap rounded-md bg-[var(--muted)]/15 px-2 py-0.5 text-[13px] font-medium text-[var(--muted)]">
                         已禁用
                       </span>
                     )}
@@ -84,27 +86,31 @@ export default async function Keys() {
                         <button className="text-sm text-[var(--accent)] underline underline-offset-2">选分组并启用</button>
                       </form>
                     ) : (
-                      <span className="rounded-md bg-[var(--accent)]/12 px-2 py-0.5 text-[13px] font-medium text-[var(--accent)]">
+                      <span className="inline-block whitespace-nowrap rounded-md bg-[var(--accent)]/12 px-2 py-0.5 text-[13px] font-medium text-[var(--accent)]">
                         {nameOf(k.productGroup)}
                       </span>
                     )}
                   </td>
-                  <td className={`${td} font-mono text-sm text-[var(--muted)]`}>{k.keyPrefix}</td>
-                  <td className={`${td} text-[var(--muted)]`}>{fmtDate(k.createdAt)}</td>
-                  <td className={`${td} text-[var(--muted)]`}>{fmtDate(k.lastUsedAt)}</td>
+                  <td className={td}>
+                    <span className="block whitespace-nowrap font-mono text-sm text-[var(--muted)]">{k.keyPrefix}</span>
+                    {canUse(k) && (k.keyCipher ? <CopyKey id={k.id} /> : <span className="whitespace-nowrap text-[13px] text-[var(--muted)]">重新生成后可复制</span>)}
+                  </td>
+                  <td className={`${td} whitespace-nowrap text-sm text-[var(--muted)]`}>{fmtDate(k.createdAt)}</td>
+                  <td className={`${td} whitespace-nowrap text-sm text-[var(--muted)]`}>{fmtDate(k.lastUsedAt)}</td>
                   <td className={td}>
                     <div className="flex justify-end gap-3">
+                      {canUse(k) && k.keyCipher && <AddToCcSwitch id={k.id} siteName={site.name} />}
                       {open && !needsGroup(k.productGroup) && <RegenerateKey id={k.id} name={k.name} prefix={k.keyPrefix ?? ''} siteName={site.name} />}
                       {!(k.status !== 'active' && needsGroup(k.productGroup)) && <form action={toggleKey}>
                         <input type="hidden" name="id" value={k.id} />
                         <input type="hidden" name="next" value={k.status === 'active' ? 'disabled' : 'active'} />
-                        <button className="text-sm text-[var(--muted)] underline underline-offset-2 hover:text-[var(--fg)]">
+                        <button className="whitespace-nowrap text-sm text-[var(--muted)] underline underline-offset-2 hover:text-[var(--fg)]">
                           {k.status === 'active' ? '禁用' : '启用'}
                         </button>
                       </form>}
                       <form action={deleteKey}>
                         <input type="hidden" name="id" value={k.id} />
-                        <button className="text-sm text-red-500 underline underline-offset-2">删除</button>
+                        <button className="whitespace-nowrap text-sm text-red-500 underline underline-offset-2">删除</button>
                       </form>
                     </div>
                   </td>
