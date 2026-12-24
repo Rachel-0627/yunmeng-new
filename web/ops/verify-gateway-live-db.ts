@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:https'
+import * as zlib from 'node:zlib'
 
 const OA_KEY = 'sk-oa-' + randomBytes(8).toString('hex'), AN_KEY = 'sk-an-' + randomBytes(8).toString('hex')
 process.env.YUNMENG_ROUTE_KEY_OA = OA_KEY; process.env.YUNMENG_ROUTE_KEY_AN = AN_KEY
@@ -96,7 +97,7 @@ async function main() {
   const { LOST_SUMMARY_NOTE } = await import('../lib/gateway/foreign-history')
   const { clientIp } = await import('../lib/gateway/client-ip')
   const { buildConnect, CC_SWITCH_USAGE_SCRIPT } = await import('../lib/connect/links')
-  const { codexCatalog } = await import('../lib/gateway/codex-catalog')
+  const { codexCatalog, codexCatalogResponse } = await import('../lib/gateway/codex-catalog')
   const { GET: codexModels } = await import('../app/v1/codex/models/route')
 
   // ── 纯函数 ──
@@ -135,6 +136,10 @@ async function main() {
   assert.match(osel.snippets.find(x => x.id === 'openai-sdk')!.text, /model="gpt-6.2-sol"/)
   assert.match(sel('openai', ['gpt-image-2.5-flare', 'gpt-5.6-sol']).snippets.find(x => x.id === 'codex-toml')!.text, /model = "gpt-5.6-sol"/)
   assert.throws(() => parseLive({ model: 'm', input: 'x', tools: [{ type: 'web_search' }] }, 'responses', 10), /托管工具/)
+  // Codex 的工具组：全是客户端工具才放行，里面藏托管工具或再套一层都拒绝
+  const ns = (tools?: unknown[]) => parseLive({ model: 'm', input: 'x', tools: [{ type: 'namespace', name: 'goals', tools }] }, 'responses', 10)
+  assert.equal((ns([{ type: 'function', name: 'get_goal' }]).payload.tools as unknown[]).length, 1)
+  assert.throws(() => ns([{ type: 'web_search' }]), /托管工具/); assert.throws(() => ns([{ type: 'namespace', tools: [] }]), /托管工具/); assert.throws(() => ns(), /缺少 tools/)
   assert.throws(() => parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], max_tokens: 10, tools: [{ type: 'web_search_20250305', name: 'web_search' }] }, 'messages', 10), /托管工具/)
   assert.throws(() => parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }] }, 'messages', 10), /max_tokens/)
   assert.throws(() => parseLive({ model: 'm', messages: [{ role: 'user', content: 'x' }], n: 2 }, 'chat', 10), /n 只能/)
@@ -338,6 +343,12 @@ async function main() {
     const menu = await codexGet(keys[0].plaintext); assert.equal(menu.status, 200)
     assert.deepEqual(((await menu.json()) as { models: { slug: string }[] }).models.map(m => m.slug), [GPT])
     assert.equal((await codexGet('sk-gr-wrong')).status, 401)
+    // 目录压缩：客户端认 zstd 时内容不变、明显更小；不认时给原文
+    const five = ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-5.6-sol'].map(id => ({ id, name: id }))
+    const plain = await codexCatalogResponse(five, '0.180.0', 'gpt-5.6-sol', null), zstd = await codexCatalogResponse(five, '0.180.0', 'gpt-5.6-sol', 'zstd,gzip')
+    assert.equal(plain.headers.get('content-encoding'), null); assert.equal(zstd.headers.get('content-encoding'), 'zstd')
+    const small = Buffer.from(await zstd.arrayBuffer())
+    assert.ok(small.length < 40_000, 'catalog bytes ' + small.length); assert.equal((zlib as unknown as { zstdDecompressSync: (b: Buffer) => Buffer }).zstdDecompressSync(small).toString(), await plain.text())
     // ⑪ 真实线路人工对账：后台列出、等待期内拒绝、释放零用量、按核实用量结算（可超预占），均写审计
     const { listReviewQueue, reconcileRequest } = await import('../lib/gateway/reconcile')
     const queued = (await listReviewQueue()).filter(r => r.requestId === crashId || r.requestId === noUsageId)

@@ -68,11 +68,13 @@ function outputLimit(v: unknown, name: string): number | undefined {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1 || v > LIVE_MAX_OUTPUT) fail(name + ' 须为 1–' + LIVE_MAX_OUTPUT + ' 的整数')
   return v
 }
-function checkTools(tools: unknown, kind: EndpointKind) {
+function checkTools(tools: unknown, kind: EndpointKind, nested = false) {
   if (tools === undefined) return
   if (!Array.isArray(tools) || tools.length > 512) fail('tools 须为最多 512 项的数组')
   for (const t of tools) {
     const type = object(t).type
+    // Codex 把一组自己执行的工具装在 namespace 里（没拿到模型目录时尤其如此）：里面每个都是客户端工具才放行
+    if (kind === 'responses' && type === 'namespace' && !nested) { if (object(t).tools === undefined) fail('工具组缺少 tools'); checkTools(object(t).tools, kind, true); continue }
     if (type !== undefined && typeof type !== 'string') fail('工具类型无效')
     if (!CLIENT_TOOL_TYPES[kind].includes(type as string | undefined)) fail('暂不支持托管工具：' + String(type).slice(0, 40) + '（联网搜索、代码执行等按次计费的工具未开放）')
   }
