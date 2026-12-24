@@ -15,7 +15,7 @@ export default function Docs(){
   <p>设置一次，以后在 Codex 里说一句话就能生成。任何分组的密钥都可以用，费用从云梦余额扣。</p>
   <ol className="list-decimal space-y-2 pl-6">
    <li>安装 CC Switch 和 Codex。</li>
-   <li>在「API 密钥」页新建一把密钥，点「一键导入 Codex 生图、生视频」，在 CC Switch 的确认框里点「导入」。</li>
+   <li>在「API 密钥」页新建一把密钥，点「一键导入 Codex 生图、生视频」，在 CC Switch 的确认框里点「导入」。供应商列表不会变，在 CC Switch 的「MCP」页面能看到「yunmeng」就是成功了。</li>
    <li>完全退出 Codex，再重新打开，新建一个任务。</li>
    <li>说出想要的画面，例如「用云梦画一只在窗台晒太阳的橘猫」，或「用云梦做一段 4 秒的海浪视频」。</li>
    <li>Codex 会先告诉你价格。你同意后，如果它询问是否允许使用云梦工具，点允许。</li>
@@ -23,6 +23,7 @@ export default function Docs(){
   </ol>
   <p>不用 CC Switch：创建密钥后，页面下方的「手动配置」里有「Codex 生图、生视频」一段，复制到 Codex 的设置文件末尾，再重新打开 Codex。</p>
   <ul className="list-disc space-y-2 pl-6">
+   <li>更换模型不用设置，直接在 Codex 里说，例如「列出云梦的生图模型和价格」，再说「用云梦的某个模型画……」。</li>
    <li>密钥保存在你电脑的 Codex 设置里。请不要把密钥发到对话里。</li>
    <li>同样的要求 10 分钟内重复提交只扣一次。想再要一份，请直接说「再生成一份」。</li>
    <li>明确失败会全额退回。提示「待核对」时请不要重新生成，费用会在核对后结算或退回。</li>

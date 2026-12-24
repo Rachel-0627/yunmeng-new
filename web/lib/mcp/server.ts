@@ -21,11 +21,11 @@ import { createVideo, retrieveVideo, pickVideoVariant } from '../gateway/videos'
 import { heldSeconds, secondsRangeError } from '../gateway/video-request'
 import { parseSeedanceRequest, refLimitError } from '../gateway/video-seedance'
 import { liveUnitModel, listUnitPrices, unitAmount } from '../billing/unit'
+import { DEFAULT_IMAGE, DEFAULT_VIDEO } from './defaults'
 import { signVideoLink } from './video-link'
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 const DEDUPE_MS = 10 * 60 * 1000, KEEP_MS = 24 * 60 * 60 * 1000, MAX_TASKS = 5000
-const DEFAULT_IMAGE = 'gpt-image-2.5-flare', DEFAULT_VIDEO = 'seedance-select-mini'
 /** 单次工具调用最多等多久：低于 Codex 文档写的默认 60 秒超时。 */
 const waitMs = () => Number(process.env.YUNMENG_MCP_WAIT_MS ?? 45_000)
 const pollMs = () => Math.min(5000, Math.max(20, waitMs() / 5))
