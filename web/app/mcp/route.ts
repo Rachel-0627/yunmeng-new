@@ -1,4 +1,4 @@
-/** POST /mcp —— 给 Codex 等 AI 工具用的生图、生视频工具（MCP Streamable HTTP，无会话）。 */
+/** POST /mcp —— 给 Codex 等 AI 工具用的生图、生视频、生音频工具（MCP Streamable HTTP，无会话）。 */
 import { handleMcp } from '@/lib/mcp/server'
 import { publicGatewayEnabled, gatewayError } from '@/lib/gateway/gateway'
 export const dynamic = 'force-dynamic'

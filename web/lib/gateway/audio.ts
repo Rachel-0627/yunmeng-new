@@ -4,6 +4,7 @@
  *   POST /v1/audio/generations           创建：按上限预扣 → 上游创建任务 → 202 返回任务（id 为本站 ID）
  *   GET  /v1/audio/tasks/{id}            查询：completed 按上游计费数量结算、退回多扣的，failed 全额退款
  *   GET  /v1/audio/tasks/{id}/content    下载：仅已结算的任务；优先用本站保存的文件（media-store.ts），没有则转发上游
+ *   GET  /v1/audio/file/{token}          签名链接：不用密钥，24 小时有效，支持分段播放（Codex 里的播放器用）
  *
  * 用户不来查询时由 reconcileAudioJobs() 补查（和视频补查一起跑）；超过 24 小时没完成，或完成了却读不出计费数量，转人工核对。
  * 上游任务 ID、凭据与地址不回传；查询只允许下单用户本人。
@@ -21,6 +22,9 @@ import { NO_USAGE_STATUSES } from './budget'
 import { RequestFault } from './nonstream-request'
 import { audioTaskId, isAudioUnit, parseAudioRequest, readAudioTask, type AudioUnit, type ParsedAudio, type UpstreamAudio } from './audio-request'
 import { authUnitRequest } from './images'
+import { checkRate } from '../rate-limit'
+import { clientIp } from './client-ip'
+import { openAudioLink } from '../mcp/media-link'
 import { audioKey, openMedia, saveMedia } from './media-store'
 import { serveMedia } from './media-serve'
 import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, attachJob, findCharge, recordUnitUsage } from '../billing/unit'
@@ -155,6 +159,27 @@ export async function downloadAudio(req: Request, id: string): Promise<Response>
   let charge: Charge | Response
   try { charge = await ownCharge(req, id) } catch { return gatewayError(kind, 503, '服务暂不可用') }
   if (charge instanceof Response) return charge
+  return deliverAudio(req, charge)
+}
+
+/** 签名链接（见 mcp/media-link.ts）：链接本身就是凭证，只能听这一条。浏览器打开直接播放，加 ?download=1 则下载。 */
+export async function downloadAudioByLink(req: Request, token: string): Promise<Response> {
+  try { if (!(await checkRate('audio-file:' + clientIp(req.headers), 120, 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '30' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
+  const id = openAudioLink(token), requestId = id && requestIdOf(id)
+  if (!requestId) return gatewayError(kind, 404, '音频链接无效或已过期')
+  let charge: Charge | null
+  try { charge = await findCharge(requestId) } catch { return gatewayError(kind, 503, '服务暂不可用') }
+  if (!charge?.upstreamJobId || !charge.upstreamRoute) return gatewayError(kind, 404, '音频链接无效或已过期')
+  const res = await deliverAudio(req, charge)
+  if (res.ok) {
+    const mode = new URL(req.url).searchParams.get('download') === '1' ? 'attachment' : 'inline', type = res.headers.get('content-type') ?? ''
+    res.headers.set('Content-Disposition', mode + '; filename="' + id + '.' + (/wav/.test(type) ? 'wav' : /ogg/.test(type) ? 'ogg' : 'mp3') + '"')
+  }
+  return res
+}
+
+/** 优先用本站保存的文件，没有再实时向上游取。 */
+async function deliverAudio(req: Request, charge: Charge): Promise<Response> {
   if (charge.status !== 'settled') return gatewayError(kind, 409, '音频尚未生成完成，请先查询任务状态')
   const stored = await openMedia(audioKey(charge.requestId))
   return stored ? serveMedia(req, stored) : streamAudio(charge)

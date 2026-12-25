@@ -25,7 +25,7 @@ import { parseSeedanceRequest, normalizeSeedance, seedanceMediaPath, refLimitErr
 import { authUnitRequest } from './images'
 import { checkRate } from '../rate-limit'
 import { clientIp } from './client-ip'
-import { openVideoLink } from '../mcp/video-link'
+import { openVideoLink } from '../mcp/media-link'
 import { openMedia, saveMedia, videoKey } from './media-store'
 import { serveMedia } from './media-serve'
 import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, attachJob, findCharge, recordUnitUsage } from '../billing/unit'
@@ -172,7 +172,7 @@ export async function downloadVideo(req: Request, id: string): Promise<Response>
   return deliverVideo(req, charge, new URL(req.url).searchParams.get('variant') ?? 'video')
 }
 
-/** 签名链接（见 mcp/video-link.ts）：链接本身就是凭证，只能看这一条视频。浏览器打开直接播放，加 ?download=1 则下载。 */
+/** 签名链接（见 mcp/media-link.ts）：链接本身就是凭证，只能看这一条视频。浏览器打开直接播放，加 ?download=1 则下载。 */
 export async function downloadVideoByLink(req: Request, token: string): Promise<Response> {
   try { if (!(await checkRate('video-file:' + clientIp(req.headers), 120, 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '30' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
   const id = openVideoLink(token), requestId = id && requestIdOf(id)

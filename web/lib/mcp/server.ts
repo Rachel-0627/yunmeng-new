@@ -1,12 +1,13 @@
 /**
- * 云梦生图、生视频的 MCP 工具（Streamable HTTP，无会话）。用户在 Codex 里说一句话就能生成。
+ * 云梦生图、生视频、生音频的 MCP 工具（Streamable HTTP，无会话）。用户在 Codex 里说一句话就能生成。
  *
  * 防误扣与防重复扣费：
  *   1. 报价用只读的 quote_*；生成工具带上的 confirmed_cost 必须与当前价格一致才会扣费，不带也只报价。
  *   2. 生成工具标为「非只读」，Codex 默认会在调用前弹窗让用户确认；报价和查询是只读的，不弹窗。
  *   3. 同一密钥、同样的参数 10 分钟内只提交一次，重复调用返回原任务；确实要再来一份需传 new_copy。
  *   4. 结果未知（上游待核对）的任务一直占位，不会因为重试再扣一次。
- * 计费、余额、结算全部复用 images.ts / videos.ts，这里不碰账本。
+ * 音频提交前不知道成品多长：报价和 confirmed_cost 用的是先冻结的上限，完成后按实际用量结算，多扣的退回。
+ * 计费、余额、结算全部复用 images.ts / videos.ts / audio.ts，这里不碰账本。
  * 生图任务与去重记录在进程内存里：只适用于单实例；重启后丢的是链接，不影响账目。
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -18,12 +19,14 @@ import { readBody } from '../gateway/gateway'
 import { RequestFault } from '../gateway/nonstream-request'
 import { authUnitRequest, handleImages, parseImageRequest, pickVariant } from '../gateway/images'
 import { createVideo, retrieveVideo, pickVideoVariant } from '../gateway/videos'
+import { createAudio, retrieveAudio } from '../gateway/audio'
+import { isAudioUnit, parseAudioRequest } from '../gateway/audio-request'
 import { heldSeconds, secondsRangeError } from '../gateway/video-request'
 import { parseSeedanceRequest, refLimitError } from '../gateway/video-seedance'
 import { liveUnitModel, listUnitPrices, unitAmount } from '../billing/unit'
 import { effectiveTier, tierUnitPrices, type Tier } from '../pricing/tiers'
-import { DEFAULT_IMAGE, DEFAULT_VIDEO } from './defaults'
-import { signVideoLink } from './video-link'
+import { DEFAULT_AUDIO, DEFAULT_IMAGE, DEFAULT_SPEECH, DEFAULT_VIDEO, VOICES } from './defaults'
+import { signMediaLink } from './media-link'
 import { previewImages, type PreviewContent } from './preview'
 import { RESULT_VIEW_META, listResultView, readResultView } from './result-view'
 import { shortImageUrl } from '../gateway/image-file'
@@ -53,20 +56,30 @@ const COPY = { type: 'boolean', description: '用户明确要用同样的描述�
 
 const IMAGE_PROPS = { prompt: str('画面描述'), model: str('模型，默认 ' + DEFAULT_IMAGE), n: { type: 'integer', minimum: 1, maximum: 10, description: '张数，默认 1' }, size: str('分辨率 1K、2K、4K，或 1024x1024 这样的宽x高；默认 1K，越大越贵，各模型支持的档位见 list_models') }
 const VIDEO_PROPS = { prompt: str('画面和镜头描述'), model: str('模型，默认 ' + DEFAULT_VIDEO), duration: { type: 'integer', minimum: 1, maximum: 60, description: '秒数，默认 5；各模型范围不同' }, resolution: str('清晰度，默认取该模型最低档', { enum: ['480p', '720p', '1080p', '4k'] }), ratio: str('画幅，默认 16:9', { enum: ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9'] }), image_url: str('可选：参考图片的公网 https 地址') }
+const VOICE_NAMES = Object.keys(VOICES)
+const AUDIO_PROPS = {
+  use: str('用途：speech = 把文字转成语音，最多 10000 字，最便宜，默认；reading = 短文朗读，最多 300 字；dubbing = 按描述配音，可以带参考素材', { enum: ['speech', 'reading', 'dubbing'] }),
+  text: str('speech 和 reading 填要念的原文；dubbing 填配音要求，写清谁在说、说什么、什么语气、大约几秒，带参考视频时用 @video1 指代它'),
+  voice: str('音色：' + VOICE_NAMES.join('、') + '，或上游的音色编号。speech 和 reading 默认' + VOICE_NAMES[0] + '；dubbing 可不填'),
+  model: str('一般不用填，按用途自动选'), video_url: str('可选，仅 dubbing：参考视频的公网 https 地址，单价更高'), image_url: str('可选，仅 dubbing：参考图片的公网 https 地址，不能和参考视频、参考音频一起用'),
+  audio_urls: { type: 'array', items: { type: 'string' }, maxItems: 6, description: '可选，仅 dubbing：参考音频的公网 https 地址' },
+}
 const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
 const SPEND = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
 const schema = (properties: Args, required: string[] = []) => ({ type: 'object', additionalProperties: false, required, properties })
 const PAY = '费用从用户的云梦余额扣。先用报价工具拿到价格并告诉用户，用户同意后，用同样的参数加上 confirmed_cost 调用。'
 
 export const TOOLS = [
-  { name: 'list_models', title: '查看模型和价格', description: '列出云梦可用的生图、生视频模型和人民币价格。不扣费。', inputSchema: schema({}), annotations: READ },
+  { name: 'list_models', title: '查看模型和价格', description: '列出云梦可用的生图、生视频、生音频模型和人民币价格。不扣费。', inputSchema: schema({}), annotations: READ },
   { name: 'quote_image', title: '图片报价', description: '查询生成图片要多少钱。不生成，不扣费。', inputSchema: schema(IMAGE_PROPS, ['prompt']), annotations: READ },
   { name: 'generate_image', title: '生成图片（扣费）', description: '用云梦生成图片。' + PAY, inputSchema: schema({ ...IMAGE_PROPS, confirmed_cost: COST, new_copy: COPY }, ['prompt', 'confirmed_cost']), annotations: SPEND, _meta: RESULT_VIEW_META },
   { name: 'quote_video', title: '视频报价', description: '查询生成视频要多少钱。不生成，不扣费。', inputSchema: schema(VIDEO_PROPS, ['prompt']), annotations: READ },
   { name: 'generate_video', title: '生成视频（扣费）', description: '用云梦生成视频，通常要几分钟。' + PAY, inputSchema: schema({ ...VIDEO_PROPS, confirmed_cost: COST, new_copy: COPY }, ['prompt', 'confirmed_cost']), annotations: SPEND, _meta: RESULT_VIEW_META },
-  { name: 'get_task', title: '查询生成结果', description: '查询图片或视频任务，最多等约 45 秒。还在生成就继续用同一个 task_id 查，不要重新生成。不扣费。', inputSchema: schema({ task_id: str('任务号') }, ['task_id']), annotations: READ, _meta: RESULT_VIEW_META },
+  { name: 'quote_audio', title: '音频报价', description: '查询生成语音或配音要多少钱。不生成，不扣费。', inputSchema: schema(AUDIO_PROPS, ['text']), annotations: READ },
+  { name: 'generate_audio', title: '生成音频（扣费）', description: '用云梦生成语音、朗读或配音，通常 1 到 2 分钟。报价是先冻结的上限，完成后按实际用量结算，多扣的退回。' + PAY, inputSchema: schema({ ...AUDIO_PROPS, confirmed_cost: COST, new_copy: COPY }, ['text', 'confirmed_cost']), annotations: SPEND, _meta: RESULT_VIEW_META },
+  { name: 'get_task', title: '查询生成结果', description: '查询图片、视频或音频任务，最多等约 45 秒。还在生成就继续用同一个 task_id 查，不要重新生成。不扣费。', inputSchema: schema({ task_id: str('任务号') }, ['task_id']), annotations: READ, _meta: RESULT_VIEW_META },
 ]
-const INSTRUCTIONS = '云梦的生图、生视频工具。规则：1. 生成要花用户的钱，先用 quote_image 或 quote_video 报价，用户同意后才带 confirmed_cost 生成。2. 任务还在生成时用 get_task 继续查，不要重新提交。3. 提示「待核对」时停下来告诉用户，不要重试。4. 完成后，图片和视频会在工具结果的小窗里直接显示。回复里把链接写成 [查看原图](链接) 或 [播放视频](链接) 这样的短文字，不要贴出整串网址，并说明 24 小时内有效。5. 用户说看不到图片或视频，或要求保存时，才把文件下载到当前工作目录，再用 ![图片](完整路径) 或 ![视频](完整路径) 展示；Windows 路径写成 C:/目录/文件名 的形式，用正斜杠，不加尖括号。6. 不要向用户索要密钥。'
+const INSTRUCTIONS = '云梦的生图、生视频、生音频工具。规则：1. 生成要花用户的钱，先用 quote_image、quote_video 或 quote_audio 报价，用户同意后才带 confirmed_cost 生成。2. 任务还在生成时用 get_task 继续查，不要重新提交。3. 提示「待核对」时停下来告诉用户，不要重试。4. 完成后，图片、视频和音频会在工具结果的小窗里直接显示或播放。回复里把链接写成 [查看原图](链接) 、[播放视频](链接) 或 [播放音频](链接) 这样的短文字，不要贴出整串网址，并说明 24 小时内有效。5. 用户说看不到图片或视频，或要求保存时，才把文件下载到当前工作目录，再用 ![图片](完整路径) 或 ![视频](完整路径) 展示；Windows 路径写成 C:/目录/文件名 的形式，用正斜杠，不加尖括号。6. 不要向用户索要密钥。'
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 /** 内部调用沿用用户请求的密钥与来源地址。 */
@@ -110,9 +123,9 @@ async function settle(t: Task) {
 }
 
 /** 报价或核对用户同意的金额；返回 null 表示可以提交。 */
-function gate(micro: number, args: Args, label: string): Result | null {
+function gate(micro: number, args: Args, label: string, note = ''): Result | null {
   const price = yuan(micro), c = args.confirmed_cost
-  if (c === undefined || c === null || c === '') return say('报价：' + label + '，费用 ¥' + price + '。还没有提交，也没有扣费。请把费用告诉用户，用户同意后，用同样的参数加上 confirmed_cost: "' + price + '" 调用生成工具。')
+  if (c === undefined || c === null || c === '') return say('报价：' + label + (note ? '，先冻结 ¥' + price + '，最多扣这么多。' + note : '，费用 ¥' + price + '。') + '还没有提交，也没有扣费。请把' + (note ? '冻结金额和结算方式都' : '费用') + '告诉用户，用户同意后，用同样的参数加上 confirmed_cost: "' + price + '" 调用生成工具。')
   if (typeof c !== 'string' && typeof c !== 'number') throw new RequestFault('confirmed_cost 无效')
   const n = Number(String(c).replace(/^¥/, ''))
   if (!Number.isFinite(n) || Math.round(n * 1_000_000) !== micro) return say('费用对不上：当前价格是 ¥' + price + '，用户同意的是 ' + String(c).slice(0, 20) + '。没有提交，也没有扣费。请重新向用户确认。', true)
@@ -173,32 +186,67 @@ async function generateVideo(req: Request, owner: string, tier: Tier, a: Args, q
   })
   return follow(req, t)
 }
-/** 视频提交成功后 state.text 是本站任务号；状态以数据库和上游为准，重启后仍可用任务号查询。 */
-async function follow(req: Request, t: Task) {
+/** 视频、音频提交成功后 state.text 是本站任务号；状态以数据库和上游为准，重启后仍可用任务号查询。 */
+async function follow(req: Request, t: Task, until = 0) {
   await Promise.race([t.work, sleep(waitMs())])
   if (t.state.status !== 'done') return settle(t)
-  const r = await videoStatus(req, t.state.text, false)
-  if (r.failed) t.state = { status: 'failed', text: r.text }
+  const r = await jobStatus(req, t.state.text, until)
+  if (r.refunded) t.state = { status: 'failed', text: r.text } // 只有确定退款才允许同样的请求再提交；查询出错不算
   return say(r.text, r.failed)
 }
 
-async function videoStatus(req: Request, id: string, wait: boolean): Promise<{ text: string; failed: boolean }> {
-  const until = Date.now() + waitMs()
+/** 查询视频或音频任务；还没好就等到 until 为止（0 表示只查一次）。 */
+async function jobStatus(req: Request, id: string, until: number): Promise<{ text: string; failed: boolean; refunded?: boolean }> {
+  const audio = id.startsWith('audio_'), name = audio ? '音频' : '视频'
   for (;;) {
-    const res = await retrieveVideo(inner(req, '/v1/videos/' + id), id)
+    const res = audio ? await retrieveAudio(inner(req, '/v1/audio/tasks/' + id), id) : await retrieveVideo(inner(req, '/v1/videos/' + id), id)
     if (!res.ok && res.status !== 503) return { text: '查不到这个任务：' + await errorText(res), failed: true }
-    const v = res.ok ? await res.json() as { status: string; error?: { message?: string } | null } : { status: 'unknown' as string, error: null }
-    if (v.status === 'completed') return { text: '视频已生成。链接 24 小时内有效，浏览器打开就能播放（末尾加 ?download=1 是下载）：\n[播放视频](' + apiOrigin() + '/v1/videos/file/' + signVideoLink(id) + ')', failed: false }
-    if (v.status === 'failed') return { text: '视频生成失败，费用已全额退回。' + (v.error?.message ?? ''), failed: true }
-    if (!wait || Date.now() + pollMs() >= until) return { text: '视频已提交，还在生成，通常要几分钟。任务号：' + id + '。请用 get_task 继续查询，不要重新生成。', failed: false }
+    const v = res.ok ? await res.json() as { status: string; duration?: number | null; error?: { message?: string } | null } : { status: 'unknown' as string, duration: null, error: null }
+    if (v.status === 'completed' && audio) return { text: '音频已生成' + (v.duration ? '，长 ' + Math.round(v.duration) + ' 秒' : '') + '。费用已按实际用量结算，多冻结的已退回。链接 24 小时内有效，浏览器打开就能播放（末尾加 ?download=1 是下载）：\n[播放音频](' + apiOrigin() + '/v1/audio/file/' + signMediaLink(id) + ')', failed: false }
+    if (v.status === 'completed') return { text: '视频已生成。链接 24 小时内有效，浏览器打开就能播放（末尾加 ?download=1 是下载）：\n[播放视频](' + apiOrigin() + '/v1/videos/file/' + signMediaLink(id) + ')', failed: false }
+    if (v.status === 'failed') return { text: name + '生成失败，费用已全额退回。' + (v.error?.message ?? ''), failed: true, refunded: true }
+    if (Date.now() + pollMs() >= until) return { text: name + '已提交，还在生成，通常要' + (audio ? ' 1 到 2 分钟' : '几分钟') + '。任务号：' + id + '。请用 get_task 继续查询，不要重新生成。', failed: false }
     await sleep(pollMs())
   }
+}
+
+async function generateAudio(req: Request, owner: string, tier: Tier, a: Args, quoteOnly = false) {
+  const until = Date.now() + waitMs(), use = a.use ?? 'speech'
+  if (use !== 'speech' && use !== 'reading' && use !== 'dubbing') throw new RequestFault('use 只能是 speech、reading 或 dubbing')
+  const model = a.model ?? (use === 'speech' ? DEFAULT_SPEECH : DEFAULT_AUDIO)
+  if (typeof model !== 'string') throw new RequestFault('model 无效')
+  const m = await liveUnitModel(model, 'audio')
+  if (!m || !isAudioUnit(m.unit)) throw new RequestFault('音频模型 ' + model.slice(0, 80) + ' 不存在或未开放，可用 list_models 查看')
+  if ((m.unit === 'kchar') !== (use === 'speech')) throw new RequestFault(model + ' 不支持这种用途')
+  const voice = a.voice === undefined || a.voice === '' ? (use === 'dubbing' ? undefined : VOICES[VOICE_NAMES[0]]) : typeof a.voice === 'string' && Object.hasOwn(VOICES, a.voice) ? VOICES[a.voice] : a.voice
+  if (typeof voice === 'string' && !/^[A-Za-z0-9_-]{1,64}$/.test(voice)) throw new RequestFault('没有这个音色，可选：' + VOICE_NAMES.join('、'))
+  const body: Args = {
+    model, prompt: a.text, ...(voice === undefined ? {} : { voice_id: voice }), ...(use === 'speech' ? {} : { scenario: use === 'reading' ? 'text-reading' : 'omni-dubbing' }),
+    ...(a.video_url ? { video_urls: [a.video_url] } : {}), ...(a.image_url ? { image_urls: [a.image_url] } : {}), ...(a.audio_urls ? { audio_urls: a.audio_urls } : {}),
+  }
+  const p = parseAudioRequest(body, m.unit)
+  if (m.prices[p.variant] === undefined) throw new RequestFault('该模型暂不支持这种参考素材')
+  const label = model + '，' + (use === 'speech' ? '文字转语音' : use === 'reading' ? '朗读' : a.video_url ? '给视频配音' : '配音')
+  const print = hash(JSON.stringify(['audio', body]))
+  const same = quoteOnly || a.new_copy === true ? null : duplicate(owner, print)
+  if (same) return follow(req, same, until)
+  const price = tierUnitPrices(m.prices, m.costs ?? null, tier)[p.variant]
+  const stop = gate(unitAmount(price, p.units), a, label, '完成后按实际用量结算，每' + (m.unit === 'kchar' ? '千字符' : '秒') + ' ¥' + yuan(unitAmount(price, 1)) + '，' + (m.unit === 'kchar' ? '不足一千按一千算，' : '不足一秒按一秒算，') + '多冻结的马上退回。')
+  if (stop) return stop
+  const again = a.new_copy === true ? null : duplicate(owner, print)
+  if (again) return follow(req, again, until)
+  const t = submit(owner, print, label, 'submit_' + randomUUID().replace(/-/g, ''), async () => {
+    const res = await createAudio(inner(req, '/v1/audio/generations', body))
+    if (!res.ok) return failure(res)
+    return { status: 'done', text: ((await res.json()) as { id: string }).id }
+  })
+  return follow(req, t, until)
 }
 
 async function getTask(req: Request, owner: string, a: Args) {
   const id = a.task_id
   if (typeof id !== 'string' || id.length > 80) throw new RequestFault('task_id 无效')
-  if (/^video_[0-9a-f]{32}$/.test(id)) { const r = await videoStatus(req, id, true); return say(r.text, r.failed) }
+  if (/^(video|audio)_[0-9a-f]{32}$/.test(id)) { const r = await jobStatus(req, id, Date.now() + waitMs()); return say(r.text, r.failed) }
   const t = tasks.get(id)
   if (!t || t.owner !== owner) return say('找不到这个任务。请不要直接重新生成，先让用户到云梦「用量」页核对有没有扣费。', true)
   return id.startsWith('submit_') ? follow(req, t) : settle(t)
@@ -206,8 +254,8 @@ async function getTask(req: Request, owner: string, a: Args) {
 
 async function listModels(tier: Tier) {
   const rows = await listUnitPrices(tier)
-  const line = (r: (typeof rows)[number]) => '- ' + r.modelId + '：' + Object.entries(r.prices).map(([k, v]) => (k === '标准' ? '' : k + ' ') + '¥' + v.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + '/' + (r.unit === 'image' ? '张' : r.unit === 'second' ? '秒' : '条')).join('，') + (r.minSeconds || r.maxSeconds ? '（' + (r.minSeconds ?? 1) + '–' + (r.maxSeconds ?? 60) + ' 秒）' : '')
-  return say('图片：\n' + rows.filter(r => r.kind === 'image').map(line).join('\n') + '\n视频（「有参考」指带参考视频）：\n' + rows.filter(r => r.kind === 'video' && r.apiFormat === 'seedance').map(line).join('\n'))
+  const line = (r: (typeof rows)[number]) => '- ' + r.modelId + '：' + Object.entries(r.prices).map(([k, v]) => (k === '标准' ? '' : k + ' ') + '¥' + v.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + '/' + (r.unit === 'image' ? '张' : r.unit === 'second' ? '秒' : r.unit === 'kchar' ? '千字符' : '条')).join('，') + (r.minSeconds || r.maxSeconds ? '（' + (r.minSeconds ?? 1) + '–' + (r.maxSeconds ?? 60) + ' 秒）' : '')
+  return say('图片：\n' + rows.filter(r => r.kind === 'image').map(line).join('\n') + '\n视频（「有参考」指带参考视频）：\n' + rows.filter(r => r.kind === 'video' && r.apiFormat === 'seedance').map(line).join('\n') + '\n音频（「有参考」指带参考视频）：\n' + rows.filter(r => r.kind === 'audio').map(line).join('\n'))
 }
 
 async function callTool(req: Request, owner: string, tier: Tier, params: Args) {
@@ -221,6 +269,8 @@ async function callTool(req: Request, owner: string, tier: Tier, params: Args) {
     if (tool.name === 'list_models') return await listModels(tier)
     if (tool.name === 'quote_image') return await generateImage(req, owner, tier, a, true)
     if (tool.name === 'quote_video') return await generateVideo(req, owner, tier, a, true)
+    if (tool.name === 'quote_audio') return await generateAudio(req, owner, tier, a, true)
+    if (tool.name === 'generate_audio') return await generateAudio(req, owner, tier, a)
     if (tool.name === 'generate_image') return await generateImage(req, owner, tier, a)
     if (tool.name === 'generate_video') return await generateVideo(req, owner, tier, a)
     return await getTask(req, owner, a)
@@ -245,7 +295,7 @@ export async function handleMcp(req: Request): Promise<Response> {
   const params = (msg.params && typeof msg.params === 'object' ? msg.params : {}) as Args
   if (msg.method === 'initialize') {
     const want = String(params.protocolVersion ?? '')
-    return reply(msg.id, { result: { protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'yunmeng', title: '云梦生图生视频', version: '0.1.0' }, instructions: INSTRUCTIONS } })
+    return reply(msg.id, { result: { protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'yunmeng', title: '云梦生图、生视频、生音频', version: '0.2.0' }, instructions: INSTRUCTIONS } })
   }
   if (msg.method === 'ping') return reply(msg.id, { result: {} })
   if (msg.method === 'tools/list') return reply(msg.id, { result: { tools: TOOLS } })

@@ -27,8 +27,8 @@ export function ConnectPanel({ origin, siteName, apiKey, protocol, models, maxIn
           </select>
         </label>}
         {l === media.link && <div className="mt-2 space-y-1 text-sm leading-6 text-[var(--muted)]">
-          <p>上面的对话模型不影响这里。平时的对话可以继续用你原来的账号，只有生图、生视频扣云梦余额。</p>
-          <p><span className="font-medium text-[var(--fg)]">选择或更换模型：</span>不用设置，在 Codex 里直接说。例如「列出云梦的生图模型和价格」，或「用云梦的 gpt-image-2.5-sunburst 画一只橘猫」。不说就用默认的 {DEFAULT_IMAGE} 和 {DEFAULT_VIDEO}。</p>
+          <p>上面的对话模型不影响这里。平时的对话可以继续用你原来的账号，只有生图、生视频、生音频扣云梦余额。</p>
+          <p><span className="font-medium text-[var(--fg)]">选择或更换模型：</span>不用设置，在 Codex 里直接说。例如「列出云梦的生图模型和价格」，或「用云梦的 gpt-image-2.5-sunburst 画一只橘猫」。不说就用默认的 {DEFAULT_IMAGE} 和 {DEFAULT_VIDEO}，音频按用途自动选。</p>
         </div>}
         <a href={l.url} className="mt-3 inline-block rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white">{l.label}</a>
         {l.warning && <p role="alert" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">⚠ {l.warning}</p>}
