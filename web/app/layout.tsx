@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: `${site.name} — ${site.tagline}`,
     description: site.description,
-    url: site.url,
+    // 不写 url：社交软件会用实际分享的地址，子页面和邀请链接才不会被显示成首页
     siteName: site.name,
     type: 'website',
   },

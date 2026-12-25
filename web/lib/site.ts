@@ -1,8 +1,8 @@
-/** 国内开发站配置；不引用海外生产域名或邮箱。 */
+/** 国内站配置；不引用海外生产域名或邮箱。 */
 export const site={
  name:'云梦API',tagline:'统一模型入口 · 人民币计价',
  description:'云梦API 统一模型入口，人民币计价，兼容 OpenAI 与 Anthropic 接口。',
- domain:'localhost',url:'http://localhost:3000',apiBaseUrl:'http://localhost:3000',
+ domain:'yunmengapi.com',url:'https://yunmengapi.com',apiBaseUrl:'http://localhost:3000',
  supportEmail:'support@yunmengapi.com',legalEntity:'云梦API',
  nav:[{label:'模型价格',href:'/pricing'},{label:'接入说明',href:'/docs'},{label:'服务状态',href:'/status'}],
  legalNav:[] as {label:string;href:string}[],
