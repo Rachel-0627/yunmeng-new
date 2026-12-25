@@ -210,11 +210,13 @@ async function main() {
         s = await shot('4K', [[1254, 1254]], 3); assert.equal(s.paid, 200_000, '少出又降档')
         s = await shot('1K', [[2880, 2880]]); assert.equal(s.paid, 200_000, '不会多收')
       }
-      // 代理档用户降档：按代理价的低档收（0.2 × 80%）
+      // 高级会员降档：按会员价的低档收
       const oldRef = process.env.YUNMENG_REFERRAL; process.env.YUNMENG_REFERRAL = 'on'
+      await db.insert(S.memberPrices).values([['1K', '0.2', '0.16'], ['2K', '0.3', '0.24'], ['4K', '0.4', '0.32']].map(([variant, standard, agent]) => ({ modelId: RES, variant, standard, agent, standardBps: 1000, agentBps: 2000, actorId: admin.id })))
       await db.update(S.users).set({ priceTier: 'agent' }).where(eq(S.users.id, admin.id))
       try { assert.equal((await shot('4K', [[2880, 2880]])).paid, 320_000); assert.equal((await shot('4K', [[1254, 1254]])).paid, 160_000) } finally {
         await db.update(S.users).set({ priceTier: 'standard' }).where(eq(S.users.id, admin.id))
+        await db.delete(S.memberPrices).where(eq(S.memberPrices.modelId, RES))
         if (oldRef === undefined) delete process.env.YUNMENG_REFERRAL; else process.env.YUNMENG_REFERRAL = oldRef
       }
       // 图片取不回来（没开本站存储）：按下单档位收

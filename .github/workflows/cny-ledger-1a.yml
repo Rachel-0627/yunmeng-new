@@ -112,6 +112,8 @@ jobs:
         run: npm exec -- tsx --conditions=react-server ops/verify-image-resolution.ts
       - name: Tier prices, referral commission, withdrawals and applications
         run: npm exec -- tsx --conditions=react-server ops/verify-partner-db.ts
+      - name: Member price import
+        run: npm exec -- tsx --conditions=react-server ops/verify-member-prices-db.ts
       - name: Codex 生图生视频工具（MCP）验收
         run: npm exec -- tsx --conditions=react-server ops/verify-mcp-db.ts
       - name: Generated media storage

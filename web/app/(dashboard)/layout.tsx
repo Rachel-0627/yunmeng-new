@@ -14,11 +14,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  // 渠道不参与邀请；通过邀请注册的用户不显示代理/渠道入口
-  const earn = partnerEnabled() ? [
-    ...(user.priceTier !== 'channel' ? [{ href: '/dashboard/referral', label: '邀请返佣' }] : []),
-    ...(!user.invitedBy ? [{ href: '/dashboard/partner', label: user.priceTier === 'standard' ? '成为代理 / 渠道' : '代理与渠道' }] : []),
-  ] : []
+  // 企业合作不参加邀请；会员升级在「个人中心」里
+  const earn = partnerEnabled() && user.priceTier !== 'channel' ? [{ href: '/dashboard/referral', label: '邀请返佣' }] : []
   const groups: NavGroup[] = [
     {
       items: [

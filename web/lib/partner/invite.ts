@@ -1,6 +1,6 @@
-/** 邀请码与邀请关系。关系只在注册时绑定一次；被邀请人之后不能申请代理/渠道。 */
+/** 邀请码与邀请关系。关系只在注册时绑定一次；被邀请人之后不能自己申请升级。 */
 import { createHmac, randomBytes } from 'node:crypto'
-import { and, eq, isNull, or } from 'drizzle-orm'
+import { and, eq, isNull, or, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { users, commissions } from '../db/schema'
 import { partnerEnabled } from '../pricing/tiers'
@@ -26,7 +26,7 @@ export async function ensureInviteCode(user: { id: string; inviteCode: string | 
   }
   throw new Error('邀请码生成失败，请重试')
 }
-/** 邀请码对应的可用邀请人；渠道不参与邀请。 */
+/** 邀请码对应的可用邀请人；企业合作不参与邀请。 */
 export async function findInviter(code: string | null | undefined) {
   const c = partnerEnabled() && code ? normalizeInvite(code) : null
   if (!c) return null
@@ -54,10 +54,12 @@ export async function reviewReferral(inviteeId: string, ok: boolean, actorId: st
     await assertAdmin(tx, actorId)
     const [invitee] = await tx.select({ invitedBy: users.invitedBy }).from(users).where(eq(users.id, inviteeId))
     if (!invitee?.invitedBy) throw new Error('该用户没有邀请人')
-    // 与 releaseCommissions 使用同一把锁，避免一边入账一边取消
+    // 与每月结算使用同一把锁，避免一边入账一边取消
     await tx.select({ id: users.id }).from(users).where(eq(users.id, invitee.invitedBy)).for('update')
+    const [current] = await tx.select({ status: users.referralStatus }).from(users).where(eq(users.id, inviteeId))
+    if (current.status === 'blocked') throw new Error('已判定作弊，不能再改')
     await tx.update(users).set({ referralStatus: ok ? 'ok' : 'blocked' }).where(eq(users.id, inviteeId))
     if (ok) return 0
-    return (await tx.update(commissions).set({ status: 'reversed' }).where(and(eq(commissions.inviteeId, inviteeId), eq(commissions.status, 'pending'))).returning({ id: commissions.requestId })).length
+    return (await tx.update(commissions).set({ status: 'reversed', reason: 'cheat', reversedMicroCny: sql`${commissions.amountMicroCny}` }).where(and(eq(commissions.inviteeId, inviteeId), eq(commissions.status, 'pending'))).returning({ id: commissions.requestId })).length
   })
 }

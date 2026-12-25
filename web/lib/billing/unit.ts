@@ -9,7 +9,8 @@ import { users, creditLedger, requestBudgets } from '../db/schema'
 import { unitModels, unitCharges, type UnitUpstream } from '../db/schema-unit'
 import { normalizeRate } from '../pricing/cny'
 import { effectiveTier, tierRate, tierUnitPrices, type Tier } from '../pricing/tiers'
-import { commissionInviter, recordCommission } from '../partner/commission'
+import { allRates, ratesFor } from '../pricing/member-prices'
+import { recordCommission } from '../partner/commission'
 import { egressGrants } from '../gateway/egress'
 import { isCredentialRef } from '../gateway/credentials'
 import { validRefLimits } from '../gateway/video-seedance'
@@ -86,12 +87,16 @@ export async function liveUnitModels() {
 /** 在售按次模型的价格与时长范围（按用户档位；MCP 工具展示用，不含成本和上游信息）。 */
 export async function listUnitPrices(tier: Tier = 'standard') {
   const rows = await db.select().from(unitModels).where(eq(unitModels.status, 'live')).orderBy(unitModels.modelId)
-  return rows.filter(r => LIVE_KINDS.has(r.kind) && r.upstream).map(r => ({ modelId: r.modelId, kind: r.kind, unit: r.unit, prices: tierUnitPrices(r.prices, r.costs ?? null, tier), apiFormat: r.upstream!.apiFormat ?? 'openai', minSeconds: r.upstream!.minSeconds, maxSeconds: r.upstream!.maxSeconds }))
+  const rates = tier === 'standard' ? null : await allRates()
+  return rows.filter(r => LIVE_KINDS.has(r.kind) && r.upstream).map(r => ({ modelId: r.modelId, kind: r.kind, unit: r.unit, prices: tierUnitPrices(r.prices, r.costs ?? null, rates?.get(r.modelId) ?? {}, tier), apiFormat: r.upstream!.apiFormat ?? 'openai', minSeconds: r.upstream!.minSeconds, maxSeconds: r.upstream!.maxSeconds }))
 }
 export async function liveUnitModel(modelId: string, kind: string) {
   const [m] = await db.select().from(unitModels).where(and(eq(unitModels.modelId, modelId), eq(unitModels.status, 'live'), eq(unitModels.kind, kind)))
   return m ?? null
 }
+
+/** 某一档用户在这个按次模型上的价格（报价用，和 holdUnits 的扣费一致）。 */
+export const unitPricesFor = async (m: { modelId: string; prices: Record<string, string>; costs: Record<string, string> | null }, tier: Tier) => tierUnitPrices(m.prices, m.costs ?? null, await ratesFor(m.modelId, tier), tier)
 
 /** 预扣：用户锁内校验在售版本与可用余额（含 Token 请求预占），写待结算记录与负流水。 */
 export async function holdUnits(input: { requestId: string; userId: string; keyId: string; modelId: string; version: number; variant: string; units: number }) {
@@ -102,19 +107,18 @@ export async function holdUnits(input: { requestId: string; userId: string; keyI
     if (!m || m.status !== 'live' || m.version !== input.version) throw new Error('模型已下架或价格已变化')
     const standard = m.prices[input.variant], cost = m.costs?.[input.variant]
     if (standard === undefined || cost === undefined) throw new Error('规格未定价')
-    const tier = effectiveTier(user), rate = tier === 'standard' ? standard : tierRate(standard, cost, tier)
+    const tier = effectiveTier(user), rate = tier === 'standard' ? standard : tierRate(standard, cost, (await ratesFor(m.modelId, tier, tx))[input.variant], tier)
     const amount = unitAmount(rate, input.units)
-    const agentHeldMicroCny = tier === 'standard' && await commissionInviter(tx, user) ? unitAmount(tierRate(standard, cost, 'agent'), input.units) : null
     const [balance] = await tx.select({ total: sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)` }).from(creditLedger).where(eq(creditLedger.userId, input.userId))
     const [held] = await tx.select({ total: sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)` }).from(requestBudgets).where(and(eq(requestBudgets.userId, input.userId), inArray(requestBudgets.status, heldStates)))
     if (BigInt(balance.total) - BigInt(held.total) < BigInt(amount)) throw new Error('可用余额不足')
-    await tx.insert(unitCharges).values({ ...input, heldMicroCny: amount, agentHeldMicroCny, upstreamRoute: m.upstream ?? null })
+    await tx.insert(unitCharges).values({ ...input, heldMicroCny: amount, priceTier: tier, upstreamRoute: m.upstream ?? null })
     if (amount > 0) await tx.insert(creditLedger).values({ userId: input.userId, deltaMicroCny: -amount, type: 'usage', refType: 'unit_request', refId: input.requestId, note: input.modelId + ' × ' + input.units })
     return { amount, rate, cost, upstream: m.upstream }
   })
 }
 /** 实际规格低于下单规格时的应收金额（微元）；只会少收，不会多收。 */
-export type LowerCharge = { revenueMicroCny: number; agentMicroCny: number }
+export type LowerCharge = { revenueMicroCny: number }
 async function finish(requestId: string, actual: number | null, status: 'settled' | 'refunded' | 'review', reason: string, lower?: LowerCharge) {
   return db.transaction(async tx => {
     const [c] = await tx.select().from(unitCharges).where(eq(unitCharges.requestId, requestId)).for('update')
@@ -126,15 +130,15 @@ async function finish(requestId: string, actual: number | null, status: 'settled
     const units = status === 'refunded' ? 0 : actual!
     if (!Number.isSafeInteger(units) || units < 0 || units > c.units) throw new Error('实际单位数无效')
     const full = units === 0 ? 0 : Math.min(c.heldMicroCny, Math.round(c.heldMicroCny * units / c.units))
-    if (lower && ![lower.revenueMicroCny, lower.agentMicroCny].every(v => Number.isSafeInteger(v) && v >= 0)) throw new Error('实际金额无效')
+    if (lower && !(Number.isSafeInteger(lower.revenueMicroCny) && lower.revenueMicroCny >= 0)) throw new Error('实际金额无效')
     const revenue = lower ? Math.min(full, lower.revenueMicroCny) : full
     const costRate = m?.costs?.[c.variant]
     const cost = units === 0 || !costRate ? 0 : unitAmount(costRate, units)
     const refund = c.heldMicroCny - revenue
     if (refund > 0) await tx.insert(creditLedger).values({ userId: c.userId, deltaMicroCny: refund, type: 'refund', refType: 'unit_request', refId: requestId, note: reason.slice(0, 80) })
     await tx.update(unitCharges).set({ status: units === 0 ? 'refunded' : 'settled', revenueMicroCny: revenue, costMicroCny: cost, units: units || c.units, reason, updatedAt: new Date() }).where(eq(unitCharges.requestId, requestId))
-    // 按下单时锁定的代理价算差价；全额退款不产生佣金
-    if (revenue > 0 && c.agentHeldMicroCny !== null && user) await recordCommission(tx, user, { requestId, modelId: c.modelId, revenueMicroCny: revenue, costMicroCny: cost, agentMicroCny: Math.min(Math.ceil(c.agentHeldMicroCny * units / c.units), lower?.agentMicroCny ?? Infinity) })
+    // 全额退款也记一行「没有佣金」，后台能查到原因
+    if (user?.invitedBy) await recordCommission(tx, user, { requestId, modelId: c.modelId, paidTier: c.priceTier as Tier, revenueMicroCny: revenue, items: revenue > 0 ? [{ item: c.variant, qty: units, revenue, cost }] : [] })
     return units === 0 ? 'refunded' : 'settled'
   })
 }

@@ -4,11 +4,22 @@ import { db } from '../db'
 import { creditLedger, usageDaily, users, apiKeys, models, requestBudgets, budgetReviews } from '../db/schema'
 import { usageCharges, modelPriceHistory } from '../db/schema-price-history'
 import { quoteCny, chargeMicroCny, normalizePrices, type PriceSnapshot } from '../pricing/cny'
-import { tierPrices } from '../pricing/tiers'
-import { recordCommission } from '../partner/commission'
+import { recordCommission, type ChargeItem } from '../partner/commission'
 import { heldStates, sameSnapshot } from './budget'
 import { assertReviewable,validateReviewProof,type ReviewProof } from './review-policy'
 import type { TokenUsage } from './usage'
+
+/**
+ * 每类 Token 的收入与成本，算佣金用。GPT 超长请求上游整单加价（输入和缓存 2 倍、输出 1.5 倍），
+ * 账面成本不含这部分，这里按真实成本算，避免多发佣金。
+ */
+export function chargeItems(snapshot: PriceSnapshot, usage: TokenUsage, long: boolean): ChargeItem[] {
+  const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  return (['input', 'cacheRead', 'cacheWrite', 'output'] as const).filter(k => usage[k] > 0).map(k => {
+    const only = { ...zero, [k]: usage[k] }, cost = chargeMicroCny(snapshot.cost, only)
+    return { item: k, qty: usage[k], revenue: chargeMicroCny(snapshot.prices, only), cost: long ? Math.ceil(cost * (k === 'output' ? 1.5 : 2)) : cost }
+  })
+}
 
 export type MeterContext = { userId: string; keyId: string; requestedModel: string }
 /** 旧代理入口保留兼容，但严禁旧 USD 计费。 */
@@ -67,8 +78,7 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
     if (!Number.isSafeInteger(Number(balance.total)) || (!overdraftOk && BigInt(balance.total)-BigInt(held.total)+BigInt(own)<BigInt(amount.revenueMicroCny))) throw new Error('余额不足')
     await tx.insert(usageCharges).values({ requestId: ctx.requestId, userId: ctx.userId, keyId: ctx.keyId, modelId: ctx.requestedModel, priceVersion: ctx.snapshot.version, snapshot: ctx.snapshot, tokens: usage, ...amount })
     if (amount.revenueMicroCny > 0) await tx.insert(creditLedger).values({ userId: ctx.userId, deltaMicroCny: -amount.revenueMicroCny, type: 'usage', refType: 'request', refId: ctx.requestId, note: ctx.requestedModel })
-    // 有邀请人的标准价用户：直接邀请人拿「标准价 − 代理价」的差价
-    if (user.invitedBy && !ctx.snapshot.tier && amount.revenueMicroCny > 0) await recordCommission(tx, user, { requestId: ctx.requestId, modelId: ctx.requestedModel, ...amount, agentMicroCny: chargeMicroCny(tierPrices(ctx.snapshot.prices, ctx.snapshot.cost, 'agent'), usage) })
+    if (user.invitedBy && amount.revenueMicroCny > 0) await recordCommission(tx, user, { requestId: ctx.requestId, modelId: ctx.requestedModel, paidTier: ctx.snapshot.tier ?? 'standard', revenueMicroCny: amount.revenueMicroCny, items: chargeItems(ctx.snapshot, usage, long) })
     const day = new Date().toISOString().slice(0, 10)
     await tx.insert(usageDaily).values({ userId: ctx.userId, day, model: ctx.requestedModel, requests: 1, inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, ...amount }).onConflictDoUpdate({
       target: [usageDaily.userId, usageDaily.day, usageDaily.model],

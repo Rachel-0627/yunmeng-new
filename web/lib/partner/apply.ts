@@ -1,31 +1,30 @@
 /**
- * 代理/渠道：没有邀请人的用户提交申请 → 管理员通过后生成兑换码（只有申请人本人能用，30 天有效）→ 本人兑换后生效。
- * 通过邀请链接注册的用户不能申请，也不能兑换。
+ * 会员升级（高级会员 agent、企业合作 channel）：没有邀请人的用户提交申请 → 管理员通过后生成兑换码（只有申请人本人能用，30 天有效）→ 本人兑换后生效。
+ * 通过邀请注册的用户不能自己申请，也不能兑换；管理员可以把任何人直接设为企业合作。
  */
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '../db'
 import { users, tierApplications } from '../db/schema'
 import { generateCode, normalizeCode } from '../billing/redeem'
-import { partnerEnabled } from '../pricing/tiers'
+import { MEMBER_LABEL, partnerEnabled } from '../pricing/tiers'
 import { assertAdmin } from './admin'
 
 const CODE_DAYS = 30
 export type PartnerTier = 'agent' | 'channel'
-export const PARTNER_LABEL: Record<PartnerTier, string> = { agent: '代理', channel: '渠道' }
 type Applicant = { invitedBy: string | null; priceTier: string; status: string }
 /** 能否申请；返回不能的原因。 */
 export function applyIssue(user: Applicant, tier: PartnerTier): string | null {
   if (!partnerEnabled()) return '暂未开放'
   if (user.status !== 'active') return '账号不可用'
-  if (user.invitedBy) return '通过邀请注册的账号不能申请代理或渠道'
-  if (user.priceTier === 'channel' || user.priceTier === tier) return '你已经是' + PARTNER_LABEL[user.priceTier as PartnerTier]
+  if (user.invitedBy) return '通过邀请注册的账号不能申请升级'
+  if (user.priceTier === 'channel' || user.priceTier === tier) return '你已经是' + MEMBER_LABEL[user.priceTier as PartnerTier]
   return null
 }
 const isTier = (t: string): t is PartnerTier => t === 'agent' || t === 'channel'
 
 export async function submitApplication(userId: string, input: { tier: string; contact: string; detail: string }) {
   const contact = input.contact.trim(), detail = input.detail.trim(), tier = input.tier
-  if (!isTier(tier)) throw new Error('请选择代理或渠道')
+  if (!isTier(tier)) throw new Error('请选择要申请的等级')
   if (!contact || contact.length > 100) throw new Error('请填写微信号或手机号')
   if (detail.length < 5 || detail.length > 500) throw new Error('请简单介绍你的客户或用途（5–500 字）')
   return db.transaction(async tx => {
@@ -63,15 +62,25 @@ export async function redeemTierCode(userId: string, input: string) {
     const tier = a.tier as PartnerTier
     const issue = applyIssue(user, tier); if (issue) throw new Error(issue)
     await tx.update(tierApplications).set({ status: 'redeemed', redeemedAt: new Date() }).where(eq(tierApplications.id, a.id))
-    await tx.update(users).set({ priceTier: tier, updatedAt: new Date() }).where(eq(users.id, userId))
+    await tx.update(users).set({ priceTier: tier, tierSince: new Date(), updatedAt: new Date() }).where(eq(users.id, userId))
     return tier
   })
 }
-/** 管理员取消代理/渠道身份，之后的请求按标准售价。 */
-export async function resetTier(userId: string, actorId: string) {
+/** 管理员直接改等级：取消升级（standard），或把大客户设为企业合作（channel）。只影响之后的请求。 */
+export async function setTier(userId: string, tier: 'standard' | 'channel', actorId: string) {
   return db.transaction(async tx => {
     await assertAdmin(tx, actorId)
-    await tx.update(users).set({ priceTier: 'standard', updatedAt: new Date() }).where(eq(users.id, userId))
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('update')
+    if (!user) throw new Error('账号不存在')
+    if (user.priceTier === tier) throw new Error('对方已经是' + MEMBER_LABEL[tier])
+    await tx.update(users).set({ priceTier: tier, tierSince: tier === 'standard' ? null : new Date(), updatedAt: new Date() }).where(eq(users.id, userId))
+  })
+}
+/** 暂停或恢复给某个邀请人发放佣金；佣金照常记账。 */
+export async function setCommissionPaused(userId: string, paused: boolean, actorId: string) {
+  return db.transaction(async tx => {
+    await assertAdmin(tx, actorId)
+    await tx.update(users).set({ commissionPausedAt: paused ? new Date() : null }).where(eq(users.id, userId))
   })
 }
 export const latestApplication = async (userId: string) => (await db.select().from(tierApplications).where(eq(tierApplications.userId, userId)).orderBy(desc(tierApplications.createdAt)).limit(1))[0] ?? null

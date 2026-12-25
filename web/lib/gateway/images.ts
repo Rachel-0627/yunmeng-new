@@ -21,8 +21,8 @@ import { liveGatewayEnabled } from './route-types'
 import { gatewayError, readBody, upstreamMessage } from './gateway'
 import { NO_USAGE_STATUSES } from './budget'
 import { RequestFault } from './nonstream-request'
-import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, recordUnitUsage, unitAmount, type LowerCharge } from '../billing/unit'
-import { effectiveTier, tierUnitPrices } from '../pricing/tiers'
+import { liveUnitModel, holdUnits, settleUnits, refundUnits, reviewUnits, unitRouteConfig, recordUnitUsage, unitAmount, unitPricesFor, type LowerCharge } from '../billing/unit'
+import { effectiveTier } from '../pricing/tiers'
 
 const MAX_REQUEST_BYTES = 256 * 1024
 const MAX_RESPONSE_BYTES = 96 * 1024 * 1024
@@ -71,16 +71,15 @@ export function upstreamPayload(prices: Record<string, string>, payload: Record<
   return r && 'size' in r ? { ...payload, size: r.size } : payload
 }
 /** 读每张图的真实像素，达不到下单档位的按实际档位算；全部达标返回 undefined（按原价结算）。 */
-async function lowerCharge(data: unknown[], prices: Record<string, string>, costs: Record<string, string> | null, ordered: Resolution, user: { priceTier: string }): Promise<LowerCharge | undefined> {
+async function lowerCharge(data: unknown[], m: { modelId: string; prices: Record<string, string>; costs: Record<string, string> | null }, ordered: Resolution, user: { priceTier: string }): Promise<LowerCharge | undefined> {
   const billed = await Promise.all(data.map(async item => {
     const it = item as { url?: unknown; b64_json?: unknown } | null
     const head = typeof it?.b64_json === 'string' ? Buffer.from(it.b64_json.replace(/^data:[^,]{0,80},/, ''), 'base64') : typeof it?.url === 'string' ? await storedImageHead(it.url) : null
-    return billedResolution(prices, ordered, head && imageDimensions(head))
+    return billedResolution(m.prices, ordered, head && imageDimensions(head))
   }))
   if (billed.every(r => r === ordered)) return undefined
-  const mine = tierUnitPrices(prices, costs, effectiveTier(user)), agent = tierUnitPrices(prices, costs, 'agent')
-  const sum = (rates: Record<string, string>) => billed.reduce((t, r) => t + unitAmount(rates[r], 1), 0)
-  return { revenueMicroCny: sum(mine), agentMicroCny: sum(agent) }
+  const mine = await unitPricesFor(m, effectiveTier(user))
+  return { revenueMicroCny: billed.reduce((t, r) => t + unitAmount(mine[r], 1), 0) }
 }
 
 /** 按次接口共用：IP 限流 → Key 鉴权（错误 Key 按 IP 限流）→ Key 限流 → 真实开关。 */
@@ -167,7 +166,7 @@ export async function handleImages(req: Request): Promise<Response> {
     let lower: LowerCharge | undefined
     if (check) {
       await store()
-      try { lower = await lowerCharge(data as unknown[], model.prices, model.costs ?? null, variant as Resolution, user) } catch (e) { logger.error('生图像素核对失败，按下单档位收费', { requestId, detail: e instanceof Error ? e.message.slice(0, 160) : 'unknown' }) }
+      try { lower = await lowerCharge(data as unknown[], { ...model, costs: model.costs ?? null }, variant as Resolution, user) } catch (e) { logger.error('生图像素核对失败，按下单档位收费', { requestId, detail: e instanceof Error ? e.message.slice(0, 160) : 'unknown' }) }
       if (lower) logger.error('生图实际分辨率低于下单档位，已少收', { requestId, model: model.modelId, variant })
     }
     // 先结算后交付：少出的张数立即退差，0 张全额退款。

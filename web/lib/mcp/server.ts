@@ -23,8 +23,8 @@ import { createAudio, retrieveAudio } from '../gateway/audio'
 import { isAudioUnit, parseAudioRequest } from '../gateway/audio-request'
 import { heldSeconds, secondsRangeError } from '../gateway/video-request'
 import { parseSeedanceRequest, refLimitError } from '../gateway/video-seedance'
-import { liveUnitModel, listUnitPrices, unitAmount } from '../billing/unit'
-import { effectiveTier, tierUnitPrices, type Tier } from '../pricing/tiers'
+import { liveUnitModel, listUnitPrices, unitAmount, unitPricesFor } from '../billing/unit'
+import { effectiveTier, type Tier } from '../pricing/tiers'
 import { DEFAULT_AUDIO, DEFAULT_IMAGE, DEFAULT_SPEECH, DEFAULT_VIDEO, VOICES } from './defaults'
 import { signMediaLink } from './media-link'
 import { previewImages, type PreviewContent } from './preview'
@@ -140,7 +140,7 @@ async function generateImage(req: Request, owner: string, tier: Tier, a: Args, q
   const print = hash(JSON.stringify(['image', body]))
   const same = quoteOnly || a.new_copy === true ? null : duplicate(owner, print)
   if (same) return settle(same)
-  const stop = gate(unitAmount(tierUnitPrices(m.prices, m.costs ?? null, tier)[variant], p.n), a, label)
+  const stop = gate(unitAmount((await unitPricesFor({ ...m, costs: m.costs ?? null }, tier))[variant], p.n), a, label)
   if (stop) return stop
   const again = a.new_copy === true ? null : duplicate(owner, print) // 查价期间可能已有相同请求提交
   if (again) return settle(again)
@@ -175,7 +175,7 @@ async function generateVideo(req: Request, owner: string, tier: Tier, a: Args, q
   const print = hash(JSON.stringify(['video', body]))
   const same = quoteOnly || a.new_copy === true ? null : duplicate(owner, print)
   if (same) return follow(req, same)
-  const stop = gate(unitAmount(tierUnitPrices(m.prices, m.costs ?? null, tier)[variant], m.unit === 'second' ? heldSeconds(p.seconds, variant) : 1), a, label)
+  const stop = gate(unitAmount((await unitPricesFor({ ...m, costs: m.costs ?? null }, tier))[variant], m.unit === 'second' ? heldSeconds(p.seconds, variant) : 1), a, label)
   if (stop) return stop
   const again = a.new_copy === true ? null : duplicate(owner, print)
   if (again) return follow(req, again)
@@ -230,7 +230,7 @@ async function generateAudio(req: Request, owner: string, tier: Tier, a: Args, q
   const print = hash(JSON.stringify(['audio', body]))
   const same = quoteOnly || a.new_copy === true ? null : duplicate(owner, print)
   if (same) return follow(req, same, until)
-  const price = tierUnitPrices(m.prices, m.costs ?? null, tier)[p.variant]
+  const price = (await unitPricesFor({ ...m, costs: m.costs ?? null }, tier))[p.variant]
   const stop = gate(unitAmount(price, p.units), a, label, '完成后按实际用量结算，每' + (m.unit === 'kchar' ? '千字符' : '秒') + ' ¥' + yuan(unitAmount(price, 1)) + '，' + (m.unit === 'kchar' ? '不足一千按一千算，' : '不足一秒按一秒算，') + '多冻结的马上退回。')
   if (stop) return stop
   const again = a.new_copy === true ? null : duplicate(owner, print)

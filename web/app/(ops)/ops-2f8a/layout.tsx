@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { opsAccessState } from '@/lib/auth/ops'
+import { OpsNav } from '@/components/ops/ops-nav'
 
 const NAV = [
   { href: '/ops-2f8a', label: '总览' },
@@ -11,8 +12,8 @@ const NAV = [
   { href: '/ops-2f8a/pricing', label: '人民币定价' },
   { href: '/ops-2f8a/units', label: '按张/按秒' },
   { href: '/ops-2f8a/cards', label: '卡密' },
-  { href: '/ops-2f8a/tiers', label: '三档价格' },
-  { href: '/ops-2f8a/partners', label: '代理与提现' },
+  { href: '/ops-2f8a/tiers', label: '会员价格' },
+  { href: '/ops-2f8a/partners', label: '会员与佣金' },
   { href: '/ops-2f8a/users', label: '用户' },
 ]
 
@@ -57,17 +58,7 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
             ← 回控制台
           </Link>
         </div>
-        <nav className="mx-auto flex flex-wrap max-w-6xl gap-6 px-5">
-          {NAV.map((n) => (
-            <Link
-              key={n.href}
-              href={n.href}
-              className="-mb-px border-b-2 border-transparent py-2.5 text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--fg)]"
-            >
-              {n.label}
-            </Link>
-          ))}
-        </nav>
+        <OpsNav items={NAV} />
       </header>
       {children}
     </div>

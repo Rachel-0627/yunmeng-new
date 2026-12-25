@@ -32,6 +32,10 @@ export const users = pgTable(
     role: text('role').notNull().default('user'),
     /** 价格档位：standard | agent | channel，见 lib/pricing/tiers.ts */
     priceTier: text('price_tier').notNull().default('standard'),
+    /** 成为当前等级的时间；一直是标准会员则为空 */
+    tierSince: timestamp('tier_since', { withTimezone: true }),
+    /** 管理员暂停发放这个人的邀请佣金；清空即恢复 */
+    commissionPausedAt: timestamp('commission_paused_at', { withTimezone: true }),
     inviteCode: text('invite_code'),                // 首次打开邀请页时生成
     invitedBy: uuid('invited_by'),                  // 注册时绑定，之后不变
     /** 邀请关系：ok | flagged(同一网络，待人工确认) | blocked(作弊，不再返佣) */
@@ -198,3 +202,6 @@ export { redeemBatches, redeemCodes } from './schema-redeem'
 export { unitModels, unitCharges } from './schema-unit'
 // 三档价格与邀请返佣
 export { commissions, withdrawals, tierApplications } from './schema-partner'
+
+// ── 会员价格、每月结算、补退 ──
+export { memberPrices, memberPriceBatches, memberSettings, commissionSettlements, settlementRuns, chargeRefunds } from './schema-member'

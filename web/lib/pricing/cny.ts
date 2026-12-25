@@ -3,7 +3,7 @@ export type CnyPrices = { input: string; output: string; cacheRead: string | nul
 export type PriceSnapshot = {
   modelId: string; version: number; prices: CnyPrices;
   maxPromptTokens: number | null; costGroup: string; cost: CnyPrices;
-  /** 仅代理/渠道有：prices 是该档位的价格，standard 是当时的标准售价（与价格历史核对用）。 */
+  /** 仅高级会员/企业合作有：prices 是该档位的价格，standard 是当时的标准售价（与价格历史核对用）。 */
   tier?: 'agent' | 'channel'; standard?: CnyPrices;
 }
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }

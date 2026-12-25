@@ -35,7 +35,9 @@ export const unitCharges = pgTable('unit_charges', {
   variant: text('variant').notNull(),
   units: integer('units').notNull(),
   heldMicroCny: bigint('held_micro_cny', { mode: 'number' }).notNull(),
-  /** 同样的单位数按代理价是多少；只有会产生佣金的请求才记（下单时锁定，见 lib/partner/commission.ts）。 */
+  /** 下单时按哪一档价格收费（standard | agent | channel）；只有标准价的消费会产生佣金。 */
+  priceTier: text('price_tier').notNull().default('standard'),
+  /** 已停用：旧的差价算法用过，留着以便回退到旧版本。 */
   agentHeldMicroCny: bigint('agent_held_micro_cny', { mode: 'number' }),
   revenueMicroCny: bigint('revenue_micro_cny', { mode: 'number' }),
   costMicroCny: bigint('cost_micro_cny', { mode: 'number' }),

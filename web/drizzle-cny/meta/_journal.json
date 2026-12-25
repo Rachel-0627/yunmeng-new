@@ -43,6 +43,13 @@
       "when": 1798187104618,
       "tag": "0005_member_center",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798188682780,
+      "tag": "0006_member_tiers",
+      "breakpoints": true
     }
   ]
 }

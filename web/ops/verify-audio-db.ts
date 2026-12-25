@@ -164,10 +164,12 @@ async function main() {
     await A.reconcileAudioJobs(50)
     assert.equal((await U.findCharge(j.rid))!.status, 'settled'); assert.equal((await U.findCharge(late.rid))!.status, 'review')
 
-    // ── 代理价：0.1155 × 80% 低于进货价 × 1.2，取 0.099 ──
+    // ── 高级会员：按导入的会员价收 ──
     const oldRef = process.env.YUNMENG_REFERRAL; process.env.YUNMENG_REFERRAL = 'on'
     await db.update(S.users).set({ priceTier: 'agent' }).where(eq(S.users.id, admin.id))
-    try { b = await bal(); await submit(tts); assert.equal(b - await bal(), 99_000) } finally { if (oldRef === undefined) delete process.env.YUNMENG_REFERRAL; else process.env.YUNMENG_REFERRAL = oldRef }
+    const [ttsRow] = await db.select().from(S.unitModels).where(eq(S.unitModels.modelId, TTS)), [variant, standard] = Object.entries(ttsRow.prices)[0]
+    await db.insert(S.memberPrices).values({ modelId: TTS, variant, standard, agent: '0.099', standardBps: 1000, agentBps: 2000, actorId: admin.id })
+    try { b = await bal(); await submit(tts); assert.equal(b - await bal(), 99_000) } finally { await db.delete(S.memberPrices).where(eq(S.memberPrices.modelId, TTS)); if (oldRef === undefined) delete process.env.YUNMENG_REFERRAL; else process.env.YUNMENG_REFERRAL = oldRef }
     assert.ok((await U.liveUnitModels()).some(m => m.id === TTS))
     console.log('音频：参数、预扣、按秒/按千字符结算、退款、核对、越权、下载保存、补查、导入、代理价 通过')
   } finally {

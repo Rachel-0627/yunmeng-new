@@ -4,6 +4,7 @@ import { db } from '../db'
 import { users,apiKeys,models,creditLedger,requestBudgets,usageCharges,modelPublishChecks,modelRoutes,productGroupSettings } from '../db/schema'
 import { normalizePrices,type PriceSnapshot } from '../pricing/cny'
 import { effectiveTier,tierSnapshot } from '../pricing/tiers'
+import { ratesFor } from '../pricing/member-prices'
 import { assertBinding,resolveRoute } from './route-store'
 import { validateRoute,liveGatewayEnabled } from './route-types'
 import type { RouteSnapshot,RouteProtocol } from './route-types'
@@ -48,8 +49,9 @@ export async function reserveMockBudget(input:{requestId:string;userId:string;ke
    const [counts]=await tx.select({pending:sql<number>`count(*)::int`,keyPending:sql<number>`count(*) filter (where ${requestBudgets.keyId}=${key.id})::int`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),eq(requestBudgets.status,'pending')))
    if(counts.pending>=16||counts.keyPending>=8)throw new Error('并发请求达到上限')
   }
-  // 按用户当前档位（标准/代理/渠道）锁定这次请求的价格
-  const snapshot=tierSnapshot({modelId:model.modelId,version:check.priceVersion,prices:check.prices,cost:check.costs,costGroup:check.upstreamGroup,maxPromptTokens:check.maxPromptTokens},effectiveTier(user))
+  // 按用户当前会员等级锁定这次请求的价格
+  const tier=effectiveTier(user)
+  const snapshot=tierSnapshot({modelId:model.modelId,version:check.priceVersion,prices:check.prices,cost:check.costs,costGroup:check.upstreamGroup,maxPromptTokens:check.maxPromptTokens},await ratesFor(model.modelId,tier,tx),tier)
   const reservedMicroCny=maxCharge(snapshot,input.maxInput,input.maxOutput)
   const [balance]=await tx.select({total:sql<string>`coalesce(sum(${creditLedger.deltaMicroCny}),0)`}).from(creditLedger).where(eq(creditLedger.userId,input.userId))
   const [held]=await tx.select({total:sql<string>`coalesce(sum(${requestBudgets.reservedMicroCny}),0)`}).from(requestBudgets).where(and(eq(requestBudgets.userId,input.userId),inArray(requestBudgets.status,heldStates)))

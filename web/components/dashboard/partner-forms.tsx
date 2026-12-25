@@ -1,5 +1,5 @@
 'use client'
-/** 邀请返佣、代理/渠道申请页的表单。 */
+/** 邀请返佣、会员升级页的表单。 */
 import { useActionState, useState } from 'react'
 import { applyPartner, redeemPartner, withdraw, type PartnerState } from '@/app/actions/partner'
 
@@ -36,13 +36,11 @@ export function WithdrawForm({ maxYuan, minYuan }: { maxYuan: string; minYuan: s
   </form>
 }
 
-export function ApplyForm({ allowAgent }: { allowAgent: boolean }) {
+export function ApplyForm({ tier }: { tier: 'agent' | 'channel' }) {
   const [state, action, pending] = useActionState(applyPartner, undefined)
   return <form action={action} className="space-y-4">
-    <div className="grid gap-4 sm:grid-cols-2">
-      <label className={label}>申请类型<select name="tier" className={field}>{allowAgent && <option value="agent">代理</option>}<option value="channel">渠道</option></select></label>
-      <label className={label}>微信号或手机号<input name="contact" required maxLength={100} placeholder="审核时联系你" className={field} /></label>
-    </div>
+    <input type="hidden" name="tier" value={tier} />
+    <label className={label}>微信号或手机号<input name="contact" required maxLength={100} placeholder="审核时联系你" className={field} /></label>
     <label className={label}>你的客户或用途<textarea name="detail" required minLength={5} maxLength={500} rows={3} placeholder="例如：主要卖给谁、预计每月用量" className={field} /></label>
     <button disabled={pending} className={primary}>{pending ? '提交中…' : '提交申请'}</button>
     <Result state={state} />
@@ -52,7 +50,7 @@ export function ApplyForm({ allowAgent }: { allowAgent: boolean }) {
 export function TierCodeForm({ defaultCode = '' }: { defaultCode?: string }) {
   const [state, action, pending] = useActionState(redeemPartner, undefined)
   return <form action={action} className="space-y-4">
-    <label className={label}>代理码 / 渠道码<input name="code" required defaultValue={defaultCode} autoComplete="off" placeholder="YM-XXXX-XXXX-XXXX-XXXX" className={field + ' font-mono uppercase'} /></label>
+    <label className={label}>会员兑换码<input name="code" required defaultValue={defaultCode} autoComplete="off" placeholder="YM-XXXX-XXXX-XXXX-XXXX" className={field + ' font-mono uppercase'} /></label>
     <button disabled={pending} className={primary}>{pending ? '兑换中…' : '兑换'}</button>
     <Result state={state} />
   </form>

@@ -1,5 +1,5 @@
 'use server'
-/** 邀请返佣与代理/渠道：用户申请、兑换、提现；管理员审核。 */
+/** 会员升级与邀请佣金：用户申请、兑换、提现；管理员审核、改等级、暂停发放、补退。 */
 import { revalidatePath } from 'next/cache'
 import { headers } from 'next/headers'
 import { z } from 'zod'
@@ -8,10 +8,11 @@ import { hasOpsAccess } from '@/lib/auth/ops'
 import { checkRate } from '@/lib/rate-limit'
 import { clientIp } from '@/lib/gateway/client-ip'
 import { logger } from '@/lib/logger'
-import { formatCny } from '@/lib/money'
-import { submitApplication, redeemTierCode, decideApplication, resetTier, PARTNER_LABEL } from '@/lib/partner/apply'
+import { cnyToMicro, formatCny } from '@/lib/money'
+import { submitApplication, redeemTierCode, decideApplication, setTier, setCommissionPaused } from '@/lib/partner/apply'
 import { requestWithdrawal, decideWithdrawal } from '@/lib/partner/withdraw'
-import { releaseCommissions } from '@/lib/partner/commission'
+import { createRefund, previewRefund, type RefundPreview } from '@/lib/partner/refund'
+import { MEMBER_LABEL } from '@/lib/pricing/tiers'
 import { reviewReferral } from '@/lib/partner/invite'
 
 export type PartnerState = { ok: boolean; message: string } | undefined
@@ -35,15 +36,14 @@ async function asUser(run: (userId: string) => Promise<PartnerState>): Promise<P
 }
 export const applyPartner = async (_p: PartnerState, form: FormData) => asUser(async id => {
   await submitApplication(id, { tier: text(form, 'tier'), contact: text(form, 'contact'), detail: text(form, 'detail') })
-  return { ok: true, message: '申请已提交，审核通过后兑换码会显示在这个页面' }
+  return { ok: true, message: '申请已提交，审核通过后，会员兑换码会显示在这个页面' }
 })
 export const redeemPartner = async (_p: PartnerState, form: FormData) => asUser(async id => {
   const tier = await redeemTierCode(id, text(form, 'code'))
   logger.info('兑换档位', { userId: id, tier })
-  return { ok: true, message: '兑换成功，你已经是云梦' + PARTNER_LABEL[tier] }
+  return { ok: true, message: '兑换成功，你现在是' + MEMBER_LABEL[tier] }
 })
 export const withdraw = async (_p: PartnerState, form: FormData) => asUser(async id => {
-  await releaseCommissions(id)
   const w = await requestWithdrawal(id, { amountYuan: text(form, 'amount'), method: text(form, 'method'), account: text(form, 'account'), payee: text(form, 'payee') })
   logger.info('申请提现', { userId: id, withdrawalId: w.id, amount: w.amountMicroCny })
   return { ok: true, message: '已提交提现 ' + formatCny(w.amountMicroCny) + '，审核后打款' }
@@ -59,11 +59,31 @@ export async function reviewPartner(_p: PartnerState, form: FormData): Promise<P
     let message: string
     if (kind === 'application') { await decideApplication(id.data, yes, note, user.id); message = yes ? '已通过，兑换码已显示在对方页面' : '已拒绝' }
     else if (kind === 'withdrawal') { await decideWithdrawal(id.data, yes, note, user.id); message = yes ? '已记为已打款' : '已驳回，金额退回对方余额' }
-    else if (kind === 'referral') { const n = await reviewReferral(id.data, yes, user.id); message = yes ? '已确认正常' : '已判定作弊，取消 ' + n + ' 笔佣金' }
-    else if (kind === 'tier') { await resetTier(id.data, user.id); message = '已改回标准售价' }
+    else if (kind === 'referral') { const n = await reviewReferral(id.data, yes, user.id); message = yes ? '已确认正常' : '已判定作弊，取消 ' + n + ' 笔没发的佣金' }
+    else if (kind === 'tier') { await setTier(id.data, yes ? 'channel' : 'standard', user.id); message = '已改为' + MEMBER_LABEL[yes ? 'channel' : 'standard'] + '，之后的调用按新价格收费' }
+    else if (kind === 'pause') { await setCommissionPaused(id.data, !yes, user.id); message = yes ? '已恢复发放' : '已暂停发放' }
     else return { ok: false, message: '参数无效' }
-    logger.info('代理与提现审核', { kind, id: id.data, yes, by: user.id })
-    revalidatePath('/ops-2f8a/partners')
+    logger.info('会员与佣金审核', { kind, id: id.data, yes, by: user.id })
+    revalidatePath('/ops-2f8a/partners', 'layout')
     return { ok: true, message }
   } catch (e) { return fail(e) }
+}
+
+export type RefundState = { ok: boolean; message?: string; preview?: RefundPreview; reason?: string; done?: boolean } | undefined
+/** 补退分两步：先看结果（不改数据），再确认。 */
+export async function refundCharge(_p: RefundState, form: FormData): Promise<RefundState> {
+  const [user, ok] = await Promise.all([getCurrentUser(), hasOpsAccess()])
+  if (!user || !ok) return { ok: false, message: '未授权' }
+  const id = z.uuid().safeParse(form.get('requestId')), amount = text(form, 'amount').trim(), reason = text(form, 'reason').trim(), step = text(form, 'step')
+  if (step === 'cancel') return undefined
+  if (!id.success) return { ok: false, message: '参数无效' }
+  if (!/^\d{1,7}(\.\d{1,6})?$/.test(amount)) return { ok: false, message: '请填写要退的金额' }
+  if (!reason) return { ok: false, message: '请写明为什么退' }
+  try {
+    if (step !== 'confirm') return { ok: true, preview: await previewRefund(id.data, cnyToMicro(amount)), reason }
+    const r = await createRefund({ requestId: id.data, amountMicroCny: cnyToMicro(amount), expectedRefunded: Number(text(form, 'refunded')), reason, actorId: user.id })
+    logger.info('补退', { refundId: r.id, requestId: id.data, amount: r.amountMicroCny, clawback: r.clawbackMicroCny, by: user.id })
+    revalidatePath('/ops-2f8a/partners', 'layout')
+    return { ok: true, done: true, message: '已退 ' + formatCny(r.amountMicroCny) + ' 到客户余额' + (r.clawbackMicroCny ? '，收回佣金 ' + formatCny(r.clawbackMicroCny) : '') }
+  } catch (e) { return { ok: false, message: fail(e)!.message } }
 }

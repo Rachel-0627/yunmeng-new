@@ -1,31 +1,27 @@
 /**
- * 邀请返佣的记账：
- *   - 被邀请人一律按标准售价付费；他每次实际消费，直接邀请人拿「标准售价 − 代理价」的差价，只有这一层。
- *   - 只算被邀请人用自己充值的钱付的部分；赠送、补偿和佣金余额消费的部分不返。
- *   - 佣金不超过这笔的毛利，任何情况下不倒贴。
- *   - 邀请人是渠道、被停用，或邀请关系被判定作弊时不返。
- * 每笔佣金冻结 7 天；普通用户还要有 3 个有效好友（每人实际消费满 ¥10）才解锁，代理不受此限。
- * 解锁后合并成一条 commission 流水进余额。流水只追加。
+ * 邀请佣金的记账。
+ *   - 被邀请人按标准会员价付费；每笔消费结算后，直接邀请人得「可分配利润 × 该规格比例」，只有这一层。
+ *   - 可分配利润 = 好友实付 − 进货价 − 手续费。比例按邀请人当时的等级取，存在 member_prices。
+ *   - 只算好友用自己充值的钱付的部分（先花充值的钱）；充值本身、赠送、补偿、退回和佣金余额都不算。
+ *   - 没有佣金的也记一行并写明原因，后台能查。
+ * 发放在 settle.ts（每月 8 日），补退收回在 refund.ts。
  */
-import { randomUUID } from 'node:crypto'
-import { and, eq, inArray, lte, sql } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { users, creditLedger, commissions } from '../db/schema'
-import { partnerEnabled } from '../pricing/tiers'
+import type { CommissionLine } from '../db/schema-partner'
+import { partnerEnabled, type Tier } from '../pricing/tiers'
+import { feeBps, modelRates } from '../pricing/member-prices'
+import { monthOf } from './month'
 
-export const HOLD_DAYS = 7
 export const UNLOCK_INVITEES = 3
 export const VALID_SPEND_MICRO = 10_000_000
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
-type Payer = { id: string; priceTier: string; invitedBy: string | null; referralStatus: string }
-
-/** 这个用户的消费是否会给别人产生佣金。没有邀请人时不查库。 */
-export async function commissionInviter(tx: Tx, payer: Payer): Promise<string | null> {
-  if (!partnerEnabled() || !payer.invitedBy || payer.priceTier !== 'standard' || payer.referralStatus === 'blocked') return null
-  const [inviter] = await tx.select({ id: users.id, status: users.status, priceTier: users.priceTier }).from(users).where(eq(users.id, payer.invitedBy))
-  return inviter && inviter.status === 'active' && inviter.priceTier !== 'channel' ? inviter.id : null
-}
+type Payer = { id: string; invitedBy: string | null; referralStatus: string }
+/** 一个计费项：item 与 member_prices.variant 对应；金额为整笔的微元。 */
+export type ChargeItem = { item: string; qty: number; revenue: number; cost: number }
+export type NoCommission = 'failed' | 'gift' | 'no_rate' | 'no_profit' | 'cheat' | 'payer_tier' | 'inviter_channel' | 'inviter_off'
 
 /** 充值总额与累计净消费。调用时已持有该用户的行锁。 */
 async function paidTotals(tx: Tx, userId: string) {
@@ -36,18 +32,37 @@ async function paidTotals(tx: Tx, userId: string) {
   return { topup: Number(t.topup), spent: Number(t.spent) }
 }
 
-/** 在结算事务内、消费流水写入之后调用。agentAmount 为同样用量按代理价的金额。 */
-export async function recordCommission(tx: Tx, payer: Payer, charge: { requestId: string; modelId: string; revenueMicroCny: number; costMicroCny: number; agentMicroCny: number }) {
-  const { revenueMicroCny: revenue, costMicroCny: cost } = charge
-  const spread = Math.min(revenue - charge.agentMicroCny, revenue - cost)
-  if (spread <= 0) return
-  const inviterId = await commissionInviter(tx, payer)
-  if (!inviterId) return
-  const { topup, spent } = await paidTotals(tx, payer.id)
+/** 各计费项的佣金。亏本的项不给佣金，总额不超过整笔利润。纯函数。 */
+export function commissionLines(items: ChargeItem[], fee: number, bpsOf: (item: string) => number): { lines: CommissionLine[]; amount: number } {
+  const lines = items.map(i => {
+    const feeMicro = Math.round(i.revenue * fee / 10_000), bps = bpsOf(i.item)
+    const profit = i.revenue - i.cost - feeMicro
+    return { ...i, fee: feeMicro, bps, amount: profit > 0 ? Number(BigInt(profit) * BigInt(bps) / BigInt(10_000)) : 0 }
+  })
+  const profit = lines.reduce((s, l) => s + l.revenue - l.cost - l.fee, 0)
+  return { lines, amount: Math.min(Math.max(0, profit), lines.reduce((s, l) => s + l.amount, 0)) }
+}
+
+/** 在结算事务内、消费流水写入之后调用（已持有付款人的行锁）。items 为空表示调用失败、钱已退回。 */
+export async function recordCommission(tx: Tx, payer: Payer, charge: { requestId: string; modelId: string; paidTier: Tier; revenueMicroCny: number; items: ChargeItem[] }, now = new Date()) {
+  if (!partnerEnabled() || !payer.invitedBy) return
+  const revenue = charge.revenueMicroCny
+  const [inviter] = await tx.select({ id: users.id, status: users.status, priceTier: users.priceTier }).from(users).where(eq(users.id, payer.invitedBy))
+  if (!inviter) return
+  const base = { requestId: charge.requestId, inviterId: inviter.id, inviteeId: payer.id, modelId: charge.modelId, revenueMicroCny: revenue, inviterTier: inviter.priceTier, period: monthOf(now), createdAt: now }
+  const none = (reason: NoCommission, more: Partial<typeof commissions.$inferInsert> = {}) => tx.insert(commissions).values({ ...base, ...more, amountMicroCny: 0, status: 'none', reason }).onConflictDoNothing()
+  if (revenue <= 0 || !charge.items.length) return none('failed')
+  if (payer.referralStatus === 'blocked') return none('cheat')
+  if (charge.paidTier !== 'standard') return none('payer_tier')
+  if (inviter.status !== 'active') return none('inviter_off')
+  if (inviter.priceTier === 'channel') return none('inviter_channel')
+  const [rates, fee, { topup, spent }] = [await modelRates(charge.modelId, tx), await feeBps(tx), await paidTotals(tx, payer.id)]
+  const { lines, amount: full } = commissionLines(charge.items, fee, item => (inviter.priceTier === 'agent' ? rates[item]?.agentBps : rates[item]?.standardBps) ?? 0)
   const paid = Math.min(revenue, Math.max(0, topup - (spent - revenue)))
-  const amount = Number(BigInt(spread) * BigInt(paid) / BigInt(revenue))
-  if (amount <= 0) return
-  await tx.insert(commissions).values({ requestId: charge.requestId, inviterId, inviteeId: payer.id, modelId: charge.modelId, revenueMicroCny: revenue, amountMicroCny: amount }).onConflictDoNothing()
+  const amount = Number(BigInt(full) * BigInt(paid) / BigInt(revenue))
+  const detail = { paidMicroCny: paid, costMicroCny: lines.reduce((s, l) => s + l.cost, 0), feeMicroCny: lines.reduce((s, l) => s + l.fee, 0), feeBps: fee, lines }
+  if (amount <= 0) return none(paid <= 0 ? 'gift' : lines.every(l => l.bps === 0) ? 'no_rate' : 'no_profit', detail)
+  await tx.insert(commissions).values({ ...base, ...detail, amountMicroCny: amount }).onConflictDoNothing()
 }
 
 /** 每个好友用自己充值的钱实际消费了多少，以及是否算有效好友。 */
@@ -62,42 +77,11 @@ export async function inviteesOf(inviterId: string, tx: Tx | typeof db = db) {
     return { id: r.id, email: r.email, username: r.username, createdAt: r.createdAt, referralStatus: r.referralStatus, paidMicroCny, valid: r.referralStatus === 'ok' && paidMicroCny >= VALID_SPEND_MICRO }
   })
 }
-export async function commissionUnlocked(user: { id: string; priceTier: string }, tx: Tx | typeof db = db) {
-  if (user.priceTier !== 'standard') return true
-  return (await inviteesOf(user.id, tx)).filter(i => i.valid).length >= UNLOCK_INVITEES
-}
 
-/** 把已过冻结期、已解锁的佣金转入余额。可重复调用，每笔只入账一次。返回本次入账金额。 */
-export async function releaseCommissions(inviterId: string, now = new Date()): Promise<number> {
-  if (!partnerEnabled()) return 0
-  return db.transaction(async tx => {
-    const [user] = await tx.select().from(users).where(eq(users.id, inviterId)).for('update')
-    if (!user || user.status !== 'active') return 0
-    const ready = await tx.select({ requestId: commissions.requestId, amount: commissions.amountMicroCny }).from(commissions)
-      .innerJoin(users, eq(users.id, commissions.inviteeId))
-      .where(and(eq(commissions.inviterId, inviterId), eq(commissions.status, 'pending'), eq(users.referralStatus, 'ok'), lte(commissions.createdAt, new Date(now.getTime() - HOLD_DAYS * 86400_000))))
-      .limit(5000)
-    if (!ready.length || !(await commissionUnlocked(user, tx))) return 0
-    const releaseId = randomUUID(), total = ready.reduce((s, r) => s + r.amount, 0)
-    await tx.update(commissions).set({ status: 'credited', releaseId }).where(inArray(commissions.requestId, ready.map(r => r.requestId)))
-    await tx.insert(creditLedger).values({ userId: inviterId, deltaMicroCny: total, type: 'commission', refType: 'commission_release', refId: releaseId, note: '邀请佣金 ' + ready.length + ' 笔' })
-    return total
-  })
-}
-/** 定时任务：给所有有到期佣金的人入账。 */
-export async function releaseAllCommissions() {
-  const rows = await db.selectDistinct({ id: commissions.inviterId }).from(commissions).where(and(eq(commissions.status, 'pending'), lte(commissions.createdAt, new Date(Date.now() - HOLD_DAYS * 86400_000))))
-  let credited = 0
-  for (const r of rows) credited += await releaseCommissions(r.id)
-  return { inviters: rows.length, credited }
-}
-
-export async function commissionTotals(inviterId: string) {
-  const rows = await db.select({ status: commissions.status, total: sql<string>`sum(${commissions.amountMicroCny})` }).from(commissions).where(eq(commissions.inviterId, inviterId)).groupBy(commissions.status)
-  const of = (s: string) => Number(rows.find(r => r.status === s)?.total ?? 0)
-  return { pending: of('pending'), credited: of('credited') }
-}
-export async function commissionByInvitee(inviterId: string) {
-  const rows = await db.select({ id: commissions.inviteeId, total: sql<string>`sum(${commissions.amountMicroCny})` }).from(commissions).where(and(eq(commissions.inviterId, inviterId), inArray(commissions.status, ['pending', 'credited']))).groupBy(commissions.inviteeId)
+/** 实得佣金（扣掉已收回的）。 */
+export const netAmount = sql<string>`coalesce(sum(${commissions.amountMicroCny} - ${commissions.reversedMicroCny}),0)`
+/** 某个月每个好友带来的佣金。 */
+export async function commissionByInvitee(inviterId: string, period: string) {
+  const rows = await db.select({ id: commissions.inviteeId, total: netAmount }).from(commissions).where(and(eq(commissions.inviterId, inviterId), eq(commissions.period, period), ne(commissions.status, 'none'))).groupBy(commissions.inviteeId)
   return new Map(rows.map(r => [r.id, Number(r.total)]))
 }

@@ -31,7 +31,11 @@ function allText(n:Node):string {
   return n.name==='t'?n.text:n.children.filter(x=>x.name!=='rPh').map(allText).join('')
 }
 export type SheetRow = { row: number; cells: string[] }
-export function readXlsx(data: Uint8Array): SheetRow[] {
+/**
+ * 默认只收单工作表、纯数值的表。firstSheet 用于多工作表、带公式的价格表（会员价格导入）：
+ * 只读第一张可见工作表，公式取文件里存好的计算结果（不执行公式），算不出来的格子当作空。
+ */
+export function readXlsx(data: Uint8Array, { firstSheet = false } = {}): SheetRow[] {
   if(data.length<4||data.length>MAX_FILE||data[0]!==80||data[1]!==75)throw new Error('仅接受不超过 1MB 的 .xlsx 文件')
   let size=0,entries=0
   const names=new Set<string>()
@@ -47,10 +51,11 @@ export function readXlsx(data: Uint8Array): SheetRow[] {
   const get=(path:string)=>{if(!zip[path])throw new Error('Excel 缺少必要文件: '+path);return xml(zip[path])}
   const book=get('xl/workbook.xml'), rels=get('xl/_rels/workbook.xml.rels')
   const sheets=children(child(book,'sheets')??book,'sheet')
-  if(sheets.length!==1||sheets[0].attrs.state&&sheets[0].attrs.state!=='visible')throw new Error('请只保留一个可见的价格工作表')
+  if((!firstSheet&&sheets.length!==1)||!sheets.length||sheets[0].attrs.state&&sheets[0].attrs.state!=='visible')throw new Error('请只保留一个可见的价格工作表')
   const rel=children(rels,'Relationship').find(x=>x.attrs.Id===sheets[0].attrs['r:id'])
   if(!rel||!rel.attrs.Type?.endsWith('/worksheet')||rel.attrs.TargetMode==='External')throw new Error('工作表关系无效')
-  for(const name of Object.keys(zip).filter(p=>p.endsWith('.rels'))){
+  // 只读第一张表时，其他工作表里的网页链接不影响，也不会去访问
+  if(!firstSheet)for(const name of Object.keys(zip).filter(p=>p.endsWith('.rels'))){
     if(children(get(name),'Relationship').some(r=>r.attrs.TargetMode?.toLowerCase()==='external'))throw new Error('不支持外部链接')
   }
   const target=rel.attrs.Target
@@ -68,7 +73,7 @@ export function readXlsx(data: Uint8Array): SheetRow[] {
     if(!Number.isInteger(index)||index<1||index>MAX_ROWS+50||seen.has(index)||['1','true'].includes(row.attrs.hidden))throw new Error('行号无效、重复、隐藏或超限')
     seen.add(index);const cells:string[]=[];const cols=new Set<number>()
     for(const c of children(row,'c')){
-      if(child(c,'f'))throw new Error('第 '+index+' 行：公式不允许，请粘贴为数值')
+      if(!firstSheet&&child(c,'f'))throw new Error('第 '+index+' 行：公式不允许，请粘贴为数值')
       const ref=/^([A-Z]{1,2})(\d+)$/.exec(c.attrs.r??'')
       if(!ref||Number(ref[2])!==index)throw new Error('单元格地址无效')
       let col=0;for(const ch of ref[1])col=col*26+ch.charCodeAt(0)-64
@@ -81,8 +86,9 @@ export function readXlsx(data: Uint8Array): SheetRow[] {
       // Excel 以二进制浮点存数值（如 8.8 存为 8.800000000000001），按 15 位有效数字还原用户看到的值。
       else if(type==='n')value=v.trim()&&Number.isFinite(Number(v))?String(Number(Number(v).toPrecision(15))):v
       else if(type==='str')value=v
+      else if(firstSheet&&(type==='e'||type==='b'))value=''
       else throw new Error('第 '+index+' 行：不支持的单元格类型')
-      if(value.length>200)throw new Error('单元格内容过长')
+      if(value.length>200){if(!firstSheet)throw new Error('单元格内容过长');value=value.slice(0,200)}
       cells[col-1]=value.trim()
     }
     result.push({row:index,cells:Array.from(cells,x=>x??'')})
