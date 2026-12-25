@@ -68,6 +68,8 @@ jobs:
         run: npm exec -- tsx ops/verify-publish-db.ts
       - name: Price catalog assertions
         run: npm exec -- tsx ops/verify-catalog.ts
+      - name: Price page grouping and search
+        run: npm exec -- tsx ops/verify-price-groups.ts
       - name: Public preview authorization and version integration
         run: npm exec -- tsx ops/verify-catalog-db.ts
       - name: Strict non-stream usage assertions

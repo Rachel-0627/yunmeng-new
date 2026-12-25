@@ -18,15 +18,15 @@ export default async function DashboardPricing() {
   const tier = effectiveTier(user)
   const data = await Promise.all([listPublicPrices(), listPublicUnitPrices()]).then(([rows, units]) => pricesForTier(rows, units, tier)).catch(() => null)
   const desc = publicGatewayEnabled()
-    ? '按百万 Token 独立计价，单位：人民币元。标「在售」的模型现在就能调用。'
-    : '按百万 Token 独立计价，单位：人民币元。API 暂未开放，以下为价格预览。'
+    ? '单位：人民币元。文本模型按百万 Token 计价，图像、视频和音频按生成数量计价。'
+    : '单位：人民币元。API 暂未开放，以下为价格预览。'
   return (
     <>
       <PageHeader title="模型价格" desc={desc} />
       {tier !== 'standard' && <p className={`mt-6 ${panel} text-[15px]`}>下面是你的<strong>{MEMBER_LABEL[tier]}价</strong>，调用时直接按这个价格扣费。</p>}
-      <div className="mt-8">
+      <div className="mt-3">
         {data ? (
-          <PriceTable rows={data[0]} units={data[1]} />
+          <PriceTable rows={data[0]} units={data[1]} place="console" />
         ) : (
           <p className={`${panel} text-[15px] text-[var(--muted)]`}>暂时无法读取价格，请稍后刷新。</p>
         )}

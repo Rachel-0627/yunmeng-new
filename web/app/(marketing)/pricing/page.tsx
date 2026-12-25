@@ -12,6 +12,6 @@ async function load(){
 export default async function Pricing(){
  const data=await load()
  if(!data)return <section className="mx-auto max-w-5xl p-10"><h1 className="text-2xl font-semibold">模型价格</h1><p className="mt-3 text-muted">暂时无法读取价格，请稍后刷新。</p></section>
- const note=publicGatewayEnabled()?'按百万 Token 独立计价，单位：人民币元。标「在售」的模型现在就能调用。':'按百万 Token 独立计价，单位：人民币元。API 暂未开放，以下为价格预览。'
- return <section className="mx-auto max-w-6xl px-5 py-14 space-y-6"><div className="space-y-3"><p className="text-sm font-medium text-accent">透明价格 · CNY</p><h1 className="text-3xl font-semibold">模型价格</h1><p className="text-muted">{note}</p></div><PriceTable rows={data.rows} units={data.units}/></section>
+ const note=publicGatewayEnabled()?'单位：人民币元。文本模型按百万 Token 计价，图像、视频和音频按生成数量计价。':'单位：人民币元。API 暂未开放，以下为价格预览。'
+ return <section className="mx-auto max-w-6xl px-5 py-10 space-y-4"><div className="space-y-2"><p className="text-sm font-medium text-accent">透明价格 · CNY</p><h1 className="text-3xl font-semibold">模型价格</h1><p className="text-muted">{note}</p></div><PriceTable rows={data.rows} units={data.units}/></section>
 }
