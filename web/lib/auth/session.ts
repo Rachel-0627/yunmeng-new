@@ -2,7 +2,8 @@
  * 会话 —— 无状态 JWT 存在 HttpOnly cookie 里(Next 官方推荐做法)。
  *
  * ⚠️ Next 16 起 cookies() 是**异步**的,必须 await。
- * ⚠️ payload 只放 userId,不放邮箱/余额等任何敏感或会变的数据。
+ * ⚠️ payload 只放 userId 和登录版本,不放邮箱/余额等任何敏感数据。
+ * 登录版本要和 users.session_version 一致才有效(在 dal.ts 里比对),改密码后旧登录立即失效。
  */
 import 'server-only'
 import { SignJWT, jwtVerify } from 'jose'
@@ -19,10 +20,10 @@ function key(): Uint8Array {
   return new TextEncoder().encode(env.AUTH_SECRET)
 }
 
-export type SessionPayload = { userId: string }
+export type SessionPayload = { userId: string; version: number }
 
-export async function createSession(userId: string): Promise<void> {
-  const token = await new SignJWT({ userId })
+export async function createSession(userId: string, version: number): Promise<void> {
+  const token = await new SignJWT({ userId, v: version })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE_SEC}s`)
@@ -46,7 +47,9 @@ export async function readSession(): Promise<SessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ['HS256'] })
     const userId = payload.userId
-    return typeof userId === 'string' ? { userId } : null
+    // 加登录版本之前签发的 cookie 没有 v,按 0 算,上线时不会把用户都踢下线
+    const version = payload.v ?? 0
+    return typeof userId === 'string' && typeof version === 'number' ? { userId, version } : null
   } catch {
     return null
   }

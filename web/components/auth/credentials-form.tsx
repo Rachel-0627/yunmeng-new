@@ -1,5 +1,6 @@
 'use client'
 /** 注册/登录共用的表单。登录框填邮箱或老站用户名(mode=login),注册只能填邮箱。 */
+import Link from 'next/link'
 import { useActionState } from 'react'
 import type { FormState } from '@/app/actions/auth'
 
@@ -51,9 +52,10 @@ export function CredentialsForm({
       </div>
 
       <div>
-        <label htmlFor="password" className="block text-[15px] font-medium">
-          密码
-        </label>
+        <div className="flex items-baseline justify-between gap-4 text-[15px] font-medium">
+          <label htmlFor="password">密码</label>
+          {login && <Link href="/forgot-password" className="text-[var(--accent)] hover:underline hover:underline-offset-4">忘记密码？</Link>}
+        </div>
         <input
           id="password"
           name="password"

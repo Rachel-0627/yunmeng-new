@@ -1,13 +1,15 @@
 /** 运营后台的用户查询。一次 SQL 把余额、消费、key 数都算出来,不要 N+1。 */
-import { sql } from 'drizzle-orm'
+import { eq, ilike, or, sql } from 'drizzle-orm'
 import { db } from '../index'
 import { users, creditLedger, apiKeys, usageDaily } from '../schema'
 import { displayName } from '../../auth/identity'
+import { parseMemberNo } from '../../auth/member-no'
 import { getBalanceMicroCny } from '../../credits'
 
 export type OpsUserRow = {
   id: string
   email: string
+  memberNo: string | null
   role: string
   status: string
   createdAt: Date
@@ -21,14 +23,22 @@ export type OpsUserRow = {
 
 export const OPS_USERS_PAGE_SIZE = 100
 
+/** 按会员编号（整个编号，可带空格）、邮箱或用户名（一部分即可）查找；没填则不筛选。 */
+function matching(q: string) {
+  if (!q) return undefined
+  const like = '%' + q.replace(/[\\%_]/g, '\\$&') + '%', no = parseMemberNo(q)
+  return or(ilike(users.email, like), ilike(users.username, like), no ? eq(users.memberNo, no) : undefined)
+}
+
 /** 账号总数和其中的测试账号数（列表是分页的，不能拿当页行数当总数）。 */
-export async function countUsersForOps(): Promise<{ total: number; test: number }> {
+export async function countUsersForOps(q = ''): Promise<{ total: number; test: number }> {
   const [row] = await db
     .select({
       total: sql<string>`count(*)`,
       test: sql<string>`count(*) filter (where ${users.email} like '%@test.local')`,
     })
     .from(users)
+    .where(matching(q))
   return { total: Number(row.total), test: Number(row.test) }
 }
 
@@ -38,12 +48,13 @@ export async function countUsersForOps(): Promise<{ total: number; test: number 
  * 子查询里的列必须写成「表名.列名」：drizzle 的单表 select 会把 ${users.id} 渲染成不带表名的 "id"，
  * 在子查询里被当成 credit_ledger.id / api_keys.id，条件永远不成立，所有人的余额都会显示 0。
  */
-export async function listUsersForOps(page = 1, pageSize = OPS_USERS_PAGE_SIZE): Promise<OpsUserRow[]> {
+export async function listUsersForOps(page = 1, pageSize = OPS_USERS_PAGE_SIZE, q = ''): Promise<OpsUserRow[]> {
   const rows = await db
     .select({
       id: users.id,
       email: users.email,
       username: users.username,
+      memberNo: users.memberNo,
       role: users.role,
       status: users.status,
       createdAt: users.createdAt,
@@ -55,6 +66,7 @@ export async function listUsersForOps(page = 1, pageSize = OPS_USERS_PAGE_SIZE):
       lastUsed: sql<string | null>`(select max(k.last_used_at) from api_keys k where k.user_id = users.id)`,
     })
     .from(users)
+    .where(matching(q))
     .orderBy(sql`${users.createdAt} desc, ${users.id}`)
     .limit(pageSize)
     .offset((page - 1) * pageSize)
@@ -62,6 +74,7 @@ export async function listUsersForOps(page = 1, pageSize = OPS_USERS_PAGE_SIZE):
   return rows.map((r) => ({
     id: r.id,
     email: displayName(r),
+    memberNo: r.memberNo,
     role: r.role,
     status: r.status,
     createdAt: r.createdAt,

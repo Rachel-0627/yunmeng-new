@@ -1,9 +1,10 @@
-/** 运营后台用户页：列表余额/消费/Key/请求数正确、分页不漏人、详情余额含 50 条以前的流水。运行：tsx ops/verify-ops-users-db.ts */
+/** 运营后台用户页：列表余额/消费/Key/请求数正确、分页不漏人、详情余额含 50 条以前的流水、会员编号生成与查找。运行：tsx ops/verify-ops-users-db.ts */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { inArray } from 'drizzle-orm'
 import { db } from '../lib/db'
 import { users, creditLedger, apiKeys, usageDaily } from '../lib/db/schema'
+import { ensureMemberNo, formatMemberNo, parseMemberNo } from '../lib/auth/member-no'
 import { countUsersForOps, getUserDetail, listUsersForOps, type OpsUserRow } from '../lib/db/queries/ops-users'
 
 async function main() {
@@ -44,7 +45,17 @@ async function main() {
 
     const detail = await getUserDetail(a.id)
     assert.equal(detail!.ledger.length, 50); assert.equal(detail!.balance, 7_000_000)
-    console.log('运营后台用户页：列表数字、分页、详情余额 通过')
+    // 会员编号：并发生成只有一个结果，再次调用不变；可带空格查找，通配符按普通字符处理
+    const nos = await Promise.all(Array.from({ length: 5 }, () => ensureMemberNo(a)))
+    assert.match(nos[0], /^[1-9]\d{7}$/); assert.equal(new Set(nos).size, 1); assert.equal(await ensureMemberNo(a), nos[0])
+    assert.notEqual(await ensureMemberNo(b), nos[0])
+    assert.equal(parseMemberNo(formatMemberNo(nos[0])), nos[0]); assert.equal(parseMemberNo('1234567'), null); assert.equal(parseMemberNo('1234567a'), null)
+    const find = async (q: string) => { const r = await listUsersForOps(1, 100, q); assert.equal((await countUsersForOps(q)).total, r.length); return r.map((u) => u.id) }
+    assert.deepEqual(await find(formatMemberNo(nos[0])), [a.id])
+    assert.deepEqual(await find(`OPS-USERS-B-${s}`), [b.id])
+    assert.equal((await find(`-${s}@`)).length, 3)
+    assert.deepEqual(await find(`ops_users_a_${s}`), []); assert.deepEqual(await find(`ops%${s}`), [])
+    console.log('运营后台用户页：列表数字、分页、详情余额、会员编号与查找 通过')
   } finally {
     await db.delete(usageDaily).where(inArray(usageDaily.userId, ids))
     await db.delete(apiKeys).where(inArray(apiKeys.userId, ids))

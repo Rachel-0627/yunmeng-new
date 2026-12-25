@@ -17,6 +17,7 @@ import { users } from '@/lib/db/schema'
 import { hashPassword, verifyPassword, createSession, destroySession } from '@/lib/auth'
 import { logger } from '@/lib/logger'
 import { findUserForLogin, isPlaceholderEmail } from '@/lib/auth/identity'
+import { ensureMemberNo } from '@/lib/auth/member-no'
 import { checkRate } from '@/lib/rate-limit'
 import { cookies, headers } from 'next/headers'
 import { clientIp } from '@/lib/gateway/client-ip'
@@ -55,7 +56,7 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
 
   const gate = await checkRate(`signup:${email}`, 5, 60 * 60).catch(()=>null)
   if(!gate)return {error:'服务暂不可用，请稍后重试。'}
-  if (!gate.ok) return { error: 'Too many attempts. Please try again later.' }
+  if (!gate.ok) return { error: '尝试次数过多，请稍后再试。' }
 
   // 邀请关系：从邀请链接进来的以链接为准，否则看手动填的邀请码。只在注册时绑定。
   let referral: { invitedBy?: string; referralStatus?: string; ipHash?: string | null } = {}
@@ -72,7 +73,7 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
     }
   }
 
-  let userId: string
+  let account: { id: string; memberNo: string | null; sessionVersion: number }
   try {
     const passwordHash = await hashPassword(password)
     const [created] = await db
@@ -83,16 +84,18 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
 
     if (!created) {
       // 邮箱已存在。不明说,避免枚举 —— 提示去登录即可。
-      return { error: 'That email cannot be used. Try signing in instead.' }
+      return { error: '这个邮箱不能用来注册，请试试直接登录。' }
     }
-    userId = created.id
-    logger.info('新用户注册', { userId })
+    account = created
+    logger.info('新用户注册', { userId: created.id })
   } catch (e) {
     logger.error('注册失败', { detail: e instanceof Error ? e.message : String(e) })
-    return { error: 'Could not create your account. Please try again.' }
+    return { error: '注册失败，请稍后重试。' }
   }
 
-  await createSession(userId)
+  // 编号没生成成功不影响注册，打开个人中心时会补上
+  await ensureMemberNo(account).catch((e) => logger.error('生成会员编号失败', { userId: account.id, detail: e instanceof Error ? e.message : String(e) }))
+  await createSession(account.id, account.sessionVersion)
   redirect('/dashboard')
 }
 
@@ -106,23 +109,23 @@ export async function signIn(_prev: FormState, formData: FormData): Promise<Form
 
   const gate = await checkRate(`login:${identifier.toLowerCase()}`, 10, 15 * 60).catch(()=>null)
   if(!gate)return {error:'服务暂不可用，请稍后重试。'}
-  if (!gate.ok) return { error: 'Too many attempts. Please try again later.' }
+  if (!gate.ok) return { error: '尝试次数过多，请稍后再试。' }
 
-  let userId: string | null = null
+  let account: { id: string; sessionVersion: number } | null = null
   try {
     const u = await findUserForLogin(identifier)
     // 即使用户不存在也跑一次校验,让耗时接近,减少时序区分
     const ok = await verifyPassword(password, u?.passwordHash ?? null)
-    if (u && ok && u.status === 'active') userId = u.id
+    if (u && ok && u.status === 'active') account = u
   } catch (e) {
     logger.error('登录查询失败', { detail: e instanceof Error ? e.message : String(e) })
-    return { error: 'Something went wrong. Please try again.' }
+    return { error: '登录失败，请稍后重试。' }
   }
 
-  if (!userId) return { error: GENERIC_LOGIN_FAIL }
-  logger.info('用户登录', { userId })
-  if (partnerEnabled()) await touchIp(userId, clientIp(await headers())).catch(() => { /* 只用于防刷，不影响登录 */ })
-  await createSession(userId)
+  if (!account) return { error: GENERIC_LOGIN_FAIL }
+  logger.info('用户登录', { userId: account.id })
+  if (partnerEnabled()) await touchIp(account.id, clientIp(await headers())).catch(() => { /* 只用于防刷，不影响登录 */ })
+  await createSession(account.id, account.sessionVersion)
   redirect('/dashboard')
 }
 

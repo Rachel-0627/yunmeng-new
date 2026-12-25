@@ -6,7 +6,7 @@ import { signOut } from '@/app/actions/auth'
 import { displayName } from '@/lib/auth/identity'
 import { SideNav, MobileNav, type NavGroup } from '@/components/dashboard/nav'
 import { SupportEmail } from '@/components/support-email'
-import { partnerEnabled } from '@/lib/pricing/tiers'
+import { effectiveTier, MEMBER_LABEL, partnerEnabled } from '@/lib/pricing/tiers'
 import { Logo } from '@/components/logo'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -25,6 +25,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         { href: '/dashboard', label: '概览' },
         { href: '/dashboard/keys', label: 'API 密钥' },
         { href: '/dashboard/billing', label: '账单' },
+        { href: '/dashboard/account', label: '个人中心' },
       ],
     },
     {
@@ -54,7 +55,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/10 text-sm font-semibold text-[var(--accent)]">
             {name.slice(0, 1).toUpperCase()}
           </span>
-          <span className="min-w-0 flex-1 truncate text-sm text-[var(--fg)]" title={name}>{name}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm text-[var(--fg)]" title={name}>{name}</span>
+            <span className="block text-[13px] text-[var(--muted)]">{MEMBER_LABEL[effectiveTier(user)]}</span>
+          </span>
           <form action={signOut}>
             <button className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">退出</button>
           </form>

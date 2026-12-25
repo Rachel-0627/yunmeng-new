@@ -36,6 +36,13 @@
       "when": 1798124384188,
       "tag": "0004_tiers_referral",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798187104618,
+      "tag": "0005_member_center",
+      "breakpoints": true
     }
   ]
 }

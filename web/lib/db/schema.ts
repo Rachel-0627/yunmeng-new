@@ -38,10 +38,14 @@ export const users = pgTable(
     referralStatus: text('referral_status').notNull().default('ok'),
     /** 注册/登录 IP 的加密摘要，只用来发现自己邀请自己，还原不出 IP */
     ipHash: text('ip_hash'),
+    /** 8 位会员编号，随机生成，只用来报给客服查账号，不能登录。见 lib/auth/member-no.ts */
+    memberNo: text('member_no'),
+    /** 登录版本：改密码、重置密码、退出其他设备时加 1，旧版本的登录全部失效 */
+    sessionVersion: integer('session_version').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('users_email_uq').on(t.email), uniqueIndex('users_username_uq').on(t.username), uniqueIndex('users_invite_code_uq').on(t.inviteCode), index('users_invited_by_idx').on(t.invitedBy)],
+  (t) => [uniqueIndex('users_email_uq').on(t.email), uniqueIndex('users_username_uq').on(t.username), uniqueIndex('users_invite_code_uq').on(t.inviteCode), uniqueIndex('users_member_no_uq').on(t.memberNo), index('users_invited_by_idx').on(t.invitedBy)],
 )
 
 /** 支付订单 —— (provider, external_id) 唯一索引是 webhook 幂等的根基 */

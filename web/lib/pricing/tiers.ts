@@ -9,6 +9,8 @@ import { normalizePrices, normalizeRate, type CnyPrices, type PriceSnapshot } fr
 
 export type Tier = 'standard' | 'agent' | 'channel'
 export const TIER_LABEL: Record<Tier, string> = { standard: '标准售价', agent: '代理价', channel: '渠道价' }
+/** 给用户看的会员等级名称 */
+export const MEMBER_LABEL: Record<Tier, string> = { standard: '标准会员', agent: '高级会员', channel: '企业合作' }
 const RULES = { agent: { pct: 80, floorPct: 120 }, channel: { pct: 70, floorPct: 110 } } as const
 
 /** 三档价格与邀请返佣的总开关；关闭时所有人按标准售价，不产生佣金，页面不显示入口。 */

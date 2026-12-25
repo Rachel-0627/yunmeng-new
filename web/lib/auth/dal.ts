@@ -16,7 +16,7 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
   const s = await readSession()
   if (!s) return null
   const [u] = await db.select().from(users).where(eq(users.id, s.userId)).limit(1)
-  if (!u || u.status !== 'active') return null
+  if (!u || u.status !== 'active' || u.sessionVersion !== s.version) return null
   return u
 })
 

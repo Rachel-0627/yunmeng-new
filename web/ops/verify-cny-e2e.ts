@@ -42,10 +42,10 @@ const mockServer=createServer((req,res)=>{
 })
 let child:ChildProcess|undefined,output=''
 const userIds:string[]=[]
-async function cookie(id:string){
+async function cookie(id:string,v?:number){
  const secret=process.env.AUTH_SECRET
  if(!secret||secret.length<32)throw new Error('CI fixture secret required')
- return 'gr_session='+await new SignJWT({userId:id}).setProtectedHeader({alg:'HS256'}).setIssuedAt().setExpirationTime('5m').sign(new TextEncoder().encode(secret))
+ return 'gr_session='+await new SignJWT({userId:id,...(v===undefined?{}:{v})}).setProtectedHeader({alg:'HS256'}).setIssuedAt().setExpirationTime('5m').sign(new TextEncoder().encode(secret))
 }
 async function html(path:string,session?:string){
  const res=await fetch(origin+path,{headers:session?{cookie:session}:{},redirect:'manual',signal:AbortSignal.timeout(10000)})
@@ -124,6 +124,13 @@ async function main(){
  const anonymous=await html('/dashboard');assert.ok(anonymous.status>=300&&anonymous.status<400)
  const ledger=await html('/dashboard/billing',customerCookie);assert.equal(ledger.status,200);assert.ok(ledger.body.includes(modelId));assert.ok(ledger.body.includes('资金流水'))
  const foreign=await html('/dashboard/billing',otherCookie);assert.equal(foreign.status,200);assert.ok(!foreign.body.includes(modelId))
+ // 个人中心显示会员编号；登录版本加 1 后旧登录（含没有版本号的旧 cookie）失效，新版本有效
+ const account=await html('/dashboard/account',otherCookie);assert.equal(account.status,200)
+ const [numbered]=await db.select({no:users.memberNo}).from(users).where(eq(users.id,other.id));assert.match(numbered.no??'',/^\d{8}$/);assert.ok(account.body.includes(numbered.no!.slice(0,4)+' '+numbered.no!.slice(4)))
+ await db.update(users).set({sessionVersion:1}).where(eq(users.id,other.id))
+ for(const stale of [otherCookie,await cookie(other.id,0),await cookie(other.id,2)]){const r=await html('/dashboard/account',stale);assert.ok(r.status>=300&&r.status<400)}
+ assert.equal((await html('/dashboard/account',await cookie(other.id,1))).status,200)
+ assert.ok((await html('/login')).body.includes('/forgot-password'));assert.ok((await html('/forgot-password')).body.includes('发邮件给客服'))
  const usePage=await html('/dashboard',customerCookie);assert.equal(usePage.status,200);assert.ok(usePage.body.includes(modelId))
  const template=await fetch(origin+'/ops-2f8a/excel-template',{headers:{cookie:adminCookie}});assert.equal(template.status,200);assert.ok(template.headers.get('content-type')?.includes('spreadsheetml'))
  const forbidden=await fetch(origin+'/ops-2f8a/excel-template',{headers:{cookie:customerCookie}});assert.equal(forbidden.status,403)

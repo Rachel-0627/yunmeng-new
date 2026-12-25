@@ -13,6 +13,7 @@ const ICONS: Record<string, React.ReactNode> = {
   '/dashboard': <path d="M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z" />,
   '/dashboard/keys': <><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3m-3 3 3 3m-6 0 2 2" /></>,
   '/dashboard/billing': <path d="M3 6h18v12H3zM3 10h18M7 15h3" />,
+  '/dashboard/account': <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" /></>,
   '/dashboard/pricing': <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01" />,
   '/dashboard/referral': <><circle cx="9" cy="8" r="4" /><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6m-3-3h6" /></>,
   '/dashboard/partner': <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />,

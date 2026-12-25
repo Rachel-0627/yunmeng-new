@@ -6,8 +6,6 @@ import { countActiveKeys, spendSinceMicroCny } from '@/lib/db/queries/usage'
 import { formatCny } from '@/lib/money'
 import { site } from '@/lib/site'
 import { isPlaceholderEmail } from '@/lib/auth/identity'
-import { BindEmail } from '@/components/dashboard/bind-email'
-import { ChangePassword } from '@/components/dashboard/change-password'
 import { publicGatewayEnabled } from '@/lib/gateway/gateway'
 import { PageHeader, card, panel, statLabel, statValue } from '@/components/dashboard/ui'
 import { UsageSection } from '@/components/dashboard/usage-section'
@@ -35,8 +33,9 @@ export default async function Overview() {
       <PageHeader title="账户概览" desc="余额、消费、密钥和用量都在这里一目了然。" />
 
       {isPlaceholderEmail(user.email) && (
-        <div className="mt-8">
-          <BindEmail username={user.username ?? ''} />
+        <div className={`mt-8 flex flex-wrap items-center justify-between gap-3 ${panel}`}>
+          <p className="text-[15px]">你还没有填写邮箱。填写后可以用邮箱登录，忘记密码时也方便找回。</p>
+          <Link href="/dashboard/account" className="text-[15px] font-medium text-[var(--accent)] hover:underline hover:underline-offset-4">去个人中心填写 →</Link>
         </div>
       )}
 
@@ -71,12 +70,6 @@ export default async function Overview() {
       )}
 
       <UsageSection userId={user.id} />
-
-      {user.passwordHash && (
-        <div className="mt-12">
-          <ChangePassword />
-        </div>
-      )}
     </>
   )
 }
