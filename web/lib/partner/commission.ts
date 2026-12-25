@@ -14,7 +14,8 @@ import { partnerEnabled, type Tier } from '../pricing/tiers'
 import { feeBps, modelRates } from '../pricing/member-prices'
 import { monthOf } from './month'
 
-export const UNLOCK_INVITEES = 3
+/** 标准会员满多少位有效好友才发佣金；页面文案都读这里。 */
+export const UNLOCK_INVITEES = 10
 export const VALID_SPEND_MICRO = 10_000_000
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]

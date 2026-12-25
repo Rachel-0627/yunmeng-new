@@ -1,9 +1,10 @@
 import Link from 'next/link'
 import { latestApplication, type PartnerTier } from '@/lib/partner/apply'
+import { UNLOCK_INVITEES } from '@/lib/partner/commission'
 import { MEMBER_LABEL, type Tier } from '@/lib/pricing/tiers'
 
 const TIERS: { k: Tier; how: string; lines: string[] }[] = [
-  { k: 'standard', how: '注册就是', lines: ['按标准会员价计费', '可以邀请好友，佣金比例较低', '满 3 位有效好友后发放佣金'] },
+  { k: 'standard', how: '注册就是', lines: ['按标准会员价计费', '可以邀请好友，佣金比例较低', `满 ${UNLOCK_INVITEES} 位有效好友后发放佣金`] },
   { k: 'agent', how: '申请，审核通过后兑换', lines: ['按高级会员价计费，每个模型都更低', '邀请佣金比例更高', '佣金不用解锁'] },
   { k: 'channel', how: '联系我们，单独商定', lines: ['按企业合作价计费', '价格和用量写在合作约定里', '不参加邀请返佣'] },
 ]

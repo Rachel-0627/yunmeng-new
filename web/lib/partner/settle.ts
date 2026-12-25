@@ -14,7 +14,7 @@ import { duePeriod, monthOf, monthText } from './month'
 
 export type HoldReason = 'locked' | 'paused' | 'inactive'
 type Inviter = { id: string; status: string; priceTier: string; commissionPausedAt: Date | null }
-/** 这个人的佣金现在为什么不能发；能发返回 null。标准会员要有 3 位有效好友，其他等级没有这个限制。 */
+/** 这个人的佣金现在为什么不能发；能发返回 null。标准会员要满 UNLOCK_INVITEES 位有效好友，其他等级没有这个限制。 */
 export async function holdReason(user: Inviter, tx: Tx | typeof db = db): Promise<HoldReason | null> {
   if (user.status !== 'active') return 'inactive'
   if (user.commissionPausedAt) return 'paused'

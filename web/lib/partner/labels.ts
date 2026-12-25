@@ -1,3 +1,5 @@
+import { UNLOCK_INVITEES } from './commission'
+
 /** 后台页面用的状态说明。 */
 export const NO_COMMISSION: Record<string, [string, string]> = {
   failed: ['调用失败', '钱已自动退回好友'],
@@ -10,7 +12,7 @@ export const NO_COMMISSION: Record<string, [string, string]> = {
   inviter_off: ['邀请人账号停用', '停用期间不产生佣金'],
 }
 export const HOLD_TEXT: Record<string, string> = {
-  locked: '有效好友还不够 3 位，佣金先保留',
+  locked: `有效好友还不够 ${UNLOCK_INVITEES} 位，佣金先保留`,
   paused: '你暂停了发放，恢复后下个结算日发',
   inactive: '账号已停用',
   flagged: '邀请可疑，等你核对',

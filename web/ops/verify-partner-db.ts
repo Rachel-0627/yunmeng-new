@@ -2,7 +2,7 @@
  * 会员价格与邀请佣金验收（零外网，直接走真实账本）。
  * 覆盖：按每规格会员价扣费与保底；佣金=可分配利润×该规格比例，按邀请人当时等级；GPT 超长请求按真实成本；
  *      只算自己充值的部分；没有佣金的写明原因；退款与少出不多返；企业合作邀请人不返；
- *      每月 8 日结算（北京时间、不提前、不重复、补跑）；3 个有效好友、暂停、可疑、作弊；
+ *      每月 8 日结算（北京时间、不提前、不重复、补跑）；10 位有效好友、暂停、可疑、作弊；
  *      补退：未结算直接去掉、已发放从下次扣、不够顺延、部分退、防重复；提现；申请兑换与改等级；总开关。
  * 运行：tsx --conditions=react-server ops/verify-partner-db.ts
  */
@@ -117,7 +117,9 @@ async function main() {
     const c2 = await mk('c2', { invitedBy: b.id }), c3 = await mk('c3', { invitedBy: b.id })
     await spend(c.id, 800_000); for (const u of [c2, c3]) await add(u.id, 100, 'topup')
     await spend(c2.id, 1_000_000); await spend(c3.id, 999_999)
-    await toMonth(b.id, P0); assert.equal((await C.inviteesOf(b.id)).filter(i => i.valid).length, 2)
+    for (let i = 4; i <= 10; i++) { const u = await mk('c' + i, { invitedBy: b.id }); await add(u.id, 100, 'topup'); await spend(u.id, 1_000_000) }
+    assert.equal(C.UNLOCK_INVITEES, 10)
+    await toMonth(b.id, P0); assert.equal((await C.inviteesOf(b.id)).filter(i => i.valid).length, 9)
     let row = (await P.settleInviter(b.id, P0))!; assert.deepEqual([row.paidMicroCny, row.heldReason], [0, 'locked']); assert.equal(row.heldMicroCny, (await P.pendingOf(b.id, null)).ok)
     await spend(c3.id, 100_000)
     assert.equal(await P.settleInviter(b.id, P0), null) // 满足条件后也要等下一个结算日
