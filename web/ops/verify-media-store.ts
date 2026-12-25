@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { imageKey, videoKey, openMedia, saveMedia, pruneMedia, MEDIA_KEEP_MS } from '../lib/gateway/media-store'
+import { audioKey, imageKey, videoKey, openMedia, saveMedia, pruneMedia, MEDIA_KEEP_MS } from '../lib/gateway/media-store'
 import { parseRange, serveMedia } from '../lib/gateway/media-serve'
 
 const dir = mkdtempSync(join(tmpdir(), 'yunmeng-media-'))
@@ -37,6 +37,13 @@ async function main() {
   process.env.YUNMENG_MEDIA_MAX_MB = '10'; assert.equal(await saveMedia(imageKey('m', '/full'), 'image', ok(PNG)), false); delete process.env.YUNMENG_MEDIA_MAX_MB
   process.env.YUNMENG_MEDIA_MIN_FREE_MB = '999999999'; assert.equal(await saveMedia(imageKey('m', '/disk'), 'image', ok(PNG)), false); process.env.YUNMENG_MEDIA_MIN_FREE_MB = '1'
   assert.ok(await openMedia(k), '空间不足时不删没到期的文件')
+
+  // 音频：mp3 / wav / ogg 认得出，图片不能当音频存
+  for (const [name, head, type] of [['a', 'ID3', 'audio/mpeg'], ['b', '\xff\xfb\x90', 'audio/mpeg'], ['c', 'RIFF\0\0\0\0WAVE', 'audio/wav'], ['d', 'OggS', 'audio/ogg']]) {
+    assert.equal(await saveMedia(audioKey(name), 'audio', ok(Buffer.concat([Buffer.from(head, 'latin1'), Buffer.alloc(50)]))), true)
+    assert.equal((await openMedia(audioKey(name)))!.type, type)
+  }
+  assert.equal(await saveMedia(audioKey('png'), 'audio', ok(PNG)), false)
 
   const old = new Date(Date.now() - MEDIA_KEEP_MS - 1000), other = join(dir, 'other.txt')
   writeFileSync(other, 'x'); utimesSync(other, old, old); utimesSync(f.path, old, old)

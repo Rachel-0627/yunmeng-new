@@ -16,8 +16,8 @@ import { validRefLimits } from '../gateway/video-seedance'
 import { heldStates } from '../gateway/budget'
 import type { RouteConfig } from '../gateway/route-types'
 
-/** 当前开放网关的类型；视频待确定上游接口格式后开放。 */
-export const LIVE_KINDS = new Set(['image', 'video'])
+/** 当前开放网关的类型。 */
+export const LIVE_KINDS = new Set(['image', 'video', 'audio'])
 const scaled = (v: string) => BigInt(normalizeRate(v).replace('.', ''))
 export function unitAmount(rate: string, units: number) {
   if (!Number.isSafeInteger(units) || units < 1 || units > 10000) throw new Error('计费单位数无效')

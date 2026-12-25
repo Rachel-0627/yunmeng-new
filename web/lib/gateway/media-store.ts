@@ -1,10 +1,10 @@
 /**
- * 生成结果的本地存储：图片、视频生成后立刻取回存到 YUNMENG_MEDIA_DIR，约 24 小时后自动删除，下载不再依赖上游。
+ * 生成结果的本地存储：图片、视频、音频生成后立刻取回存到 YUNMENG_MEDIA_DIR，约 24 小时后自动删除，下载不再依赖上游。
  *
  * - 未设置 YUNMENG_MEDIA_DIR 时整体关闭，下载照旧实时向上游取。
  * - 边下边写磁盘，不把整个文件读进内存；写完才改名，读不到半截文件。
  * - 单文件大小、总占用、磁盘剩余空间都有上限；放不下就不存并记日志，不会删掉还没到期的文件。
- * - 类型按文件头判断，只认常见图片和视频格式（不含 SVG），不信上游声明的类型。
+ * - 类型按文件头判断，只认常见图片、视频和音频格式（不含 SVG），不信上游声明的类型。
  * 适用于单实例；文件名是哈希，看不出用户或上游信息。
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -19,9 +19,9 @@ const MB = 1024 * 1024
 /** 比链接的 24 小时多留 1 小时，保证链接有效期内文件一定还在。 */
 export const MEDIA_KEEP_MS = 25 * 60 * 60 * 1000
 const TEMP_KEEP_MS = 60 * 60 * 1000, RETRY_AFTER_MS = 10 * 60 * 1000, PRUNE_EVERY_MS = 30 * 60 * 1000
-const LIMITS = { image: { bytes: 50 * MB, parallel: 4 }, video: { bytes: 500 * MB, parallel: 2 } }
-const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' }
-const FILE = /^([0-9a-f]{64})\.(png|jpg|webp|gif|mp4|webm)$/
+const LIMITS = { image: { bytes: 50 * MB, parallel: 4 }, video: { bytes: 500 * MB, parallel: 2 }, audio: { bytes: 100 * MB, parallel: 2 } }
+const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg' }
+const FILE = /^([0-9a-f]{64})\.(png|jpg|webp|gif|mp4|webm|mp3|wav|ogg)$/
 
 export type MediaKind = keyof typeof LIMITS
 export type MediaFile = { path: string; size: number; type: string; ext: string }
@@ -33,9 +33,10 @@ const envMb = (name: string, fallback: number) => { const v = Number(process.env
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 export const imageKey = (modelId: string, path: string) => hash('image\0' + modelId + '\0' + path)
 export const videoKey = (requestId: string) => hash('video\0' + requestId)
+export const audioKey = (requestId: string) => hash('audio\0' + requestId)
 
 const inflight = new Map<string, Promise<boolean>>(), failedAt = new Map<string, number>()
-const active = { image: 0, video: 0 }, waiting: Record<MediaKind, (() => void)[]> = { image: [], video: [] }
+const active = { image: 0, video: 0, audio: 0 }, waiting: Record<MediaKind, (() => void)[]> = { image: [], video: [], audio: [] }
 let reserved = 0, prunedAt = 0, timer: NodeJS.Timeout | null = null
 
 export async function openMedia(key: string): Promise<MediaFile | null> {
@@ -81,6 +82,9 @@ async function sniff(path: string): Promise<string | null> {
     if (text(0, 4) === 'GIF8') return 'gif'
     if (text(4, 8) === 'ftyp') return 'mp4'
     if (b.readUInt32BE(0) === 0x1a45dfa3) return 'webm'
+    if (text(0, 4) === 'RIFF' && text(8, 12) === 'WAVE') return 'wav'
+    if (text(0, 4) === 'OggS') return 'ogg'
+    if (text(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe6) === 0xe2)) return 'mp3'
     return null
   } finally { await f.close() }
 }

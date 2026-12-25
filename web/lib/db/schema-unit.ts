@@ -1,6 +1,6 @@
 import { pgTable, uuid, text, integer, bigint, jsonb, timestamp, index } from 'drizzle-orm/pg-core'
 /**
- * 3D 非 Token 计价模型（生图按张、生视频按秒/按条）。
+ * 3D 非 Token 计价模型（生图按张、生视频按秒/按条、音频按秒/按千字符）。
  * prices/costs 为「规格 → 元/单位」的十进制字符串（如 {"标准":"0.2"}、{"480p":"0.4","720p":"0.9"}）。
  * 改价自动回到草稿；上线需成本齐全、每个规格毛利 ≥5%，并配置服务端授权的上游。
  */
@@ -14,8 +14,8 @@ export const unitModels = pgTable('unit_models', {
   id: uuid('id').primaryKey().defaultRandom(),
   modelId: text('model_id').notNull().unique(),
   displayName: text('display_name').notNull().default(''),
-  kind: text('kind').notNull(), // image | video | other
-  unit: text('unit').notNull(), // image | second | request
+  kind: text('kind').notNull(), // image | video | audio | other
+  unit: text('unit').notNull(), // image | second | request | kchar（千字符）
   prices: jsonb('prices').$type<Record<string, string>>().notNull(),
   costs: jsonb('costs').$type<Record<string, string> | null>(),
   note: text('note').notNull().default(''),

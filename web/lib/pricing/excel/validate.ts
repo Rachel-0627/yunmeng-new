@@ -39,7 +39,8 @@ export function parseSheet(sheet:SheetRow[]):ParsedSheet{
     if(nonempty.length===1){
       const only=nonempty[0]
       if(SECTION.test(only)){
-        if(columns&&rows.length)tokenDone=true
+        // 只有按数量计价模型的表：表头后直接进入「元/秒」这类分节
+        if(columns&&(rows.length||(/张|秒|条|千字符/.test(only)&&!/token/i.test(only))))tokenDone=true
         section=only;continue
       }
       // 表头前的标题、单位说明；Token 表内的分类行；后续分节里的说明行。
@@ -73,7 +74,7 @@ export function parseSheet(sheet:SheetRow[]):ParsedSheet{
     catch(e){throw new Error('第 '+row+' 行 '+modelId+'：'+(e instanceof Error?e.message:'价格无效'))}
     if(rows.length>MAX_ROWS)throw new Error('最多 '+MAX_ROWS+' 个模型')
   }
-  if(!columns||!rows.length)throw new Error('未找到有效模型价格')
+  if(!columns||(!rows.length&&!units.size))throw new Error('未找到有效模型价格')
   // 同一模型不能既按 Token 导入又出现在其他计价分节。
   for(const s of skipped)if(ids.has(s.modelId.toLowerCase()))throw new Error('第 '+s.row+' 行：模型 '+s.modelId+' 同时出现在 Token 计价和其他计价分节')
   for(const u of units.values())if(ids.has(u.modelId.toLowerCase()))throw new Error('第 '+u.row+' 行：模型 '+u.modelId+' 同时出现在 Token 计价和其他计价分节')
@@ -100,8 +101,8 @@ const UNIT_ID=/^[a-zA-Z0-9\u4e00-\u9fff][a-zA-Z0-9\u4e00-\u9fff._:/-]{0,79}$/
 function collectUnit(units:Map<string,UnitRow>,h:{price:{index:number;variant:string}[];name:number},cells:string[],row:number,section:string){
   const id=cells[0].trim()
   if(!UNIT_ID.test(id))return
-  const unit=/秒/.test(section)?'second':/张/.test(section)?'image':'request'
-  const kind=/视频/.test(section)||unit==='second'?'video':/图/.test(section)||unit==='image'?'image':'other'
+  const unit=/千字符/.test(section)?'kchar':/秒/.test(section)?'second':/张/.test(section)?'image':'request'
+  const kind=/音频/.test(section)?'audio':/视频/.test(section)||unit==='second'?'video':/图/.test(section)||unit==='image'?'image':'other'
   const prices:Record<string,string>={}
   for(const p of h.price){
     const raw=(cells[p.index]??'').trim()

@@ -106,6 +106,8 @@ jobs:
         run: npm exec -- tsx ops/verify-newapi-db.ts
       - name: Per-image billing (unit models, images gateway)
         run: npm exec -- tsx --conditions=react-server ops/verify-unit-db.ts
+      - name: Audio gateway (per second, per 1K characters)
+        run: npm exec -- tsx --conditions=react-server ops/verify-audio-db.ts
       - name: Image resolution pricing
         run: npm exec -- tsx --conditions=react-server ops/verify-image-resolution.ts
       - name: Tier prices, referral commission, withdrawals and applications

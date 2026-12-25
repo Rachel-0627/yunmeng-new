@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { CATEGORIES,displayRate,type PublicPrice } from '@/lib/pricing/catalog'
 import { UNIT_CATEGORY,type PublicUnitPrice } from '@/lib/pricing/unit-label'
 import { UnitPriceTable } from './unit-price-table'
-/** 分类筛选同时作用于按 Token 计价表和「生图与视频」表；选中的分类没有对应模型时整块隐藏。 */
+/** 分类筛选同时作用于按 Token 计价表和按数量计价表；选中的分类没有对应模型时整块隐藏。 */
 export function PriceTable({rows,units=[]}:{rows:PublicPrice[];units?:PublicUnitPrice[]}){
  const [q,setQ]=useState(''),[cat,setCat]=useState('all')
  const match=(id:string,name:string)=>(id+' '+name).toLowerCase().includes(q.toLowerCase().trim())

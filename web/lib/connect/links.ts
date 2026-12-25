@@ -35,9 +35,9 @@ export const CC_SWITCH_USAGE_SCRIPT = `({
 })`
 
 const NATIVE_CLAUDE = /^claude-(sonnet|opus|haiku|fable)-/
-/** 生图、视频等按次模型不是对话模型，不参与 Claude Code 的模型映射。 */
-const NON_CHAT = /image|video|seedance|banana/i
-/** 下拉框可选的对话模型（排除生图、视频）。 */
+/** 生图、视频、音频等按次模型不是对话模型，不参与 Claude Code 的模型映射。 */
+const NON_CHAT = /image|video|audio|tts|seedance|banana/i
+/** 下拉框可选的对话模型（排除生图、视频、音频）。 */
 export const chatModels = (models: string[]) => models.filter(m => !NON_CHAT.test(m))
 type ClaudeTiers = { model?: string; sonnetModel?: string; opusModel?: string; haikuModel?: string; fableModel?: string }
 function claudeTiers(all: string[]): ClaudeTiers {

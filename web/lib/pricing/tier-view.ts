@@ -36,7 +36,7 @@ export async function pricesForTier(rows: PublicPrice[], units: PublicUnitPrice[
 
 export type TierRow = { modelId: string; item: string; cost: string | null; standard: string; agent: string; channel: string }
 const ITEMS = { input: '输入 / 百万 Token', output: '输出 / 百万 Token', cacheRead: '缓存读取 / 百万 Token', cacheWrite: '缓存写入 / 百万 Token' } as const
-const UNIT: Record<string, string> = { image: '张', second: '秒', request: '条' }
+const UNIT: Record<string, string> = { image: '张', second: '秒', request: '条', kchar: '千字符' }
 /** 后台对照表：所有在售模型的进货价与三档售价。 */
 export async function listTierRows(): Promise<TierRow[]> {
   const costs = await liveCosts(), out: TierRow[] = []

@@ -10,7 +10,7 @@
  * 上游任务 ID、凭据与地址不回传；查询只允许下单用户本人。
  */
 import { randomUUID } from 'node:crypto'
-import { and, eq, isNotNull, lt } from 'drizzle-orm'
+import { and, eq, isNotNull, lt, notInArray } from 'drizzle-orm'
 import { db } from '../db'
 import { unitCharges, unitModels, type UnitUpstream } from '../db/schema-unit'
 import { touchKeyUsed } from '../db/queries/keys'
@@ -227,7 +227,8 @@ async function downloadSeedance(u: UnitUpstream, jobId: string, variant: string)
 
 /** 补查：用户不查询时由后台定时结算；超过 24 小时未完成转人工核对。 */
 export async function reconcileVideoJobs(limit = 50) {
-  const rows = await db.select().from(unitCharges).where(and(eq(unitCharges.status, 'pending'), isNotNull(unitCharges.upstreamJobId), lt(unitCharges.updatedAt, new Date(Date.now() - 30_000)))).limit(limit)
+  // 音频任务也有上游任务 ID，由 audio.ts 补查
+  const rows = await db.select().from(unitCharges).where(and(notInArray(unitCharges.modelId, db.select({ id: unitModels.modelId }).from(unitModels).where(eq(unitModels.kind, 'audio'))), eq(unitCharges.status, 'pending'), isNotNull(unitCharges.upstreamJobId), lt(unitCharges.updatedAt, new Date(Date.now() - 30_000)))).limit(limit)
   const out = { checked: 0, settled: 0, refunded: 0, review: 0 }
   for (const c of rows) {
     out.checked++

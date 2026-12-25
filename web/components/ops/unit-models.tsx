@@ -3,13 +3,13 @@ import { useActionState } from 'react'
 import { configureUnit, toggleUnit, resolveUnitReview } from '@/app/actions/units'
 export type UnitRow = { id: string; modelId: string; name: string; kind: string; unit: string; prices: Record<string, string>; costs: Record<string, string> | null; upstream: { provider: string; origin: string; upstreamModel: string; credentialRef: string } | null; status: string; version: number; note: string; gatewayOpen: boolean }
 export type ReviewRow = { requestId: string; modelId: string; units: number; held: string; reason: string; createdAt: string }
-const UNIT: Record<string, string> = { image: '张', second: '秒', request: '条' }
+const UNIT: Record<string, string> = { image: '张', second: '秒', request: '条', kchar: '千字符' }
 function Model({ m, grants }: { m: UnitRow; grants: string[] }) {
   const [saved, save, saving] = useActionState(configureUnit, undefined)
   const [toggled, toggle, toggling] = useActionState(toggleUnit, undefined)
   const live = m.status === 'live'
   return <details className="rounded-xl border border-border p-4">
-    <summary className="cursor-pointer"><b>{m.modelId}</b> {m.name !== m.modelId && <span className="text-muted">{m.name}</span>} · {m.kind === 'image' ? '生图' : m.kind === 'video' ? '视频' : '其他'} · {Object.entries(m.prices).map(([k, v]) => k + ' ¥' + v + '/' + (UNIT[m.unit] ?? m.unit)).join('，')} · <span className={live ? 'text-green-700' : 'text-muted'}>{live ? '在售' : '草稿'}</span></summary>
+    <summary className="cursor-pointer"><b>{m.modelId}</b> {m.name !== m.modelId && <span className="text-muted">{m.name}</span>} · {m.kind === 'image' ? '生图' : m.kind === 'video' ? '视频' : m.kind === 'audio' ? '音频' : '其他'} · {Object.entries(m.prices).map(([k, v]) => k + ' ¥' + v + '/' + (UNIT[m.unit] ?? m.unit)).join('，')} · <span className={live ? 'text-green-700' : 'text-muted'}>{live ? '在售' : '草稿'}</span></summary>
     {m.note && <p className="mt-2 text-xs text-muted">来源：{m.note}</p>}
     {!m.gatewayOpen && <p className="mt-2 text-sm text-amber-700">该类型暂无调用接口，可先配置，暂不能上线。</p>}
     <form action={save} className="mt-3 grid gap-3 sm:grid-cols-2">
