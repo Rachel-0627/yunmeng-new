@@ -10,6 +10,7 @@ import { BindEmail } from '@/components/dashboard/bind-email'
 import { ChangePassword } from '@/components/dashboard/change-password'
 import { publicGatewayEnabled } from '@/lib/gateway/gateway'
 import { PageHeader, card, panel, statLabel, statValue } from '@/components/dashboard/ui'
+import { UsageSection } from '@/components/dashboard/usage-section'
 
 export const metadata = { title: `账户概览 — ${site.name}` }
 
@@ -25,13 +26,13 @@ export default async function Overview() {
 
   const stats = [
     { label: '账户余额', value: formatCny(balance), href: '/dashboard/billing', link: '查看充值状态' },
-    { label: '近 7 日消费', value: formatCny(spend7d), href: '/dashboard/usage', link: '查看用量' },
+    { label: '近 7 日消费', value: formatCny(spend7d), href: '#usage', link: '查看用量明细' },
     { label: '启用的密钥', value: String(keyCount), href: '/dashboard/keys', link: keyCount === 0 ? '查看密钥' : '管理密钥' },
   ]
 
   return (
     <>
-      <PageHeader title="账户概览" desc="余额、消费和密钥都在这里一目了然。" />
+      <PageHeader title="账户概览" desc="余额、消费、密钥和用量都在这里一目了然。" />
 
       {isPlaceholderEmail(user.email) && (
         <div className="mt-8">
@@ -69,8 +70,10 @@ export default async function Overview() {
         </div>
       )}
 
+      <UsageSection userId={user.id} />
+
       {user.passwordHash && (
-        <div className="mt-10">
+        <div className="mt-12">
           <ChangePassword />
         </div>
       )}

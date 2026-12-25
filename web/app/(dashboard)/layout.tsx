@@ -24,7 +24,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
       items: [
         { href: '/dashboard', label: '概览' },
         { href: '/dashboard/keys', label: 'API 密钥' },
-        { href: '/dashboard/usage', label: '用量' },
         { href: '/dashboard/billing', label: '账单' },
       ],
     },

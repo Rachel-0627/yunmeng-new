@@ -124,7 +124,7 @@ async function main(){
  const anonymous=await html('/dashboard');assert.ok(anonymous.status>=300&&anonymous.status<400)
  const ledger=await html('/dashboard/billing',customerCookie);assert.equal(ledger.status,200);assert.ok(ledger.body.includes(modelId));assert.ok(ledger.body.includes('资金流水'))
  const foreign=await html('/dashboard/billing',otherCookie);assert.equal(foreign.status,200);assert.ok(!foreign.body.includes(modelId))
- const usePage=await html('/dashboard/usage',customerCookie);assert.equal(usePage.status,200);assert.ok(usePage.body.includes(modelId))
+ const usePage=await html('/dashboard',customerCookie);assert.equal(usePage.status,200);assert.ok(usePage.body.includes(modelId))
  const template=await fetch(origin+'/ops-2f8a/excel-template',{headers:{cookie:adminCookie}});assert.equal(template.status,200);assert.ok(template.headers.get('content-type')?.includes('spreadsheetml'))
  const forbidden=await fetch(origin+'/ops-2f8a/excel-template',{headers:{cookie:customerCookie}});assert.equal(forbidden.status,403)
  const before=calls
