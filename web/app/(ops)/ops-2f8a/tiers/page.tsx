@@ -22,7 +22,7 @@ export default async function MemberPrices() {
   return <main className="mx-auto max-w-6xl px-5 py-10">
     <h1 className="text-2xl font-semibold">会员价格</h1>
     <p className="mt-2 text-[15px] text-[var(--muted)]">每个规格三种会员的价格，和邀请人能拿的佣金。用价格表一次导入，也可以整体撤回。</p>
-    <MemberPriceImport />
+    <MemberPriceImport lastId={last?.id} />
     {last && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-5 py-4 text-[15px]"><span>最近一次导入：{fmtTime(last.committedAt!)} · {last.fileName}</span><UndoImport batchId={last.id} /></div>}
     <Section title="手续费" desc="算佣金时先从好友付的钱里扣掉，只影响之后产生的佣金。"><FeeForm fee={fee / 100} /></Section>
     <Section title="现在的价格" desc="单位：元。佣金括号里是好友每用一个计费单位、按标准价付费时邀请人拿到的钱。">

@@ -10,6 +10,7 @@ export function RefundForm({ requestId, label, left }: { requestId: string; labe
   const [state, action, pending] = useActionState(refundCharge, undefined)
   const p = state?.preview, yuan = (n: number) => String(n / 1_000_000)
   if (state?.done) return <p role="status" className="mt-6 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/5 p-5 text-[15px] font-medium">{state.message}</p>
+  if (left <= 0) return <p className="mt-5 text-[15px]">这笔消费已经全部退过了，见下面的记录。</p>
   return <div className="mt-6 grid gap-6 rounded-xl border border-[var(--border)] p-5 lg:grid-cols-2">
     <form action={action} key={p ? 'fixed' : 'edit'}>
       <h2 className="text-lg font-semibold">新建补退</h2>
