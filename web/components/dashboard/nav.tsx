@@ -3,6 +3,7 @@
  * 控制台侧边导航(参考 OpenAI / DeepSeek 开放平台的左侧栏布局)。
  * 大屏固定在左侧;小屏收成顶部一行可横向滑动的标签。
  */
+import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -70,8 +71,15 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
 
 export function MobileNav({ items }: { items: NavItem[] }) {
   const isActive = useActive()
+  const path = usePathname()
+  const nav = useRef<HTMLElement>(null)
+  // 菜单一屏放不下，把当前页的标签滑到看得见的位置
+  useEffect(() => {
+    const el = nav.current, tab = el?.querySelector<HTMLElement>('[aria-current=page]')
+    if (el && tab) el.scrollLeft = tab.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2
+  }, [path])
   return (
-    <nav aria-label="控制台" className="-mb-px flex gap-1 overflow-x-auto px-4">
+    <nav aria-label="控制台" ref={nav} className="relative -mb-px flex gap-1 overflow-x-auto px-4">
       {items.map((n) => {
         const active = isActive(n.href)
         return (

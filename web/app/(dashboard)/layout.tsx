@@ -25,7 +25,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
         { href: '/dashboard', label: '概览' },
         { href: '/dashboard/keys', label: 'API 密钥' },
         { href: '/dashboard/billing', label: '账单' },
-        { href: '/dashboard/account', label: '个人中心' },
       ],
     },
     {
@@ -37,6 +36,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     },
     ...(earn.length ? [{ title: '合作', items: earn }] : []),
     ...(user.role === 'admin' ? [{ title: '管理', items: [{ href: '/ops-2f8a', label: '运营后台' }] }] : []),
+    { title: '账号', items: [{ href: '/dashboard/account', label: '个人中心' }] },
   ]
   const name = displayName(user)
 
