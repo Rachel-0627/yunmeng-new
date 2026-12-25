@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import type { PublicPrice } from '../lib/pricing/catalog'
 import type { PublicUnitPrice } from '../lib/pricing/unit-label'
-import { modelName, searchModels, specTable, tabsOf, toPriceModels } from '../lib/pricing/price-groups'
+import { modelName, searchModels, specTable, vendorsOf, toPriceModels } from '../lib/pricing/price-groups'
 
 const token = (modelId: string, displayName = modelId): PublicPrice => ({ modelId, displayName, category: '其他', version: 1, status: 'on_sale', prices: { input: '1.100000', output: '2', cacheRead: '0', cacheWrite: null } })
 const unit = (modelId: string, kind: string, u: string, prices: Record<string, string>): PublicUnitPrice => ({ modelId, displayName: modelId, kind, unit: u, prices })
@@ -26,11 +26,11 @@ for (const u of units) {
 }
 
 // 厂商：固定顺序，只列有模型的；没认出来的归「其他」
-assert.deepEqual(tabsOf(all, 'text'), ['OpenAI', 'Claude', 'Gemini', 'DeepSeek', 'GLM', 'Kimi', '其他'])
-assert.deepEqual(tabsOf(all, 'image'), ['OpenAI'])
-assert.deepEqual(tabsOf(all, 'video'), ['其他'])
-assert.deepEqual(tabsOf([], 'text'), [])
-assert.deepEqual(all.filter(m => m.type === 'text' && m.tab === '其他').map(m => m.vendor), ['Qwen', '腾讯混元', '其他'])
+assert.deepEqual(vendorsOf(all, 'text'), ['OpenAI', 'Claude', 'Gemini', 'DeepSeek', 'GLM', 'Kimi', 'Qwen', '腾讯混元', '其他'])
+assert.deepEqual(vendorsOf(all, 'image'), ['OpenAI'])
+assert.deepEqual(vendorsOf(all, 'video'), ['字节跳动'])
+assert.deepEqual(vendorsOf([], 'text'), [])
+assert.deepEqual(all.filter(m => m.vendor === '其他').map(m => m.id), ['brand-new-model'])
 
 // 名称：后台填过的优先，否则由 ID 排版
 assert.equal(modelName('claude-haiku-5-5', 'claude-haiku-5-5'), 'Claude Haiku 5-5')

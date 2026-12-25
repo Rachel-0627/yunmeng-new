@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PublicPrice } from '@/lib/pricing/catalog'
 import type { PublicUnitPrice } from '@/lib/pricing/unit-label'
-import { MODEL_TYPES, tabsOf, toPriceModels, typeLabel, type ModelType, type PriceModel } from '@/lib/pricing/price-groups'
+import { MODEL_TYPES, vendorsOf, toPriceModels, typeLabel, type ModelType, type PriceModel } from '@/lib/pricing/price-groups'
 import { PriceSearch } from './price-search'
 import { modelAnchor, PriceCards } from './price-cards'
 
@@ -22,8 +22,8 @@ export function PriceTable({ rows, units = [], place = 'site' }: { rows: PublicP
   const [goto, setGoto] = useState<{ id: string | null } | null>(null), [flash, setFlash] = useState<string | null>(null)
   const bar = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  const tabs = tabsOf(models, type), tab = tabs.includes(picked) ? picked : tabs[0]
-  const shown = models.filter(m => m.type === type && m.tab === tab)
+  const tabs = vendorsOf(models, type), tab = tabs.includes(picked) ? picked : tabs[0]
+  const shown = models.filter(m => m.type === type && m.vendor === tab)
 
   useEffect(() => {
     if (!goto || !bar.current) return
@@ -36,12 +36,12 @@ export function PriceTable({ rows, units = [], place = 'site' }: { rows: PublicP
 
   const browse = (t: ModelType, v: string) => { setType(t); setPicked(v); setFlash(null); setGoto({ id: null }) }
   function locate(m: PriceModel) {
-    setType(m.type); setPicked(m.tab); setGoto({ id: m.id }); setFlash(m.id)
+    setType(m.type); setPicked(m.vendor); setGoto({ id: m.id }); setFlash(m.id)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setFlash(null), 2500)
   }
   const on = 'bg-accent/10 font-semibold text-accent', off = 'text-fg/75 hover:bg-fg/5 hover:text-fg'
-  const count = (v: string) => models.filter(m => m.type === type && m.tab === v).length
+  const count = (v: string) => models.filter(m => m.type === type && m.vendor === v).length
 
   return (
     <div className={PLACE[place]}>

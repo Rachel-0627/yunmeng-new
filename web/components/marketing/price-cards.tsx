@@ -70,22 +70,10 @@ function Card({ m, active }: { m: PriceModel; active: boolean }) {
   )
 }
 
-/** 「其他」里有多个厂商时，按厂商分小组并标出名字。 */
 export function PriceCards({ models, activeId }: { models: PriceModel[]; activeId: string | null }) {
-  const vendors = [...new Set(models.map(m => m.vendor))]
   return (
-    <div className="space-y-5">
-      {vendors.map(v => {
-        const list = models.filter(m => m.vendor === v)
-        return (
-          <section key={v}>
-            {models[0].tab !== v && <h2 className="mb-2 text-[14px] font-medium text-muted">{v}</h2>}
-            <div className={list[0].token ? 'space-y-2' : 'grid items-start gap-2 xl:grid-cols-2'}>
-              {list.map(m => <Card key={m.id} m={m} active={m.id === activeId} />)}
-            </div>
-          </section>
-        )
-      })}
+    <div className={models[0]?.token ? 'space-y-2' : 'grid items-start gap-2 xl:grid-cols-2'}>
+      {models.map(m => <Card key={m.id} m={m} active={m.id === activeId} />)}
     </div>
   )
 }

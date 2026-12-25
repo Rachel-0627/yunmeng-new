@@ -16,20 +16,20 @@ export type ModelType = (typeof MODEL_TYPES)[number]['key']
 export const typeLabel = (t: ModelType) => MODEL_TYPES.find(x => x.key === t)!.label
 
 const OTHER = '其他'
-/** tab=true 的在左侧单独成一项；其余归到「其他」，在里面按厂商分小组。alias 只用于搜索。 */
-const VENDORS: { name: string; tab: boolean; test: RegExp; alias: string[] }[] = [
-  { name: 'OpenAI', tab: true, test: /^(gpt|chatgpt|codex|o\d|image2|sora|dall-e|whisper)/, alias: ['GPT', 'ChatGPT'] },
-  { name: 'Claude', tab: true, test: /^claude/, alias: ['Anthropic'] },
-  { name: 'Gemini', tab: true, test: /^(gemini|veo|imagen|nano-banana)/, alias: ['Google', '谷歌'] },
-  { name: 'DeepSeek', tab: true, test: /^deepseek/, alias: ['深度求索'] },
-  { name: 'GLM', tab: true, test: /^(glm|chatglm|cogview|cogvideo)/, alias: ['智谱'] },
-  { name: 'Kimi', tab: true, test: /^(kimi|moonshot)/, alias: ['月之暗面', 'Moonshot'] },
-  { name: '字节跳动', tab: false, test: /^(seed|doubao)/, alias: ['豆包', 'ByteDance', 'Seedance'] },
-  { name: 'Qwen', tab: false, test: /^(qwen|qwq|wan\d)/, alias: ['阿里', '通义千问', '万相'] },
-  { name: 'MiniMax', tab: false, test: /^(minimax|hailuo)/, alias: ['海螺'] },
-  { name: '小米 MiMo', tab: false, test: /^mimo/, alias: ['Xiaomi'] },
-  { name: '腾讯混元', tab: false, test: /^(hy\d|hunyuan)/, alias: ['Tencent', 'Hunyuan'] },
-  { name: 'Midjourney', tab: false, test: /^(mj_|midjourney)/, alias: [] },
+/** 左侧厂商导航的顺序；alias 只用于搜索。 */
+const VENDORS: { name: string; test: RegExp; alias: string[] }[] = [
+  { name: 'OpenAI', test: /^(gpt|chatgpt|codex|o\d|image2|sora|dall-e|whisper)/, alias: ['GPT', 'ChatGPT'] },
+  { name: 'Claude', test: /^claude/, alias: ['Anthropic'] },
+  { name: 'Gemini', test: /^(gemini|veo|imagen|nano-banana)/, alias: ['Google', '谷歌'] },
+  { name: 'DeepSeek', test: /^deepseek/, alias: ['深度求索'] },
+  { name: 'GLM', test: /^(glm|chatglm|cogview|cogvideo)/, alias: ['智谱'] },
+  { name: 'Kimi', test: /^(kimi|moonshot)/, alias: ['月之暗面', 'Moonshot'] },
+  { name: '字节跳动', test: /^(seed|doubao)/, alias: ['豆包', 'ByteDance', 'Seedance'] },
+  { name: 'Qwen', test: /^(qwen|qwq|wan\d)/, alias: ['阿里', '通义千问', '万相'] },
+  { name: 'MiniMax', test: /^(minimax|hailuo)/, alias: ['海螺'] },
+  { name: '小米 MiMo', test: /^mimo/, alias: ['Xiaomi'] },
+  { name: '腾讯混元', test: /^(hy\d|hunyuan)/, alias: ['Tencent', 'Hunyuan'] },
+  { name: 'Midjourney', test: /^(mj_|midjourney)/, alias: [] },
 ]
 const VENDOR_ORDER = [...VENDORS.map(v => v.name), OTHER]
 const vendorOf = (id: string) => VENDORS.find(v => v.test.test(id.toLowerCase().split('/').at(-1) ?? ''))
@@ -75,9 +75,7 @@ export function specTable(kind: string, unit: string, prices: Record<string, str
 
 export type PriceModel = {
   id: string; name: string; type: ModelType
-  /** 左侧导航归到哪一项 */
-  tab: string
-  /** 实际厂商；认不出时为「其他」 */
+  /** 认不出时为「其他」 */
   vendor: string
   preview: boolean
   token: CnyPrices | null
@@ -90,7 +88,7 @@ const squash = (s: string) => s.toLowerCase().replace(/[\s\-_.·/:]+/g, '')
 export function toPriceModels(rows: PublicPrice[], units: PublicUnitPrice[]): PriceModel[] {
   const make = (id: string, displayName: string, type: ModelType, rest: Pick<PriceModel, 'preview' | 'token' | 'spec'>): PriceModel => {
     const v = vendorOf(id), name = modelName(id, displayName), vendor = v?.name ?? OTHER
-    return { id, name, type, vendor, tab: v?.tab ? v.name : OTHER, ...rest, search: [name, id, vendor, ...(v?.alias ?? [])].map(squash).join('|') }
+    return { id, name, type, vendor, ...rest, search: [name, id, vendor, ...(v?.alias ?? [])].map(squash).join('|') }
   }
   const out = [
     ...rows.map(r => make(r.modelId, r.displayName, 'text', { preview: r.status !== 'on_sale', token: r.prices, spec: null })),
@@ -100,7 +98,7 @@ export function toPriceModels(rows: PublicPrice[], units: PublicUnitPrice[]): Pr
   return out.sort((a, b) => VENDOR_ORDER.indexOf(a.vendor) - VENDOR_ORDER.indexOf(b.vendor) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 }
 /** 某一类型下实际有模型的厂商，按固定顺序，「其他」在最后。 */
-export const tabsOf = (models: PriceModel[], type: ModelType): string[] => [...new Set(models.filter(m => m.type === type).map(m => m.tab))]
+export const vendorsOf = (models: PriceModel[], type: ModelType): string[] => [...new Set(models.filter(m => m.type === type).map(m => m.vendor))]
 
 /** 忽略大小写、空格、横线和点；多个词都要命中。名称或 ID 完全一致的排最前，其次是开头一致的。 */
 export function searchModels(models: PriceModel[], query: string): PriceModel[] {
