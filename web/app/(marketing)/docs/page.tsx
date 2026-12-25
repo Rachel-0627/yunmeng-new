@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { DocShots } from '@/components/marketing/doc-shots'
 import { SupportEmail } from '@/components/support-email'
 import { publicGatewayEnabled } from '@/lib/gateway/gateway'
 export const dynamic='force-dynamic'
@@ -21,14 +22,54 @@ export default function Docs(){
   <h2 className="pt-4 text-lg font-semibold">Claude Code</h2>
   <p>用 Claude 分组的密钥，一键导入 CC Switch 或设置环境变量 ANTHROPIC_BASE_URL=<code className="font-mono">{base}</code>、ANTHROPIC_AUTH_TOKEN=你的密钥，然后在终端运行 <code className="font-mono">claude</code>。</p>
   <p className="rounded-md border border-amber-500/60 bg-amber-500/10 p-3 text-sm">注意：Claude 桌面 App 里的 Claude Code 不走中转站（它会用 App 自己的登录），请在终端使用命令行版 Claude Code。</p>
-  <h2 id="codex-media" className="pt-4 text-lg font-semibold">在 Codex 里生成图片、视频和音频</h2>
-  <p>设置一次，以后在 Codex 里说一句话就能生成。任何分组的密钥都可以用，费用从云梦余额扣。</p>
-  <ol className="list-decimal space-y-2 pl-6">
-   <li>安装 CC Switch 和 Codex。</li>
-   <li>在「API 密钥」页新建一把密钥，点「一键导入 Codex 生图、生视频、生音频」，在 CC Switch 的确认框里点「导入」。供应商列表不会变，在 CC Switch 的「MCP」页面能看到「yunmeng」就是成功了。</li>
+  <h2 className="pt-4 text-lg font-semibold">在 Codex 里对话、生成图片、视频和音频</h2>
+  <p>先安装好这两个软件：</p>
+  <ul className="list-disc space-y-2 pl-6">
+   <li>CC Switch：<a className="underline" href="https://ccswitch.io/zh/" target="_blank" rel="noreferrer">ccswitch.io</a>（<a className="underline" href="https://github.com/farion1231/cc-switch/releases" target="_blank" rel="noreferrer">安装包下载</a>）</li>
+   <li>ChatGPT（含 Codex）：<a className="underline" href="https://chatgpt.com/zh-Hans-CN/features/codex-get-started/" target="_blank" rel="noreferrer">chatgpt.com</a></li>
+  </ul>
+  <p className="text-sm text-muted">下面的截图都可以点开看大图。</p>
+  <h3 id="codex-chat" className="pt-2 text-base font-semibold">文本模型调用说明</h3>
+  <ol className="list-decimal space-y-5 pl-6">
+   <li><p>创建密钥：在「API 密钥」页选 GPT 分组，新建一把密钥，名字随便起。选好对话模型，再点「一键导入 Codex 对话」。</p>
+    <DocShots className="mt-3" shots={[
+     {file:'site-create.webp',width:1400,height:855,caption:'在「API 密钥」页新建一把密钥'},
+     {file:'site-model.webp',width:1400,height:855,caption:'选择模型'},
+     {file:'site-import-chat.webp',width:1400,height:855,caption:'点「一键导入 Codex 对话」'}]} /></li>
+   <li><p>导入 CC Switch：在 CC Switch 的确认框里点「导入」。Codex 供应商列表里显示「云梦API」就表示已导入。</p>
+    <DocShots className="mt-3" shots={[
+     {file:'ccswitch-import-provider.webp',width:1374,height:811,caption:'点「导入」'},
+     {file:'ccswitch-provider.webp',width:1374,height:811,caption:'显示「云梦API」就表示已导入'}]} /></li>
+   <li><p>对话：完全退出 Codex，再重新打开，新建一个任务，选择创建密钥时选的模型。</p>
+    <DocShots className="mt-3" shots={[
+     {file:'codex-new-task.webp',width:970,height:680,caption:'完全退出 Codex，再重新打开，新建一个任务'},
+     {file:'codex-model.webp',width:1000,height:780,caption:'选择创建密钥时选的模型，就可以对话了'}]} /></li>
+  </ol>
+  <h3 id="codex-media" className="pt-4 text-base font-semibold">图片、视频、音频模型调用说明</h3>
+  <div className="space-y-2 rounded-md border border-amber-500/60 bg-amber-500/10 p-3 text-sm">
+   <p className="font-semibold">账户充值 → 创建密钥 → 导入 CC Switch → 生成图片、视频和音频</p>
+   <p>只需首次使用时设置一次，以后在 Codex 里说一句话就能生成。任何分组的密钥都可以用，费用从云梦余额扣。</p>
+  </div>
+  <ol className="list-decimal space-y-5 pl-6">
+   <li><p>登录<Link className="underline" href="/dashboard">云梦API 控制台</Link>，打开「API 密钥」页。</p>
+    <DocShots className="mt-3 max-w-xl" shots={[{file:'site-overview.webp',width:1400,height:855,caption:'在左侧点「API 密钥」'}]} /></li>
+   <li><p>新建一把密钥，点「一键导入 Codex 生图、生视频、生音频」。</p>
+    <DocShots className="mt-3" shots={[
+     {file:'site-create.webp',width:1400,height:855,caption:'在「API 密钥」页新建一把密钥'},
+     {file:'site-import-media.webp',width:1400,height:855,caption:'点「一键导入 Codex 生图、生视频、生音频」'}]} /></li>
+   <li><p>在 CC Switch 的确认框里点「导入」。供应商列表不会变，在「MCP」页面能看到「yunmeng」就是成功了。</p>
+    <DocShots className="mt-3" shots={[
+     {file:'ccswitch-import-mcp.webp',width:1374,height:811,caption:'在确认框里点「导入」'},
+     {file:'ccswitch-open-mcp.webp',width:1374,height:811,caption:'供应商列表不会变，点「MCP」'},
+     {file:'ccswitch-mcp.webp',width:1374,height:811,caption:'能看到「yunmeng」就是成功了'}]} /></li>
    <li>完全退出 Codex，再重新打开，新建一个任务。</li>
-   <li>说出想要的画面，例如「用云梦画一只在窗台晒太阳的橘猫」，「用云梦做一段 4 秒的海浪视频」，或「用云梦的活泼女声念这段话：……」。</li>
-   <li>Codex 会先告诉你价格。你同意后，如果它询问是否允许使用云梦工具，点允许。</li>
+   <li><p>说出想要的内容，例如「用云梦画一只在窗台晒太阳的橘猫」，「用云梦做一段 4 秒的海浪视频」，或「用云梦的活泼女声念这段话：……」。想指定模型，就写上<Link className="underline" href="/pricing">模型价格</Link>页里的模型 ID。</p>
+    <DocShots className="mt-3 max-w-sm" shots={[{file:'site-model-id.webp',width:840,height:160,caption:'生图或生视频时，要用所选模型的 ID'}]} /></li>
+   <li><p>Codex 会先告诉你价格。你同意后，如果它询问是否允许使用云梦工具，点允许。</p>
+    <DocShots className="mt-3" shots={[
+     {file:'codex-image.webp',width:1060,height:670,caption:'生图'},
+     {file:'codex-video.webp',width:1050,height:584,caption:'生视频'}]} />
+    <p className="mt-2 text-sm text-muted">截图里的费用是截图当时的价格，实际费用以 Codex 当次报价为准。</p></li>
    <li>完成后，新版 Codex 会在对话里直接显示图片、播放视频和音频，并给出链接。视频通常要几分钟，音频通常 1 到 2 分钟。如果对话里没有显示，就说「把它保存到电脑，并在对话里显示」。链接 24 小时内有效，请及时保存。</li>
   </ol>
   <p>不用 CC Switch：创建密钥后，页面下方的「手动配置」里有「Codex 生图、生视频、生音频」一段，复制到 Codex 的设置文件末尾，再重新打开 Codex。</p>
@@ -42,6 +83,12 @@ export default function Docs(){
    <li>换了密钥：先在 CC Switch 的 MCP 列表里删除「yunmeng」，再重新导入。</li>
    <li>只适用于 Codex，普通的 ChatGPT 网页聊天用不了。</li>
   </ul>
+  <h3 id="codex-demo" className="pt-4 text-base font-semibold">测试案例</h3>
+  <p>先用 gpt-image-2-image2-1k 生成一张小狗的图片，再用 seedance-select-2.0 让它动起来。</p>
+  <DocShots className="max-w-xl" shots={[
+   {file:'dog-1k.webp',width:900,height:900,caption:'生成的图片（1K）'},
+   {file:'dog-photo.webp',width:540,height:540,caption:'生成的图片'}]} />
+  <DocShots className="max-w-sm" shots={[{file:'codex-demo.webp',width:596,height:1280,caption:'测试过程（费用是截图当时的价格）'}]} />
   <h2 id="audio" className="pt-4 text-lg font-semibold">生成音频</h2>
   <p>任何分组的密钥都可以用。提交后返回任务 id，每 3–5 秒查询一次，状态变成 completed 后下载。请在 24 小时内保存。</p>
   <pre className="overflow-x-auto rounded-md border border-border bg-card p-4 text-xs font-mono">{audioExample(base)}</pre>
