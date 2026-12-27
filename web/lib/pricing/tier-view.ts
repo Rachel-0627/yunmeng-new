@@ -8,6 +8,8 @@ import { readCnyPrices } from './cny-store'
 import { tierPrices, tierRate, tierUnitPrices, type Tier } from './tiers'
 import { allRates } from './member-prices'
 import { TOKEN_LABEL } from './member-types'
+import type { MemberRate } from './member-types'
+import type { PriceCategory } from '../partner/commission-rate'
 import type { CnyPrices } from './cny'
 import type { PublicPrice } from './catalog'
 import type { PublicUnitPrice } from './unit-label'
@@ -36,22 +38,22 @@ export async function pricesForTier(rows: PublicPrice[], units: PublicUnitPrice[
   ]
 }
 
-export type TierRow = { modelId: string; item: string; cost: string | null; standard: string; agent: string; channel: string; standardBps: number | null; agentBps: number | null; /** 导入会员价之后又单独改过标准价 */ stale: boolean; noChannel: boolean }
+export type TierRow = { modelId: string; variant: string; category: PriceCategory; /** 后台存的会员价原值；没设置过为空 */ member: MemberRate | null; item: string; cost: string | null; standard: string; agent: string; channel: string; standardBps: number | null; agentBps: number | null; /** 导入会员价之后又单独改过标准价 */ stale: boolean; noChannel: boolean }
 export const UNIT_NAME: Record<string, string> = { image: '张', second: '秒', request: '条', kchar: '千字符' }
 /** 后台对照表：所有在售模型的进货价、三档价格和佣金比例。 */
 export async function listTierRows(): Promise<TierRow[]> {
   const [costs, rates] = await Promise.all([liveCosts(), allRates()]), out: TierRow[] = []
-  const row = (modelId: string, variant: string, item: string, standard: string, cost: string | null) => {
+  const row = (category: PriceCategory, modelId: string, variant: string, item: string, standard: string, cost: string | null) => {
     const r = rates.get(modelId)?.[variant]
-    out.push({ modelId, item, cost, standard, agent: tierRate(standard, cost, r, 'agent'), channel: tierRate(standard, cost, r, 'channel'), standardBps: r?.standardBps ?? null, agentBps: r?.agentBps ?? null, stale: !!r && Number(r.standard) !== Number(standard), noChannel: !!r && r.channel === null })
+    out.push({ modelId, variant, category, member: r ?? null, item, cost, standard, agent: tierRate(standard, cost, r, 'agent'), channel: tierRate(standard, cost, r, 'channel'), standardBps: r?.standardBps ?? null, agentBps: r?.agentBps ?? null, stale: !!r && Number(r.standard) !== Number(standard), noChannel: !!r && r.channel === null })
   }
   for (const m of await db.select().from(models).where(eq(models.status, 'active')).orderBy(models.modelId)) {
     const p = readCnyPrices(m), c = costs.get(m.modelId)
     if (!p) continue
-    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) if (p[k] !== null) row(m.modelId, k, TOKEN_LABEL[k] + ' / 百万 token', p[k]!, c?.[k] ?? null)
+    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) if (p[k] !== null) row('text', m.modelId, k, TOKEN_LABEL[k] + ' / 百万 token', p[k]!, c?.[k] ?? null)
   }
   for (const u of await db.select().from(unitModels).where(eq(unitModels.status, 'live')).orderBy(unitModels.modelId)) {
-    if (LIVE_KINDS.has(u.kind)) for (const [k, v] of Object.entries(u.prices)) row(u.modelId, k, k + ' / ' + (UNIT_NAME[u.unit] ?? u.unit), v, u.costs?.[k] ?? null)
+    if (LIVE_KINDS.has(u.kind)) for (const [k, v] of Object.entries(u.prices)) row(u.kind as PriceCategory, u.modelId, k, k + ' / ' + (UNIT_NAME[u.unit] ?? u.unit), v, u.costs?.[k] ?? null)
   }
   return out
 }

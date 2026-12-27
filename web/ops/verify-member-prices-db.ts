@@ -2,13 +2,15 @@
  * 会员价格导入验收（零外网）。
  * 覆盖：规格名对应、逐行核对（缺模型/缺规格/单位/价格顺序/低于进货价/重复/比例）、预览不改数据、
  *      确认后标准价与会员价一起换且模型保持在售、真实路由继续可用、进行中的请求按旧价结算、
- *      核对后价格变过则拒绝、重复确认拒绝、撤回恢复原价、GPT 超长请求按真实成本算佣金。
+ *      手动改价（佣金重算、只改变了的规格、拦截无效价格和并发修改、撤回）、核对后价格变过则拒绝、重复确认拒绝、撤回恢复原价、GPT 超长请求按真实成本算佣金。
  * 运行：tsx --conditions=react-server ops/verify-member-prices-db.ts
  */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
 const suffix = randomUUID().slice(0, 8), GPT = 'gpt-price-' + suffix, VIDEO = 'video-price-' + suffix, GROUP = 'price-' + suffix
+// 佣金规则用编的数字，真实参数不进仓库
+process.env.YUNMENG_COMMISSION_RULES = JSON.stringify({ start: 0.2, slope: 0.2, share: 0.7, selfInvite: 0.5, min: 0.05, standardBase: 0.4, standardSlope: 0.2, discountSlope: 0, guard: { text: 0.1, image: 0.1, video: 0.1, audio: 0.1 }, discount: { text: 0.8, image: 0.8, video: 0.8, audio: 0.8 }, discountBySpec: {} })
 process.env.YUNMENG_REFERRAL = 'on'; process.env.YUNMENG_LIVE_GATEWAY = 'on'; process.env.YUNMENG_ROUTE_KEY_PRICE = 'sk-fixture'
 process.env.YUNMENG_EGRESS_ALLOWLIST = JSON.stringify([{ provider: 'fixture', origin: 'https://price.fixture.test', protocol: 'openai', authStyle: 'bearer' }])
 
@@ -80,16 +82,41 @@ async function main() {
     assert.deepEqual(chargeItems(snap, { input: 0, output: 1_000_000, cacheRead: 1_000_000, cacheWrite: 0 }, true).map(x => [x.item, x.cost]), [['cacheRead', 1_000_000], ['output', 30_000_000]])
     const h = await U.holdUnits({ requestId: randomUUID(), userId: agent.id, keyId: ka.id, modelId: VIDEO, version: 2, variant: '720p', units: 5 }); assert.equal(h.amount, 5_000_000)
 
+    // ── 手动改价：只处理变了的规格，佣金比例按新价格重算，能单独撤回 ──
+    const { commissionBps, commissionRules } = await import('../lib/partner/commission-rate'), rules = commissionRules()!
+    const calc = (standard: number, agent: number, cost: number) => commissionBps({ category: 'text', variant: 'input', standard, agent, cost, feeBps: 300 }, rules)
+    assert.deepEqual(calc(10, 5, 4), { agentBps: 3100, standardBps: 1500 }) // ① 20% + 20% × 57%
+    assert.deepEqual(calc(10, 9, 4), { agentBps: 800, standardBps: 400 }) // ③ 高级价让得少，佣金跟着降
+    for (const x of [calc(10, 10, 4), calc(10, 9.9, 9.5), calc(4, 4, 5)]) assert.deepEqual(x, { agentBps: 0, standardBps: 0 })
+    assert.equal(commissionRules('{}'), null); assert.equal(commissionRules(''), null)
+    const before = await modelRates(GPT), seen = (v: string) => ({ standard: before[v].standard, agent: before[v].agent, channel: before[v].channel })
+    const edit = (more: object, who = admin.id) => M.editMemberPrices(GPT, [{ variant: 'input', seen: seen('input'), standard: '15', agent: '11', channel: '9', ...more }, { variant: 'output', seen: seen('output'), standard: '40', agent: '35', channel: '' }], who)
+    await assert.rejects(() => edit({}, agent.id), /未授权/); await assert.rejects(() => edit({ agent: '16' }), /高级价高于标准价/); await assert.rejects(() => edit({ channel: '5' }), /不高于网站进货价/); await assert.rejects(() => edit({ standard: 'abc' }), /大于 0/); await assert.rejects(() => edit({ standard: '5.2', agent: '5.1', channel: '' }), /5% 毛利/)
+    await assert.rejects(() => edit({ seen: { ...seen('input'), agent: '9' } }), /刚刚被改过/); await assert.rejects(() => edit({ standard: '12', agent: '9.5', channel: '8' }), /没有变化/); await assert.rejects(() => edit({ variant: 'nope' }), /规格变过/)
+    assert.deepEqual(await modelRates(GPT), before)
+    assert.equal(await edit({}), 1)
+    const after = await modelRates(GPT), want = calc(15, 11, 5)
+    assert.deepEqual(after.output, before.output); assert.deepEqual([after.input.standardBps, after.input.agentBps, Number(after.input.agent), Number(after.input.channel)], [want.standardBps, want.agentBps, 11, 9]); assert.ok(want.agentBps > 0 && want.agentBps !== before.input.agentBps)
+    assert.equal((await (await reserve(agent, ka))(100_000)).revenueMicroCny, 1_100_000)
+    const manual = (await M.lastMemberImport())!; assert.match(manual.fileName, /手动修改.*输入/); await assert.rejects(() => M.revertMemberPrices(p.id, admin.id), /最近一次/)
+    await M.revertMemberPrices(manual.id, admin.id); assert.deepEqual(await modelRates(GPT), before)
+    // 按秒模型也能改；两个人同时改只成功一个
+    const vb = await modelRates(VIDEO), ve = (s: string) => M.editMemberPrices(VIDEO, [{ variant: '720p', seen: { standard: vb['720p'].standard, agent: vb['720p'].agent, channel: vb['720p'].channel }, standard: s, agent: '1', channel: '0.9' }], admin.id)
+    const race = await Promise.allSettled([ve('1.4'), ve('1.5')]); assert.equal(race.filter(r => r.status === 'fulfilled').length, 1)
+    await M.revertMemberPrices((await M.lastMemberImport())!.id, admin.id); assert.deepEqual(await modelRates(VIDEO), vb)
+    await db.update(S.unitModels).set({ version: 2, prices: v2.prices }).where(eq(S.unitModels.modelId, VIDEO))
+
     // ── 核对之后有人改过价：整批拒绝，什么都不改 ──
+    const m2after = (await db.select().from(S.models).where(eq(S.models.id, model.id)))[0].priceVersion
     const stale = await preview(good.map(r => swap(4, r === good[2] ? '1.3' : r[4], r))); await db.update(S.unitModels).set({ prices: { '720p': '1.25', '2160p 有参考': '4' } }).where(eq(S.unitModels.modelId, VIDEO))
     await assert.rejects(() => M.commitMemberPrices(stale.id, admin.id), /刚刚变过/); await assert.rejects(() => M.revertMemberPrices(p.id, admin.id), /刚刚变过/)
-    assert.equal((await db.select().from(S.models).where(eq(S.models.id, model.id)))[0].priceVersion, 2)
+    assert.equal((await db.select().from(S.models).where(eq(S.models.id, model.id)))[0].priceVersion, m2after)
     await db.update(S.unitModels).set({ prices: v2.prices }).where(eq(S.unitModels.modelId, VIDEO))
     // ── 撤回：三档都回到导入前，路由仍可用 ──
     assert.equal((await M.lastMemberImport())!.id, p.id); await M.revertMemberPrices(p.id, admin.id); await assert.rejects(() => M.revertMemberPrices(p.id, admin.id), /最近一次/)
     assert.deepEqual(await modelRates(GPT), {}); assert.equal((await (await reserve(agent, ka))(100_000)).revenueMicroCny, 1_000_000)
     assert.equal(Number((await db.select().from(S.unitModels).where(eq(S.unitModels.modelId, VIDEO)))[0].prices['720p']), 1)
-    console.log('会员价格导入：核对、在售换价、进行中请求、并发改价、撤回与超长请求佣金通过')
+    console.log('会员价格导入：核对、手动改价、在售换价、进行中请求、并发改价、撤回与超长请求佣金通过')
   } finally {
     await db.delete(S.memberPriceBatches).where(eq(S.memberPriceBatches.actorId, admin.id)); await db.delete(S.memberPrices).where(inArray(S.memberPrices.modelId, [GPT, VIDEO]))
     await db.delete(S.commissions).where(inArray(S.commissions.inviterId, uids))

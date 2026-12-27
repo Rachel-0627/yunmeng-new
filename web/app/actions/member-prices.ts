@@ -1,5 +1,5 @@
 'use server'
-/** 后台「会员价格」：上传核对、确认换价、撤回、改手续费。 */
+/** 后台「会员价格」：上传核对、确认换价、手动改价、撤回、改手续费。 */
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { getCurrentUser } from '@/lib/auth'
@@ -7,7 +7,7 @@ import { hasOpsAccess } from '@/lib/auth/ops'
 import { db } from '@/lib/db'
 import { memberSettings } from '@/lib/db/schema'
 import { logger } from '@/lib/logger'
-import { commitMemberPrices, previewMemberPrices, revertMemberPrices } from '@/lib/pricing/member-import'
+import { commitMemberPrices, editMemberPrices, previewMemberPrices, revertMemberPrices, type PriceEdit } from '@/lib/pricing/member-import'
 import type { MemberPriceRow } from '@/lib/pricing/member-types'
 
 export type MemberPriceState = { ok: boolean; message: string; batchId?: string; rows?: MemberPriceRow[]; missing?: string[] } | undefined
@@ -42,7 +42,19 @@ async function onBatch(form: FormData, run: (id: string, actorId: string) => Pro
   } catch (e) { return fail(e) }
 }
 export const confirmMemberPrices = async (_p: MemberPriceState, form: FormData) => onBatch(form, commitMemberPrices, n => '已换成新价格，共 ' + n + ' 个规格。', '导入会员价格')
-export const undoMemberPrices = async (_p: MemberPriceState, form: FormData) => onBatch(form, revertMemberPrices, n => '已恢复到导入前的价格，共 ' + n + ' 个规格。', '撤回会员价格')
+export const undoMemberPrices = async (_p: MemberPriceState, form: FormData) => onBatch(form, revertMemberPrices, n => '已恢复到这次改动之前的价格，共 ' + n + ' 个规格。', '撤回会员价格')
+const rate = z.string().max(24), seenRate = z.string().max(24).nullable()
+const editInput = z.object({ modelId: z.string().min(1).max(200), edits: z.array(z.object({ variant: z.string().min(1).max(100), seen: z.object({ standard: rate, agent: seenRate, channel: seenRate }), standard: rate, agent: rate, channel: rate })).min(1).max(100) })
+export async function saveModelPrices(modelId: string, edits: PriceEdit[]): Promise<{ ok: boolean; message: string }> {
+  try {
+    const user = await admin(), input = editInput.safeParse({ modelId, edits })
+    if (!input.success) return { ok: false, message: '参数无效' }
+    const n = await editMemberPrices(input.data.modelId, input.data.edits, user.id)
+    logger.info('手动修改会员价格', { modelId, rows: n, by: user.id })
+    revalidatePath('/', 'layout')
+    return { ok: true, message: '已保存 ' + n + ' 个规格，网站已按新价格收费' }
+  } catch (e) { return fail(e)! }
+}
 export async function saveFee(_p: MemberPriceState, form: FormData): Promise<MemberPriceState> {
   try {
     const user = await admin(), raw = String(form.get('fee') ?? '').trim()

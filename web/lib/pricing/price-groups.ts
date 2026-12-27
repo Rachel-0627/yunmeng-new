@@ -49,7 +49,7 @@ export function modelName(id: string, displayName: string): string {
 }
 
 /** 规格表。columns 为空：每行一个价格；有值：同一档规格按「不带 / 带参考视频」分列。label 为空：只有一个价格，不显示规格名。 */
-export type SpecTable = { unit: string; count: number; columns: string[]; rows: { label: string; prices: (string | null)[] }[] }
+export type SpecTable = { unit: string; count: number; columns: string[]; rows: { label: string; prices: (string | null)[]; /** 每个价格对应的原始规格名 */ variants: string[] }[] }
 
 const REF = /\s*有参考$/, PLAIN = '标准'
 /** 分辨率从低到高；认不出的排在后面，保持原来的先后 */
@@ -59,16 +59,16 @@ function specRank(label: string) {
 }
 export function specTable(kind: string, unit: string, prices: Record<string, string>): SpecTable {
   const all = Object.entries(prices), base = { unit: unitLabel(unit), count: all.length }
-  if (all.length === 1 && all[0][0] === PLAIN) return { ...base, columns: [], rows: [{ label: '', prices: [all[0][1]] }] }
+  if (all.length === 1 && all[0][0] === PLAIN) return { ...base, columns: [], rows: [{ label: '', prices: [all[0][1]], variants: [PLAIN] }] }
   const what = kind === 'image' ? '参考' : '参考视频', cols = ['不带' + what, '带' + what]
-  const specs = all.map(([variant, price]) => ({ ref: REF.test(variant), label: variant.replace(REF, '') || PLAIN, price }))
+  const specs = all.map(([variant, price]) => ({ ref: REF.test(variant), label: variant.replace(REF, '') || PLAIN, price, variant }))
   const labels = [...new Set(specs.map(s => s.label))].sort((a, b) => specRank(a) - specRank(b))
-  const hasRef = specs.some(s => s.ref), at = (label: string, ref: boolean) => specs.find(s => s.label === label && s.ref === ref)?.price ?? null
-  if (hasRef && labels.length > 1 && specs.some(s => !s.ref)) return { ...base, columns: cols, rows: labels.map(l => ({ label: l, prices: [at(l, false), at(l, true)] })) }
+  const hasRef = specs.some(s => s.ref), at = (label: string, ref: boolean) => specs.find(s => s.label === label && s.ref === ref)
+  if (hasRef && labels.length > 1 && specs.some(s => !s.ref)) return { ...base, columns: cols, rows: labels.map(l => ({ label: l, prices: [at(l, false)?.price ?? null, at(l, true)?.price ?? null], variants: [at(l, false)?.variant ?? '', at(l, true)?.variant ?? ''] })) }
   const rows = labels.flatMap(l => [false, true].flatMap(ref => {
-    const price = at(l, ref)
-    if (price === null) return []
-    return [{ label: !hasRef ? l : l === PLAIN ? cols[+ref] : `${l} · ${cols[+ref]}`, prices: [price] }]
+    const spec = at(l, ref)
+    if (!spec) return []
+    return [{ label: !hasRef ? l : l === PLAIN ? cols[+ref] : `${l} · ${cols[+ref]}`, prices: [spec.price], variants: [spec.variant] }]
   }))
   return { ...base, columns: [], rows }
 }

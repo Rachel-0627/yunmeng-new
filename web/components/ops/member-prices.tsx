@@ -24,7 +24,7 @@ function Preview({ batchId, rows, missing, ok, message, lastId }: { batchId: str
   const views = { bad: ['不能导入', bad], up: ['标准价上涨', up], down: ['标准价下降', down], warn: ['要留意', warn], all: ['全部', rows] } as const
   const [view, setView] = useState<keyof typeof views>(bad.length ? 'bad' : 'all')
   const list = view === 'up' || view === 'down' ? [...views[view][1]].sort((a, b) => Math.abs(change(b)) - Math.abs(change(a))) : views[view][1]
-  if (result?.ok) return <p role="status" className="mt-4 text-[15px] font-medium text-[var(--accent)]">{lastId === batchId ? result.message : '这次导入已撤回，价格回到导入之前。'}</p>
+  if (result?.ok) return <p role="status" className="mt-4 text-[15px] font-medium text-[var(--accent)]">{lastId === batchId ? result.message : '这次导入之后价格又有改动，请看下面「现在的价格」。'}</p>
   return <div className="mt-4">
     <p role="status" className={'mb-4 text-[15px] font-medium ' + (ok ? 'text-[var(--accent)]' : 'text-red-600')}>{message}</p>
     <div className="flex flex-wrap gap-2">{(Object.keys(views) as (keyof typeof views)[]).filter(k => views[k][1].length || k === 'all').map(k => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} className={plain + (view === k ? ' border-[var(--accent)] text-[var(--accent)]' : '')}>{views[k][0]} {views[k][1].length}</button>)}</div>
@@ -39,7 +39,7 @@ function Preview({ batchId, rows, missing, ok, message, lastId }: { batchId: str
 }
 export function UndoImport({ batchId }: { batchId: string }) {
   const [state, action, pending] = useActionState(undoMemberPrices, undefined)
-  return <form action={action} className="flex flex-wrap items-center gap-3"><input type="hidden" name="batchId" value={batchId} />{state && <span role="status" className={'text-sm ' + (state.ok ? 'text-[var(--accent)]' : 'text-red-600')}>{state.message}</span>}<button disabled={pending} onClick={e => { if (!window.confirm('撤回后，三种会员的价格和佣金比例都回到这次导入之前，马上生效。确认？')) e.preventDefault() }} className={plain}>撤回这次导入</button></form>
+  return <form action={action} className="flex flex-wrap items-center gap-3"><input type="hidden" name="batchId" value={batchId} />{state && <span role="status" className={'text-sm ' + (state.ok ? 'text-[var(--accent)]' : 'text-red-600')}>{state.message}</span>}<button disabled={pending} onClick={e => { if (!window.confirm('撤回后，这次改动过的价格和佣金比例都回到改动之前，马上生效。确认？')) e.preventDefault() }} className={plain}>撤回这次改动</button></form>
 }
 export function FeeForm({ fee }: { fee: number }) {
   const [state, action, pending] = useActionState(saveFee, undefined)

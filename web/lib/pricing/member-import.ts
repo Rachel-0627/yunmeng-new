@@ -2,9 +2,11 @@
  * 会员价格导入：读价格表第一张工作表，和网站在售规格逐行核对 → 预览 → 确认后一次性换价。
  * 确认时在同一个事务里：换标准会员价（模型保持在售，不用重新上架）、写高级/企业价和佣金比例。
  * 进货价不改，只用来核对。表里没有的规格（例如网站有、表里没有的缓存写入）保持原样，预览会列出来。
- * 每次导入都存着导入前的价格，最近一次可以整体撤回。
+ * 后台也可以按模型手动改三档价格（editMemberPrices），佣金比例按新价格重算（partner/commission-rate.ts）。
+ * 每次导入或手动修改都存着改之前的价格，最近一次可以整体撤回。
  */
 import { and, desc, eq } from 'drizzle-orm'
+import { commissionBps, commissionRules, type PriceCategory } from '../partner/commission-rate'
 import { db } from '../db'
 import { models, modelPriceHistory, modelPublishChecks, modelRoutes, modelRouteHistory, unitModels, memberPrices, memberPriceBatches } from '../db/schema'
 import { checkUnitMargin, LIVE_KINDS } from '../billing/unit'
@@ -12,7 +14,7 @@ import { assertAdmin } from '../partner/admin'
 import { checkCnyMargin, normalizeRate, type CnyPrices } from './cny'
 import { readCnyPrices } from './cny-store'
 import { readXlsx, type SheetRow } from './excel/xlsx'
-import { allRates } from './member-prices'
+import { allRates, feeBps, modelRates } from './member-prices'
 import { TOKEN_LABEL, type MemberPriceRow, type MemberRate } from './member-types'
 import { invalidateModelCache } from './registry'
 import { liveCosts, UNIT_NAME } from './tier-view'
@@ -52,14 +54,23 @@ export function specVariant(spec: string): string {
 const price = (v: string) => { const n = Number(v); if (!v.trim() || !Number.isFinite(n) || n <= 0) throw new Error(); return normalizeRate(n.toFixed(6)) }
 const bps = (v: string) => { const n = Number(v); if (!v.trim() || !Number.isFinite(n) || n < 0) throw new Error(); return Math.round(n * 10_000) }
 
-type Site = Map<string, { kind: 'token' | 'unit'; unit: string; specs: Map<string, { standard: string; cost: string | null }> }>
+type Site = Map<string, { kind: 'token' | 'unit'; category: PriceCategory; unit: string; specs: Map<string, { standard: string; cost: string | null }> }>
 async function siteSpecs(): Promise<Site> {
   const out: Site = new Map(), costs = await liveCosts()
   for (const m of await db.select().from(models).where(eq(models.status, 'active'))) {
     const p = readCnyPrices(m), c = costs.get(m.modelId)
-    if (p) out.set(m.modelId, { kind: 'token', unit: '百万 token', specs: new Map(TOKEN_KEYS.filter(k => p[k] !== null).map(k => [k, { standard: p[k]!, cost: c?.[k] ?? null }])) })
+    if (p) out.set(m.modelId, { kind: 'token', category: 'text', unit: '百万 token', specs: new Map(TOKEN_KEYS.filter(k => p[k] !== null).map(k => [k, { standard: p[k]!, cost: c?.[k] ?? null }])) })
   }
-  for (const u of await db.select().from(unitModels).where(eq(unitModels.status, 'live'))) if (LIVE_KINDS.has(u.kind)) out.set(u.modelId, { kind: 'unit', unit: UNIT_NAME[u.unit] ?? u.unit, specs: new Map(Object.entries(u.prices).map(([k, v]) => [k, { standard: normalizeRate(v), cost: u.costs?.[k] ? normalizeRate(u.costs[k]) : null }])) })
+  for (const u of await db.select().from(unitModels).where(eq(unitModels.status, 'live'))) if (LIVE_KINDS.has(u.kind)) out.set(u.modelId, { kind: 'unit', category: u.kind as PriceCategory, unit: UNIT_NAME[u.unit] ?? u.unit, specs: new Map(Object.entries(u.prices).map(([k, v]) => [k, { standard: normalizeRate(v), cost: u.costs?.[k] ? normalizeRate(u.costs[k]) : null }])) })
+  return out
+}
+/** 三档价格的先后顺序，以及会员价不能低于进货价。 */
+function priceIssues(p: Pick<MemberRate, 'standard' | 'agent' | 'channel'>, cost: string | null): string[] {
+  const out: string[] = []
+  if (micro(p.agent) > micro(p.standard)) out.push('高级价高于标准价')
+  if (p.channel && micro(p.channel) > micro(p.agent)) out.push('企业价高于高级价')
+  if (cost === null) out.push('网站没有这个规格的进货价')
+  else if (micro(p.channel ?? p.agent) <= micro(cost)) out.push('会员价不高于网站进货价 ' + num(cost))
   return out
 }
 /** 逐行核对。对不上网站规格、价格顺序不对、卖得比进货价低等都算错误，有错误就不能确认。 */
@@ -82,11 +93,7 @@ export function checkMemberRows(file: FileRow[], site: Site, current: Map<string
     }
     const fileCost = f.cost.trim() ? read('成本价', f.cost, price, null) : null, cost = live?.cost ?? null
     if (!errors.length) {
-      if (micro(after.agent) > micro(after.standard)) errors.push('高级价高于标准价')
-      if (after.channel && micro(after.channel) > micro(after.agent)) errors.push('企业价高于高级价')
-      const lowest = after.channel ?? after.agent
-      if (cost === null) errors.push('网站没有这个规格的进货价')
-      else if (micro(lowest) <= micro(cost)) errors.push('会员价不高于网站进货价 ' + num(cost))
+      errors.push(...priceIssues(after, cost))
       if (after.agentBps < after.standardBps) errors.push('高级会员佣金比例低于标准会员')
       if (after.agentBps > MAX_BPS) errors.push('佣金比例超过 50%')
       if (after.channel === null) warnings.push('没有企业价，企业合作按高级价收')
@@ -113,7 +120,7 @@ async function repriceTokens(tx: Tx, modelId: string, changes: Change[], actorId
   const prices: CnyPrices = { ...old }
   for (const c of changes) {
     const k = c.variant as keyof CnyPrices
-    if (old[k] === null || micro(old[k]!) !== micro(c.expected)) throw new Error(modelId + ' 的价格刚刚变过，请重新上传核对')
+    if (old[k] === null || micro(old[k]!) !== micro(c.expected)) throw new Error(modelId + ' 的价格刚刚变过，请刷新页面后重试')
     prices[k] = normalizeRate(c.standard)
   }
   if (TOKEN_KEYS.every(k => prices[k] === old[k])) return true
@@ -124,7 +131,7 @@ async function repriceTokens(tx: Tx, modelId: string, changes: Change[], actorId
   await tx.insert(modelPriceHistory).values({ modelRowId: m.id, version, prices, maxPromptTokens: m.maxPricedPromptTokens, changedBy: actorId })
   for (const { route, check } of routes) {
     const { id: _id, createdAt: _at, ...copy } = check
-    const [next] = await tx.insert(modelPublishChecks).values({ ...copy, priceVersion: version, prices, actorId, approvedAt: new Date(), evidence: ('会员价格导入：只改售价，沿用审批 ' + check.id + '；' + check.evidence).slice(0, 1000) }).returning({ id: modelPublishChecks.id })
+    const [next] = await tx.insert(modelPublishChecks).values({ ...copy, priceVersion: version, prices, actorId, approvedAt: new Date(), evidence: ('会员价格改动：只改售价，沿用审批 ' + check.id + '；' + check.evidence).slice(0, 1000) }).returning({ id: modelPublishChecks.id })
     const values = { revision: route.revision + 1, priceVersion: version, checkId: next.id, actorId, updatedAt: new Date() }
     await tx.update(modelRoutes).set(values).where(eq(modelRoutes.id, route.id))
     await tx.insert(modelRouteHistory).values({ bindingId: route.id, revision: values.revision, priceVersion: version, config: route.config, checkId: next.id, status: route.status, actorId })
@@ -136,7 +143,7 @@ async function repriceUnits(tx: Tx, modelId: string, changes: Change[], actorId:
   if (!u || u.status !== 'live') throw new Error(modelId + ' 已下架，请重新上传核对')
   const prices = { ...u.prices }
   for (const c of changes) {
-    if (prices[c.variant] === undefined || micro(prices[c.variant]) !== micro(c.expected)) throw new Error(modelId + ' 的价格刚刚变过，请重新上传核对')
+    if (prices[c.variant] === undefined || micro(prices[c.variant]) !== micro(c.expected)) throw new Error(modelId + ' 的价格刚刚变过，请刷新页面后重试')
     if (micro(prices[c.variant]) !== micro(c.standard)) prices[c.variant] = normalizeRate(c.standard)
   }
   if (Object.keys(prices).every(k => prices[k] === u.prices[k])) return
@@ -170,12 +177,48 @@ export async function commitMemberPrices(id: string, actorId: string) {
   invalidateModelCache()
   return count
 }
-/** 只有最近一次导入能撤回；导入后又单独改过价的模型会让整个撤回失败，不会覆盖别人的改动。 */
+export type PriceEdit = { variant: string; /** 打开修改时看到的价格，用来发现别人同时在改 */ seen: { standard: string; agent: string | null; channel: string | null }; standard: string; agent: string; /** 空 = 没有企业价，按高级价收 */ channel: string }
+const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? null) === null || (b ?? null) === null ? (a ?? null) === (b ?? null) : micro(a!) === micro(b!)
+/** 手动改一个模型的价格：没变的规格跳过，变了的规格重算佣金比例，保存后马上生效。 */
+export async function editMemberPrices(modelId: string, edits: PriceEdit[], actorId: string) {
+  const rules = commissionRules()
+  if (!rules) throw new Error('服务器还没配置佣金规则，暂时不能手动改价')
+  const [site, fee] = await Promise.all([siteSpecs(), feeBps()]), m = site.get(modelId)
+  if (!m) throw new Error('这个模型已经下架，请刷新页面')
+  const label = (v: string) => m.kind === 'token' ? TOKEN_LABEL[v] : v
+  const count = await db.transaction(async tx => {
+    await assertAdmin(tx, actorId)
+    // 先锁住模型，再读会员价，两个人同时改时后一个会被拦下
+    if (m.kind === 'token') await tx.select({ id: models.id }).from(models).where(eq(models.modelId, modelId)).for('update')
+    else await tx.select({ id: unitModels.id }).from(unitModels).where(eq(unitModels.modelId, modelId)).for('update')
+    const current = await modelRates(modelId, tx), rows: MemberPriceRow[] = []
+    for (const e of edits) {
+      const live = m.specs.get(e.variant), name = label(e.variant) + '：', member = current[e.variant] ?? null
+      if (!live) throw new Error('这个模型的规格变过，请刷新页面')
+      const read = (what: string, v: string) => { try { const r = normalizeRate(v); if (micro(r) > BigInt(0)) return r } catch { /* 下面统一报错 */ } throw new Error(name + what + '要填大于 0 的数字，最多六位小数') }
+      const next = { standard: read('标准价', e.standard), agent: read('高级价', e.agent), channel: e.channel.trim() ? read('企业价', e.channel) : null }
+      if (!same(live.standard, e.seen.standard) || !same(member?.agent, e.seen.agent) || !same(member?.channel, e.seen.channel)) throw new Error('价格刚刚被改过，请刷新页面再改')
+      if (same(next.standard, live.standard) && same(next.agent, member?.agent) && same(next.channel, member?.channel)) continue
+      const [issue] = priceIssues(next, live.cost); if (issue) throw new Error(name + issue)
+      if (num(next.standard) * 0.95 < num(live.cost!)) throw new Error(name + '标准价扣掉进货价后，至少要留 5% 毛利')
+      const bpsNow = commissionBps({ category: m.category, variant: e.variant, standard: num(next.standard), agent: num(next.agent), cost: num(live.cost!), feeBps: fee }, rules)
+      rows.push({ row: rows.length + 1, modelId, variant: e.variant, label: label(e.variant), unit: m.unit, kind: m.kind, cost: live.cost, fileCost: null, before: { standard: live.standard, member }, after: { ...next, ...bpsNow }, errors: [], warnings: [] })
+    }
+    if (!rows.length) throw new Error('价格没有变化')
+    await applyChanges(tx, rows.map(r => ({ modelId, variant: r.variant, expected: r.before.standard!, standard: r.after.standard, member: r.after })), actorId)
+    const now = new Date()
+    await tx.insert(memberPriceBatches).values({ actorId, fileName: '手动修改 ' + modelId + '（' + rows.map(r => r.label).join('、') + '）', rows, status: 'committed', expiresAt: now, committedAt: now })
+    return rows.length
+  })
+  invalidateModelCache()
+  return count
+}
+/** 只有最近一次改动（导入或手动修改）能撤回；之后又单独改过价的模型会让整个撤回失败，不会覆盖别人的改动。 */
 export async function revertMemberPrices(id: string, actorId: string) {
   const count = await db.transaction(async tx => {
     await assertAdmin(tx, actorId)
     const [last] = await tx.select().from(memberPriceBatches).where(eq(memberPriceBatches.status, 'committed')).orderBy(desc(memberPriceBatches.committedAt)).limit(1).for('update')
-    if (!last || last.id !== id) throw new Error('只能撤回最近一次导入')
+    if (!last || last.id !== id) throw new Error('只能撤回最近一次改动')
     await applyChanges(tx, last.rows.map(r => ({ modelId: r.modelId, variant: r.variant, expected: r.after.standard, standard: r.before.standard!, member: r.before.member })), actorId)
     await tx.update(memberPriceBatches).set({ status: 'reverted' }).where(eq(memberPriceBatches.id, id))
     return last.rows.length

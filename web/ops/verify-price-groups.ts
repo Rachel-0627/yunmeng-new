@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import type { PublicPrice } from '../lib/pricing/catalog'
 import type { PublicUnitPrice } from '../lib/pricing/unit-label'
+import { savedPct } from '../lib/pricing/official-prices'
 import { modelName, searchModels, specTable, vendorsOf, toPriceModels } from '../lib/pricing/price-groups'
 
 const token = (modelId: string, displayName = modelId): PublicPrice => ({ modelId, displayName, category: '其他', version: 1, status: 'on_sale', prices: { input: '1.100000', output: '2', cacheRead: '0', cacheWrite: null } })
@@ -40,13 +41,15 @@ assert.equal(modelName('seed-tts-3.0', 'Seed TTS 3.0'), 'Seed TTS 3.0')
 
 // 规格：分辨率从低到高；带参考视频单独成列；没有多个规格的不造规格名；不认识的规格原样显示
 assert.deepEqual(find('gpt-image-2.5').spec!.rows.map(r => r.label), ['1K', '2K', '4K'])
+const bare = (rows: { label: string; prices: (string | null)[] }[]) => rows.map(({ label, prices }) => ({ label, prices }))
 const video = find('seedance-select-2.5').spec!
 assert.deepEqual(video.columns, ['不带参考视频', '带参考视频'])
-assert.deepEqual(video.rows, [{ label: '480p', prices: ['1', '5'] }, { label: '720p', prices: ['2', '6'] }, { label: '1080p', prices: ['3', null] }, { label: '2160p', prices: ['4', null] }])
-assert.deepEqual(find('seed-audio-1.5').spec!.rows, [{ label: '不带参考视频', prices: ['0.013'] }, { label: '带参考视频', prices: ['0.077'] }])
-assert.deepEqual(find('seed-tts-3.0').spec, { unit: '千字符', count: 1, columns: [], rows: [{ label: '', prices: ['0.1155'] }] })
+assert.deepEqual(video.rows[0].variants, ['480p', '480p 有参考'])
+assert.deepEqual(bare(video.rows), [{ label: '480p', prices: ['1', '5'] }, { label: '720p', prices: ['2', '6'] }, { label: '1080p', prices: ['3', null] }, { label: '2160p', prices: ['4', null] }])
+assert.deepEqual(bare(find('seed-audio-1.5').spec!.rows), [{ label: '不带参考视频', prices: ['0.013'] }, { label: '带参考视频', prices: ['0.077'] }])
+assert.deepEqual(find('seed-tts-3.0').spec, { unit: '千字符', count: 1, columns: [], rows: [{ label: '', prices: ['0.1155'], variants: ['标准'] }] })
 assert.deepEqual(specTable('image', 'image', { '1024x1024 high': '1', low: '2' }).rows.map(r => r.label), ['1024x1024 high', 'low'])
-assert.deepEqual(specTable('video', 'second', { '720p 有参考': '1' }).rows, [{ label: '720p · 带参考视频', prices: ['1'] }])
+assert.deepEqual(bare(specTable('video', 'second', { '720p 有参考': '1' }).rows), [{ label: '720p · 带参考视频', prices: ['1'] }])
 
 // 搜索：名称、片段、ID、厂商（含中文和别名），忽略空格横线和点
 const ids = (q: string) => searchModels(all, q).map(m => m.id)
@@ -57,4 +60,10 @@ assert.deepEqual(ids('OpenAI').length, 3)
 assert.deepEqual(ids('智谱'), ['glm-5.4'])
 assert.deepEqual(ids('字节'), ['seedance-select-2.5', 'seed-audio-1.5', 'seed-tts-3.0'].sort((a, b) => all.indexOf(find(a)) - all.indexOf(find(b))))
 assert.deepEqual(ids('  '), []); assert.deepEqual(ids('没有这个'), [])
+
+// 比官方便宜多少：向下取整；差不多、更贵、没有官方价或没有价格的都不标
+assert.equal(savedPct('claude-opus-5-5', 'input', '11.54'), 56)
+assert.equal(savedPct('gemini-4-carbon', 'input', '27.15'), null); assert.equal(savedPct('hy3', 'input', '4.818'), null)
+assert.equal(savedPct('kimi-k3', 'input', '18'), null); assert.equal(savedPct('kimi-k3', 'input', '17.8'), 11)
+assert.equal(savedPct('gpt-image-2.5', '1K', '0.1'), null); assert.equal(savedPct('kimi-k3', 'cacheWrite', '1'), null); assert.equal(savedPct('kimi-k3', 'input', null), null)
 console.log('价格页分组、规格与搜索通过')

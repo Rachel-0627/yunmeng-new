@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PublicPrice } from '@/lib/pricing/catalog'
 import type { PublicUnitPrice } from '@/lib/pricing/unit-label'
 import { MODEL_TYPES, vendorsOf, toPriceModels, typeLabel, type ModelType, type PriceModel } from '@/lib/pricing/price-groups'
+import { OFFICIAL_CHECKED, USD_CNY } from '@/lib/pricing/official-prices'
 import { PriceSearch } from './price-search'
 import { modelAnchor, PriceCards } from './price-cards'
 
@@ -78,6 +79,7 @@ export function PriceTable({ rows, units = [], place = 'site' }: { rows: PublicP
             </>
           ) : <p className="rounded-lg border border-border bg-bg p-8 text-center text-sm text-muted">暂无已公开价格的{typeLabel(type)}。</p>}
           <p className="mt-4 text-xs text-muted">— 表示不支持或未配置；¥0 表示零价。{models.some(m => m.preview) && '标「价格预览」的模型还不能调用。'}</p>
+          <p className="mt-1 text-xs text-muted">「省」是和模型厂商官方价相比，官方价核对于 {OFFICIAL_CHECKED}，美元按 1 美元 = {USD_CNY} 元折算。{type === 'video' && '带参考视频的规格，官方连参考视频一起计费，这里按参考视频是成片一半长来估算。'}</p>
         </div>
       </div>
     </div>
