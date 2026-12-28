@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import type { PublicPrice } from '../lib/pricing/catalog'
 import type { PublicUnitPrice } from '../lib/pricing/unit-label'
-import { savedPct } from '../lib/pricing/official-prices'
+import { officialTag } from '../lib/pricing/official-prices'
 import { modelName, searchModels, specTable, vendorsOf, toPriceModels } from '../lib/pricing/price-groups'
 
 const token = (modelId: string, displayName = modelId): PublicPrice => ({ modelId, displayName, category: '其他', version: 1, status: 'on_sale', prices: { input: '1.100000', output: '2', cacheRead: '0', cacheWrite: null } })
@@ -62,8 +62,8 @@ assert.deepEqual(ids('字节'), ['seedance-select-2.5', 'seed-audio-1.5', 'seed-
 assert.deepEqual(ids('  '), []); assert.deepEqual(ids('没有这个'), [])
 
 // 比官方便宜多少：向下取整；差不多、更贵、没有官方价或没有价格的都不标
-assert.equal(savedPct('claude-opus-5-5', 'input', '11.54'), 56)
-assert.equal(savedPct('gemini-4-carbon', 'input', '27.15'), null); assert.equal(savedPct('hy3', 'input', '4.818'), null)
-assert.equal(savedPct('kimi-k3', 'input', '18'), null); assert.equal(savedPct('kimi-k3', 'input', '17.8'), 11)
-assert.equal(savedPct('gpt-image-2.5', '1K', '0.1'), null); assert.equal(savedPct('kimi-k3', 'cacheWrite', '1'), null); assert.equal(savedPct('kimi-k3', 'input', null), null)
+assert.equal(officialTag('claude-opus-5-5', 'input', '11.54'), 56)
+assert.equal(officialTag('gemini-4-carbon', 'input', '27.15'), 'near'); assert.equal(officialTag('hy3', 'input', '4.818'), null)
+assert.equal(officialTag('kimi-k3', 'input', '18'), 'near'); assert.equal(officialTag('kimi-k3', 'input', '21'), 'near'); assert.equal(officialTag('kimi-k3', 'input', '21.1'), null); assert.equal(officialTag('kimi-k3', 'input', '0'), null); assert.equal(officialTag('kimi-k3', 'input', '17.8'), 11)
+assert.equal(officialTag('gpt-image-2.5', '1K', '0.1'), null); assert.equal(officialTag('kimi-k3', 'cacheWrite', '1'), null); assert.equal(officialTag('kimi-k3', 'input', null), null)
 console.log('价格页分组、规格与搜索通过')

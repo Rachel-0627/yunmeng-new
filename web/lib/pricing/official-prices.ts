@@ -1,5 +1,5 @@
 /**
- * 官方价，只用来在价格页标「比官方便宜多少」，不参与计费。单位和 variant 同 member_prices：Token 模型是元/百万 token。
+ * 官方价，只用来在价格页标「省多少」和「接近官方价」，不参与计费。单位和 variant 同 member_prices：Token 模型是元/百万 token。
  * 核对日期 2026-12-27。来源：apimart.ai 标的原价，加各厂商官网；两边不同时取低的，免得把便宜说大了。
  * 官方改价或新上架模型后要更新这里；没写的模型不标。
  *
@@ -42,9 +42,11 @@ export const OFFICIAL: Record<string, Official> = {
   'seedance-select-mini': video({ '480p': [0.232, 0.1412], '720p': [0.496, 0.3019] }),
   'seed-audio-1.5': { 标准: 1 / 60, 有参考: 6 / 60 }, 'seed-tts-3.0': { 标准: 0.134 },
 }
-/** 比官方便宜百分之几，向下取整；和官方差不多（便宜不超过 10%）、更贵或没有官方价时返回 null。 */
-export function savedPct(modelId: string, variant: string, price: string | null): number | null {
-  const official = OFFICIAL[modelId]?.[variant], p = Number(price)
-  if (!official || price === null || !(p > 0) || p / official >= 0.9) return null
-  return Math.floor((1 - p / official) * 100 + 1e-9)
+/** 和官方价比的结果：数字 = 便宜百分之几（向下取整）；near = 差不多；null = 更贵或没有官方价，不标。 */
+export type OfficialTag = number | 'near' | null
+/** 便宜不超过 10%、贵不超过 5% 都算差不多。 */
+export function officialTag(modelId: string, variant: string, price: string | null): OfficialTag {
+  const official = OFFICIAL[modelId]?.[variant], ratio = Number(price) / official
+  if (!official || price === null || !(ratio > 0) || ratio > 1.05 + 1e-9) return null
+  return ratio >= 0.9 ? 'near' : Math.floor((1 - ratio) * 100 + 1e-9)
 }
