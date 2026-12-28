@@ -18,14 +18,14 @@ services:
       YUNMENG_TRUSTED_PROXIES: "1"
       # 小内存服务器：连接数压低，避免和老站抢 postgres 连接
       YUNMENG_DB_POOL: "5"
-      NODE_OPTIONS: --max-old-space-size=256
+      NODE_OPTIONS: --max-old-space-size=400
       # 生成的图片、视频保存约 24 小时（见 web/lib/gateway/media-store.ts）
       YUNMENG_MEDIA_DIR: /data/media
     volumes:
       - media:/data/media
     expose: ["3000"]
-    # 机器只剩约 850M 可用内存，给新版本封顶，防止拖垮老站
-    mem_limit: 400m
+    # 机器约 1.6G 内存，给新版本封顶，防止拖垮老站。带很多图片的 Codex 会话单次可占一两百 M，400M 不够
+    mem_limit: 640m
     networks: [edge, backend]
     logging:
       driver: json-file

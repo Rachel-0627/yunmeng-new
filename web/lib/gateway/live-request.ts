@@ -6,12 +6,12 @@
  * 或让输入量脱离请求体（previous_response_id、服务端会话）的参数都拒绝，保证预算上界可推导。
  */
 import { RequestFault, object } from './nonstream-request'
+import { MAX_IMAGES } from './large-body'
 import type { RouteProtocol } from './route-types'
 
 export type EndpointKind = 'chat' | 'messages' | 'responses'
 export const KIND_PROTOCOL: Record<EndpointKind, RouteProtocol> = { chat: 'openai', messages: 'anthropic', responses: 'openai' }
 export const KIND_PATH: Record<EndpointKind, string> = { chat: '/v1/chat/completions', messages: '/v1/messages', responses: '/v1/responses' }
-export const LIVE_MAX_REQUEST_BYTES = 16 * 1024 * 1024
 export const LIVE_MAX_OUTPUT = 128_000
 /** 客户端未指定输出上限时注入的默认值（Codex/Cherry Studio 常不传）。 */
 export const DEFAULT_OUTPUT = 32_000
@@ -136,7 +136,7 @@ export function parseLive(value: unknown, kind: EndpointKind, bytes: number, opt
     if (b.truncation !== undefined && b.truncation !== 'disabled' && b.truncation !== 'auto') fail('truncation 无效')
   }
   const images = countImages(kind === 'chat' || kind === 'messages' ? b.messages : b.input)
-  if (images > 100) fail('图片数量过多')
+  if (images > MAX_IMAGES) fail('图片数量过多（最多 ' + MAX_IMAGES + ' 张）')
   const inputBound = bytes + 16 * messages + images * IMAGE_TOKENS + 8192
   const reserveOutput = Math.min(LIVE_MAX_OUTPUT, Math.max(maxOutput, RESERVE_OUTPUT_FLOOR))
   return { kind, model: b.model, stream, maxOutput, reserveOutput, inputBound, payload, dropped }

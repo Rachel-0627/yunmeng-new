@@ -6,6 +6,7 @@
  * 它会停止重试，并在下一步先压缩上下文。加密内容的 Token 数算不准，所以只能拦下一部分。
  */
 import { createHash } from 'node:crypto'
+import { textBytes } from './large-body'
 import type { TokenUsage } from './usage'
 
 export const CONTEXT_CODE = 'context_length_exceeded'
@@ -18,7 +19,8 @@ const TTL_MS = 6 * 60 * 60 * 1000, MAX_SESSIONS = 2000
 /** 估算有误差（各段内容的字节密度不同），宁可放行也不误拦：已经超限过的会话留 3% 余量，从没超限过的留 15%。 */
 const MARGIN = 1.03, MARGIN_UNSEEN = 1.15
 const sessions = new Map<string, { tokensPerByte: number; over: boolean; until: number }>()
-const sizeOf = (payload: Record<string, unknown>) => Buffer.byteLength(JSON.stringify(payload))
+/** 只算文字：图片字节多、Token 少，算进来会把刚发了图片的会话误判成太长。 */
+const sizeOf = textBytes
 const sessionId = (keyId: string, payload: Record<string, unknown>) => typeof payload.prompt_cache_key === 'string' && payload.prompt_cache_key
   ? createHash('sha256').update(keyId + '\n' + String(payload.model) + '\n' + payload.prompt_cache_key).digest('base64') : null
 

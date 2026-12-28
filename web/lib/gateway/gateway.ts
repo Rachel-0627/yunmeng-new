@@ -25,7 +25,8 @@ import { liveGatewayEnabled, type RouteSnapshot } from './route-types'
 import { dispatchUpstream } from './dispatch'
 import { readSse, encodeSse, type SseFrame } from './sse'
 import { RequestFault } from './nonstream-request'
-import { parseLive, KIND_PROTOCOL, KIND_PATH, LIVE_MAX_REQUEST_BYTES, type EndpointKind, type ParsedLive } from './live-request'
+import { BodyTooLarge, Busy, readLiveBody, type LiveBody } from './large-body'
+import { parseLive, KIND_PROTOCOL, KIND_PATH, type EndpointKind, type ParsedLive } from './live-request'
 import { meterJson, LiveStreamMeter } from './live-meter'
 import { clientIp } from './client-ip'
 import { availableMicroCny, listKeyModels } from './key-info'
@@ -130,8 +131,9 @@ async function peekRejection(events: AsyncGenerator<SseFrame>): Promise<{ reject
   return { rejected: false, events: replay() }
 }
 
+const LARGE_MESSAGE = '会话体积太大，多半是图片太多。请先压缩上下文（/compact）；仍不行就新建会话'
+
 export async function handleGateway(req: Request, kind: EndpointKind): Promise<Response> {
-  const protocol = KIND_PROTOCOL[kind]
   if (req.method !== 'POST') return gatewayError(kind, 405, '仅支持 POST')
   const ip = clientIp(req.headers)
   try { if (!(await checkRate('gw-ip:' + ip, num('YUNMENG_IP_RPM', 600), 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '30' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用', { 'Retry-After': '5' }) }
@@ -148,8 +150,20 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   const { key, user } = found
   try { if (!(await checkRate('gw-key:' + key.id, num('YUNMENG_KEY_RPM', 120), 60)).ok) return gatewayError(kind, 429, '请求过于频繁', { 'Retry-After': '10' }) } catch { return gatewayError(kind, 503, '限流服务暂不可用') }
 
-  let raw: { value: unknown; bytes: number }
-  try { raw = await readBody(req.body, LIVE_MAX_REQUEST_BYTES) } catch (e) { return gatewayError(kind, 400, e instanceof RequestFault ? e.message : '请求无效') }
+  let raw: LiveBody
+  try { raw = await readLiveBody(req.body, kind === 'responses' ? 'input_text' : 'text') } catch (e) {
+    if (e instanceof Busy) return gatewayError(kind, 503, '正在处理其他很大的会话，请稍后重试', { 'Retry-After': '10' })
+    // context_length_exceeded：Codex 不再重试，压缩时会从最旧的内容开始删，直到能发出来
+    if (e instanceof BodyTooLarge) { logger.info('会话体积过大，已拒绝', { kind, keyId: key.id, reason: e.message }); return gatewayError(kind, 400, LARGE_MESSAGE, undefined, kind === 'responses' ? CONTEXT_CODE : undefined) }
+    return gatewayError(kind, 400, e instanceof RequestFault ? e.message : '请求无效')
+  }
+  if (raw.dropped) logger.info('会话体积过大，已去掉较早的图片', { kind, keyId: key.id, receivedMB: Math.round(raw.received / 1048576), sentMB: Math.round(raw.bytes / 1048576), dropped: raw.dropped })
+  try { return await handleParsed(req, kind, { key, user }, raw) } finally { raw.release() }
+}
+
+type KeyOwner = NonNullable<Awaited<ReturnType<typeof findActiveKeyByHash>>>
+async function handleParsed(req: Request, kind: EndpointKind, { key, user }: KeyOwner, raw: LiveBody): Promise<Response> {
+  const protocol = KIND_PROTOCOL[kind]
   const model = (raw.value as { model?: unknown })?.model
   let route: RouteSnapshot
   try { route = await resolveRoute({ userId: user.id, keyId: key.id, modelId: typeof model === 'string' ? model : '', protocol }) } catch {
