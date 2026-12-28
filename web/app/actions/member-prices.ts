@@ -43,16 +43,16 @@ async function onBatch(form: FormData, run: (id: string, actorId: string) => Pro
 }
 export const confirmMemberPrices = async (_p: MemberPriceState, form: FormData) => onBatch(form, commitMemberPrices, n => '已换成新价格，共 ' + n + ' 个规格。', '导入会员价格')
 export const undoMemberPrices = async (_p: MemberPriceState, form: FormData) => onBatch(form, revertMemberPrices, n => '已恢复到这次改动之前的价格，共 ' + n + ' 个规格。', '撤回会员价格')
-const rate = z.string().max(24), seenRate = z.string().max(24).nullable()
-const editInput = z.object({ modelId: z.string().min(1).max(200), edits: z.array(z.object({ variant: z.string().min(1).max(100), seen: z.object({ standard: rate, agent: seenRate, channel: seenRate }), standard: rate, agent: rate, channel: rate })).min(1).max(100) })
-export async function saveModelPrices(modelId: string, edits: PriceEdit[]): Promise<{ ok: boolean; message: string }> {
+const rate = z.string().max(24), seenRate = rate.nullable()
+const editInput = z.array(z.object({ modelId: z.string().min(1).max(200), variant: z.string().min(1).max(100), seen: z.object({ standard: seenRate, agent: seenRate, channel: seenRate }), standard: rate, agent: rate, channel: rate })).min(1).max(1000)
+export async function savePrices(edits: PriceEdit[]): Promise<{ ok: boolean; message: string }> {
   try {
-    const user = await admin(), input = editInput.safeParse({ modelId, edits })
+    const user = await admin(), input = editInput.safeParse(edits)
     if (!input.success) return { ok: false, message: '参数无效' }
-    const n = await editMemberPrices(input.data.modelId, input.data.edits, user.id)
-    logger.info('手动修改会员价格', { modelId, rows: n, by: user.id })
+    const n = await editMemberPrices(input.data, user.id)
+    logger.info('手动修改会员价格', { models: new Set(input.data.map(e => e.modelId)).size, rows: n, by: user.id })
     revalidatePath('/', 'layout')
-    return { ok: true, message: '已保存 ' + n + ' 个规格，网站已按新价格收费' }
+    return { ok: true, message: '已保存 ' + n + ' 个规格，佣金比例已经重算' }
   } catch (e) { return fail(e)! }
 }
 export async function saveFee(_p: MemberPriceState, form: FormData): Promise<MemberPriceState> {

@@ -107,7 +107,7 @@ async function main() {
     assert.equal((await U.listUnitPrices('agent')).find(r => r.modelId === unitId)!.prices['标准'], '0.160000')
     assert.equal((await U.unitPricesFor({ modelId: unitId, prices: { 标准: '0.2' }, costs: { 标准: '0.03' } }, 'channel'))['标准'], '0.140000')
     assert.equal((await pricesForTier([], [{ modelId: unitId, displayName: '', kind: 'image', unit: 'image', prices: { 标准: '0.2' } }], 'channel'))[1][0].prices['标准'], '0.140000')
-    const tierRow = (await listTierRows()).find(r => r.modelId === unitId)!; assert.equal(tierRow.agent, '0.160000'); assert.equal(tierRow.agentBps, 2000)
+    const tierRow = (await listTierRows()).find(r => r.modelId === unitId)!; assert.equal(tierRow.agent, '0.160000'); assert.equal(tierRow.member?.agentBps, 2000)
 
     // ── 每月结算：时间往前拨，只结算上个月及以前 ──
     const now = new Date(), month = M.monthOf(now), P1 = M.shiftMonth(month, -1), P0 = M.shiftMonth(month, -2)

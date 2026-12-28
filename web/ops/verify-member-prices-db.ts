@@ -2,7 +2,7 @@
  * 会员价格导入验收（零外网）。
  * 覆盖：规格名对应、逐行核对（缺模型/缺规格/单位/价格顺序/低于进货价/重复/比例）、预览不改数据、
  *      确认后标准价与会员价一起换且模型保持在售、真实路由继续可用、进行中的请求按旧价结算、
- *      手动改价（佣金重算、只改变了的规格、拦截无效价格和并发修改、撤回）、核对后价格变过则拒绝、重复确认拒绝、撤回恢复原价、GPT 超长请求按真实成本算佣金。
+ *      手动改价（佣金重算、只改变了的规格、拦截无效价格和并发修改、撤回、没上架的模型、多个模型一起保存）、核对后价格变过则拒绝、重复确认拒绝、撤回恢复原价、GPT 超长请求按真实成本算佣金。
  * 运行：tsx --conditions=react-server ops/verify-member-prices-db.ts
  */
 import assert from 'node:assert/strict'
@@ -21,6 +21,7 @@ async function main() {
   const M = await import('../lib/pricing/member-import')
   const { createXlsx } = await import('../lib/pricing/excel/xlsx')
   const { modelRates } = await import('../lib/pricing/member-prices')
+  const { listTierRows } = await import('../lib/pricing/tier-view')
   const { resolveRoute } = await import('../lib/gateway/route-store')
   const { reserveMockBudget, claimMockDispatch } = await import('../lib/gateway/budget')
   const { recordCnyUsage, chargeItems } = await import('../lib/gateway/meter')
@@ -28,7 +29,7 @@ async function main() {
 
   assert.deepEqual(['1K', '带参考视频 4K', '不带参考视频 1080P', '带参考视频（元 / 秒）', '不带参考视频（元 / 秒）', '标准（元 / 千字符）', '带参考视频 480P'].map(M.specVariant), ['1K', '2160p 有参考', '1080p', '有参考', '标准', '标准', '480p 有参考'])
 
-  const uids: string[] = []
+  const uids: string[] = [], extra: string[] = []
   const mk = async (name: string, more: Partial<typeof S.users.$inferInsert> = {}) => { const [u] = await db.insert(S.users).values({ email: name + '-' + suffix + '@test.local', ...more }).returning(); uids.push(u.id); return u }
   const admin = await mk('admin', { role: 'admin' }), agent = await mk('agent', { priceTier: 'agent' }), friend = await mk('friend', { invitedBy: agent.id })
   const old = { input: '10.000000', output: '50.000000', cacheRead: '1.000000', cacheWrite: null }, costs = { input: '5.000000', output: '20.000000', cacheRead: '0.500000', cacheWrite: null }
@@ -90,7 +91,7 @@ async function main() {
     for (const x of [calc(10, 10, 4), calc(10, 9.9, 9.5), calc(4, 4, 5)]) assert.deepEqual(x, { agentBps: 0, standardBps: 0 })
     assert.equal(commissionRules('{}'), null); assert.equal(commissionRules(''), null)
     const before = await modelRates(GPT), seen = (v: string) => ({ standard: before[v].standard, agent: before[v].agent, channel: before[v].channel })
-    const edit = (more: object, who = admin.id) => M.editMemberPrices(GPT, [{ variant: 'input', seen: seen('input'), standard: '15', agent: '11', channel: '9', ...more }, { variant: 'output', seen: seen('output'), standard: '40', agent: '35', channel: '' }], who)
+    const edit = (more: object, who = admin.id) => M.editMemberPrices([{ modelId: GPT, variant: 'input', seen: seen('input'), standard: '15', agent: '11', channel: '9', ...more }, { modelId: GPT, variant: 'output', seen: seen('output'), standard: '40', agent: '35', channel: '' }], who)
     await assert.rejects(() => edit({}, agent.id), /未授权/); await assert.rejects(() => edit({ agent: '16' }), /高级价高于标准价/); await assert.rejects(() => edit({ channel: '5' }), /不高于网站进货价/); await assert.rejects(() => edit({ standard: 'abc' }), /大于 0/); await assert.rejects(() => edit({ standard: '5.2', agent: '5.1', channel: '' }), /5% 毛利/)
     await assert.rejects(() => edit({ seen: { ...seen('input'), agent: '9' } }), /刚刚被改过/); await assert.rejects(() => edit({ standard: '12', agent: '9.5', channel: '8' }), /没有变化/); await assert.rejects(() => edit({ variant: 'nope' }), /规格变过/)
     assert.deepEqual(await modelRates(GPT), before)
@@ -101,10 +102,39 @@ async function main() {
     const manual = (await M.lastMemberImport())!; assert.match(manual.fileName, /手动修改.*输入/); await assert.rejects(() => M.revertMemberPrices(p.id, admin.id), /最近一次/)
     await M.revertMemberPrices(manual.id, admin.id); assert.deepEqual(await modelRates(GPT), before)
     // 按秒模型也能改；两个人同时改只成功一个
-    const vb = await modelRates(VIDEO), ve = (s: string) => M.editMemberPrices(VIDEO, [{ variant: '720p', seen: { standard: vb['720p'].standard, agent: vb['720p'].agent, channel: vb['720p'].channel }, standard: s, agent: '1', channel: '0.9' }], admin.id)
+    const vb = await modelRates(VIDEO), ve = (s: string) => M.editMemberPrices([{ modelId: VIDEO, variant: '720p', seen: { standard: vb['720p'].standard, agent: vb['720p'].agent, channel: vb['720p'].channel }, standard: s, agent: '1', channel: '0.9' }], admin.id)
     const race = await Promise.allSettled([ve('1.4'), ve('1.5')]); assert.equal(race.filter(r => r.status === 'fulfilled').length, 1)
     await M.revertMemberPrices((await M.lastMemberImport())!.id, admin.id); assert.deepEqual(await modelRates(VIDEO), vb)
     await db.update(S.unitModels).set({ version: 2, prices: v2.prices }).where(eq(S.unitModels.modelId, VIDEO))
+
+    // ── 没上架的模型：也列出来、也能改，改价不会上架；和在售模型一起保存、一起撤回 ──
+    const DRAFT = 'draft-' + suffix, NEW = 'new-' + suffix, IMG = 'img-' + suffix; extra.push(DRAFT, NEW, IMG)
+    const base = { productGroup: GROUP, contextWindow: 1_000_000, status: 'disabled', listInput: 0, listOutput: 0, listCacheRead: 0, listCacheWrite: 0, upstreamCny: {} }
+    const [d1] = await db.insert(S.models).values({ ...base, modelId: DRAFT, upstreamId: DRAFT, displayName: DRAFT, priceVersion: 1, sellInputCny: '10', sellOutputCny: '50' }).returning()
+    await db.insert(S.models).values({ ...base, modelId: NEW, upstreamId: NEW, displayName: NEW })
+    await db.insert(S.modelRoutes).values({ modelRowId: d1.id, productGroup: GROUP, priceVersion: 1, status: 'suspended', actorId: admin.id, config: { ...route.config, costs: { ...costs, input: '4' } } })
+    await db.insert(S.unitModels).values({ modelId: IMG, kind: 'image', unit: 'image', prices: { '1K': '0.3' }, status: 'draft', actorId: admin.id })
+    const listed = async (id: string) => (await listTierRows()).filter(r => r.modelId === id)
+    assert.deepEqual((await listed(DRAFT)).map(r => [r.variant, r.live, Number(r.standard), r.cost, r.member]), [['input', false, 10, '4.000000', null], ['output', false, 50, '20.000000', null]])
+    assert.deepEqual((await listed(NEW)).map(r => [r.variant, r.standard]), [['input', null], ['output', null], ['cacheRead', null], ['cacheWrite', null]]); assert.equal((await listed(IMG))[0].cost, null); assert.equal((await listed(GPT))[0].live, true)
+    const none = { standard: null, agent: null, channel: null }, line = (modelId: string, variant: string, standard: string | null, to: [string, string, string]) => ({ modelId, variant, seen: { ...none, standard }, standard: to[0], agent: to[1], channel: to[2] })
+    await assert.rejects(() => M.editMemberPrices([line(DRAFT, 'input', '10', ['12', '3', ''])], admin.id), /不高于网站进货价/); await assert.rejects(() => M.editMemberPrices([line(IMG, '1K', '0.3', ['0.3', '0.4', ''])], admin.id), /高级价高于标准价/)
+    await assert.rejects(() => M.editMemberPrices([line(NEW, 'input', null, ['3', '', ''])], admin.id), /一起填/)
+    // 有一个模型不行，整批都不改
+    await assert.rejects(() => M.editMemberPrices([line(DRAFT, 'input', '10', ['12', '9', '8']), line(IMG, '1K', '0.9', ['0.3', '0.2', ''])], admin.id), /刚刚被改过/); assert.deepEqual(await modelRates(DRAFT), {})
+    const g = await modelRates(GPT)
+    assert.equal(await M.editMemberPrices([line(IMG, '1K', '0.3', ['0.4', '0.3', '0.2']), line(DRAFT, 'input', '10', ['12', '6', '5']), line(NEW, 'input', null, ['3', '', '']), line(NEW, 'output', null, ['9', '8', '']), { modelId: GPT, variant: 'input', seen: { standard: g.input.standard, agent: g.input.agent, channel: g.input.channel }, standard: '13', agent: '9', channel: '8' }], admin.id), 5)
+    const row = async (id: string) => (await db.select().from(S.models).where(eq(S.models.modelId, id)))[0], img = async () => (await db.select().from(S.unitModels).where(eq(S.unitModels.modelId, IMG)))[0]
+    assert.deepEqual([(await row(DRAFT)).status, Number((await row(DRAFT)).sellInputCny), Number((await row(DRAFT)).sellOutputCny), (await row(DRAFT)).priceVersion], ['disabled', 12, 50, 2]); assert.deepEqual([(await row(NEW)).status, Number((await row(NEW)).sellInputCny)], ['disabled', 3]); assert.deepEqual([(await img()).status, Number((await img()).prices['1K'])], ['draft', 0.4])
+    assert.equal((await modelRates(DRAFT)).input.agentBps, calc(12, 6, 4).agentBps); assert.equal((await modelRates(IMG))['1K'].agentBps, 0); assert.equal(Number((await modelRates(NEW)).input.agent), 3); assert.equal((await row(GPT)).status, 'active'); assert.equal(Number((await modelRates(GPT)).input.agent), 9)
+    // 后来填了进货价：原价也能重算佣金
+    await db.update(S.unitModels).set({ costs: { '1K': '0.1' } }).where(eq(S.unitModels.modelId, IMG))
+    const again = { ...line(IMG, '1K', '0.4', ['0.4', '0.3', '0.2']), seen: { standard: '0.4', agent: '0.3', channel: '0.2' } }
+    assert.equal(await M.editMemberPrices([again], admin.id), 1); assert.ok((await modelRates(IMG))['1K'].agentBps > 0); await assert.rejects(() => M.editMemberPrices([again], admin.id), /没有变化/)
+    for (let i = 0; i < 2; i++) await M.revertMemberPrices((await M.lastMemberImport())!.id, admin.id)
+    assert.deepEqual([Number((await row(DRAFT)).sellInputCny), (await row(NEW)).sellInputCny, Number((await img()).prices['1K']), await modelRates(IMG), await modelRates(NEW)], [10, null, 0.3, {}, {}]); assert.deepEqual(await modelRates(GPT), g)
+    // 导入价格表仍然只认在售模型
+    assert.match((await preview([swap(0, DRAFT)])).rows[0].errors.join(), /没有在售/)
 
     // ── 核对之后有人改过价：整批拒绝，什么都不改 ──
     const m2after = (await db.select().from(S.models).where(eq(S.models.id, model.id)))[0].priceVersion
@@ -118,7 +148,12 @@ async function main() {
     assert.equal(Number((await db.select().from(S.unitModels).where(eq(S.unitModels.modelId, VIDEO)))[0].prices['720p']), 1)
     console.log('会员价格导入：核对、手动改价、在售换价、进行中请求、并发改价、撤回与超长请求佣金通过')
   } finally {
-    await db.delete(S.memberPriceBatches).where(eq(S.memberPriceBatches.actorId, admin.id)); await db.delete(S.memberPrices).where(inArray(S.memberPrices.modelId, [GPT, VIDEO]))
+    await db.delete(S.memberPriceBatches).where(eq(S.memberPriceBatches.actorId, admin.id)); await db.delete(S.memberPrices).where(inArray(S.memberPrices.modelId, [GPT, VIDEO, ...extra]))
+    if (extra.length) {
+      const ids = (await db.select({ id: S.models.id }).from(S.models).where(inArray(S.models.modelId, extra))).map(r => r.id)
+      if (ids.length) { await db.delete(S.modelRoutes).where(inArray(S.modelRoutes.modelRowId, ids)); await db.delete(S.modelPriceHistory).where(inArray(S.modelPriceHistory.modelRowId, ids)); await db.delete(S.models).where(inArray(S.models.id, ids)) }
+      await db.delete(S.unitModels).where(inArray(S.unitModels.modelId, extra))
+    }
     await db.delete(S.commissions).where(inArray(S.commissions.inviterId, uids))
     for (const t of [S.requestBudgets, S.usageCharges, S.unitCharges, S.usageDaily, S.creditLedger, S.apiKeys]) await db.delete(t).where(inArray(t.userId, uids))
     await db.delete(S.modelRouteHistory).where(eq(S.modelRouteHistory.bindingId, route.id)); await db.delete(S.modelRoutes).where(eq(S.modelRoutes.id, route.id)); await db.delete(S.modelPublishChecks).where(eq(S.modelPublishChecks.modelRowId, model.id)); await db.delete(S.modelPriceHistory).where(eq(S.modelPriceHistory.modelRowId, model.id)); await db.delete(S.models).where(eq(S.models.id, model.id))

@@ -10,7 +10,7 @@ const pct = (x: number) => (x > 0 ? '+' : '') + (x * 100).toFixed(Math.abs(x) < 
 
 export function MemberPriceImport({ lastId }: { lastId?: string }) {
   const [state, upload, pending] = useActionState(uploadMemberPrices, undefined)
-  return <section className="mt-6 rounded-xl border border-[var(--border)] p-5">
+  return <section className="mt-10 rounded-xl border border-[var(--border)] p-5">
     <h2 className="text-lg font-semibold">导入价格表</h2>
     <p className="mt-1 text-[15px] text-[var(--muted)]">上传 Excel，只读第一张工作表。先核对，再决定要不要换价。</p>
     <form action={upload} className="mt-4 flex flex-wrap items-center gap-3"><input name="file" type="file" accept=".xlsx" required aria-label="价格表文件" className="text-[15px]" /><button disabled={pending} className={primary}>{pending ? '核对中…' : '上传并核对'}</button></form>
@@ -24,7 +24,7 @@ function Preview({ batchId, rows, missing, ok, message, lastId }: { batchId: str
   const views = { bad: ['不能导入', bad], up: ['标准价上涨', up], down: ['标准价下降', down], warn: ['要留意', warn], all: ['全部', rows] } as const
   const [view, setView] = useState<keyof typeof views>(bad.length ? 'bad' : 'all')
   const list = view === 'up' || view === 'down' ? [...views[view][1]].sort((a, b) => Math.abs(change(b)) - Math.abs(change(a))) : views[view][1]
-  if (result?.ok) return <p role="status" className="mt-4 text-[15px] font-medium text-[var(--accent)]">{lastId === batchId ? result.message : '这次导入之后价格又有改动，请看下面「现在的价格」。'}</p>
+  if (result?.ok) return <p role="status" className="mt-4 text-[15px] font-medium text-[var(--accent)]">{lastId === batchId ? result.message : '这次导入之后价格又有改动，请看上面「所有模型的价格」。'}</p>
   return <div className="mt-4">
     <p role="status" className={'mb-4 text-[15px] font-medium ' + (ok ? 'text-[var(--accent)]' : 'text-red-600')}>{message}</p>
     <div className="flex flex-wrap gap-2">{(Object.keys(views) as (keyof typeof views)[]).filter(k => views[k][1].length || k === 'all').map(k => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} className={plain + (view === k ? ' border-[var(--accent)] text-[var(--accent)]' : '')}>{views[k][0]} {views[k][1].length}</button>)}</div>

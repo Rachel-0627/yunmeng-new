@@ -7,7 +7,8 @@
  * 价格表里改了参数，这个变量要一起改。
  */
 import { z } from 'zod'
-export type PriceCategory = 'text' | 'image' | 'video' | 'audio'
+/** other：还没开放的类型，不算佣金 */
+export type PriceCategory = 'text' | 'image' | 'video' | 'audio' | 'other'
 const n = z.number().min(-1).max(1), byCategory = z.object({ text: n, image: n, video: n, audio: n })
 const schema = z.object({
   /** ① 起点、斜率 */ start: n, slope: n,
@@ -27,6 +28,7 @@ const floorPct = (x: number) => Math.floor(x * 100 + 1e-9)
 
 export function commissionBps(p: { category: PriceCategory; variant: string; standard: number; agent: number; cost: number; feeBps: number }, r: CommissionRules): { standardBps: number; agentBps: number } {
   const none = { standardBps: 0, agentBps: 0 }, fee = p.feeBps / 10_000
+  if (p.category === 'other') return none
   const margin = 1 - fee - p.cost / p.standard, breakEven = p.cost / (1 - fee)
   if (!(p.standard > 0) || !(margin > 0) || !(p.cost > 0)) return none
   const planned = r.discount[p.category] + (r.discountBySpec[p.variant.replace(/\s*有参考$/, '')] ?? 0) - r.discountSlope * Math.log(p.standard / breakEven)
