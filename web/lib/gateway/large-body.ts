@@ -134,14 +134,14 @@ class Trimmer {
   }
   private mediaBytes() { return this.media.slice(this.dropped).reduce((s, x) => s + x.size, 0) }
   private drop() { const m = this.media[this.dropped++]; this.pieces[m.at] = MARK_BYTES; this.droppedBytes += m.size }
-  finish(): { raw: Buffer; dropped: number } {
+  finish(): { raw: Buffer; dropped: number; images: number } {
     this.scan(true)
     const n = dropCount(this.media.map(m => m.size), this.received)
     while (this.dropped < n) this.drop()
     const raw = Buffer.concat(this.pieces)
     this.pieces = []
     if (raw.length > LIVE_MAX_REQUEST_BYTES) throw new BodyTooLarge('去掉图片后请求体仍超过 ' + LIVE_MAX_REQUEST_BYTES / MB + 'MB')
-    return { raw, dropped: this.dropped }
+    return { raw, dropped: this.dropped, images: this.media.length }
   }
 }
 
@@ -163,10 +163,10 @@ function replaceDropped(value: unknown, textType: string, depth = 0): unknown {
 /** 图片项本身：{image_url:"…"}、{image_url:{url:"…"}}、{source:{data:"…"}}、{input_audio:{data:"…"}} */
 const holdsMark = (o: Json) => Object.values(o).some(v => v === MARK || (v !== null && typeof v === 'object' && !Array.isArray(v) && Object.values(v).includes(MARK)))
 
-export type LiveBody = { value: unknown; bytes: number; received: number; dropped: number; release: () => void }
+export type LiveBody = { value: unknown; bytes: number; received: number; images: number; dropped: number; release: () => void }
 
 /**
- * 读取并解析对话请求；过大时去掉较早的图片。bytes 是处理后的体积，received 是收到的体积。
+ * 读取并解析对话请求；过大时去掉较早的图片。bytes 是处理后的体积，received、images 是收到的体积和图片数。
  * 请求交给上游后要调用 release，让下一个大请求进来。
  */
 export async function readLiveBody(body: ReadableStream<Uint8Array> | null, textType: string): Promise<LiveBody> {
@@ -175,7 +175,7 @@ export async function readLiveBody(body: ReadableStream<Uint8Array> | null, text
   try {
     while (true) { const { done, value } = await reader.read(); if (done) break; trimmer.push(value) }
   } finally { try { await reader.cancel() } catch { /* 已结束 */ } reader.releaseLock() }
-  const { raw, dropped } = trimmer.finish(), received = trimmer.received
+  const { raw, dropped, images } = trimmer.finish(), received = trimmer.received
   const release = raw.length > QUEUE_AT ? await acquire() : () => {}
   try {
     let text: string
@@ -183,7 +183,7 @@ export async function readLiveBody(body: ReadableStream<Uint8Array> | null, text
     let value: unknown
     try { value = JSON.parse(text) } catch { throw new RequestFault('请求体不是有效 JSON') }
     if (dropped) replaceDropped(object(value), textType)
-    return { value, bytes: raw.length, received, dropped, release }
+    return { value, bytes: raw.length, received, images, dropped, release }
   } catch (e) { release(); throw e }
 }
 

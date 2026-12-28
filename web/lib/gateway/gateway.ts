@@ -26,6 +26,7 @@ import { dispatchUpstream } from './dispatch'
 import { readSse, encodeSse, type SseFrame } from './sse'
 import { RequestFault } from './nonstream-request'
 import { BodyTooLarge, Busy, readLiveBody, type LiveBody } from './large-body'
+import { codexRequest, fullReply, noteCompacted, noticeFrame, nudgeSession, reportFull, shouldCompact, takeNotice, withoutNotices } from './compact-nudge'
 import { parseLive, KIND_PROTOCOL, KIND_PATH, type EndpointKind, type ParsedLive } from './live-request'
 import { meterJson, LiveStreamMeter } from './live-meter'
 import { clientIp } from './client-ip'
@@ -131,6 +132,8 @@ async function peekRejection(events: AsyncGenerator<SseFrame>): Promise<{ reject
   return { rejected: false, events: replay() }
 }
 
+const SSE_HEADERS = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' }
+const fullResponse = (model: string, requestId: string) => new Response(new Blob(fullReply(model, requestId).map(f => encodeSse(f) as BlobPart)).stream(), { headers: { ...SSE_HEADERS, 'x-request-id': requestId } })
 const LARGE_MESSAGE = '会话体积太大，多半是图片太多。请先压缩上下文（/compact）；仍不行就新建会话'
 
 export async function handleGateway(req: Request, kind: EndpointKind): Promise<Response> {
@@ -154,7 +157,7 @@ export async function handleGateway(req: Request, kind: EndpointKind): Promise<R
   try { raw = await readLiveBody(req.body, kind === 'responses' ? 'input_text' : 'text') } catch (e) {
     if (e instanceof Busy) return gatewayError(kind, 503, '正在处理其他很大的会话，请稍后重试', { 'Retry-After': '10' })
     // context_length_exceeded：Codex 不再重试，压缩时会从最旧的内容开始删，直到能发出来
-    if (e instanceof BodyTooLarge) { logger.info('会话体积过大，已拒绝', { kind, keyId: key.id, reason: e.message }); return gatewayError(kind, 400, LARGE_MESSAGE, undefined, kind === 'responses' ? CONTEXT_CODE : undefined) }
+    if (e instanceof BodyTooLarge) { logger.info('会话体积过大，已拒绝', { kind, keyId: key.id, reason: e.message }); if (kind === 'responses' && codexRequest(req.headers) === 'turn') return fullResponse('gpt', randomUUID()); return gatewayError(kind, 400, LARGE_MESSAGE, undefined, kind === 'responses' ? CONTEXT_CODE : undefined) }
     return gatewayError(kind, 400, e instanceof RequestFault ? e.message : '请求无效')
   }
   if (raw.dropped) logger.info('会话体积过大，已去掉较早的图片', { kind, keyId: key.id, receivedMB: Math.round(raw.received / 1048576), sentMB: Math.round(raw.bytes / 1048576), dropped: raw.dropped })
@@ -175,15 +178,15 @@ async function handleParsed(req: Request, kind: EndpointKind, { key, user }: Key
   try { parsed = parseLive(raw.value, kind, raw.bytes, { cacheWrite: route.costs.cacheWrite !== null }) } catch (e) { return gatewayError(kind, 400, e instanceof RequestFault ? e.message : '请求格式无效') }
   if (parsed.dropped.length) logger.info('丢弃未识别参数', { kind, model: parsed.model, params: parsed.dropped.slice(0, 10).join(',') })
 
-  if (kind === 'responses') parsed = { ...parsed, payload: stripRemembered(key.id, parsed.payload) }
-  return deliver(req, kind, { key, user, route }, parsed)
+  if (kind === 'responses') parsed = { ...parsed, payload: stripRemembered(key.id, withoutNotices(parsed.payload)) }
+  return deliver(req, kind, { key, user, route, received: raw.received, images: raw.images }, parsed)
 }
 
 /**
  * 预占 → 派发 → 计量 → 结算。remember 有值表示这是去掉加密内容后的重发（只重发一次）；
  * 重发用新的请求 ID 和新的预占，前一次的预占在重发前已释放。
  */
-async function deliver(req: Request, kind: EndpointKind, who: { key: { id: string }; user: { id: string }; route: RouteSnapshot }, parsed: ParsedLive, remember?: () => void): Promise<Response> {
+async function deliver(req: Request, kind: EndpointKind, who: { key: { id: string }; user: { id: string }; route: RouteSnapshot; received: number; images: number }, parsed: ParsedLive, remember?: () => void): Promise<Response> {
   const { key, user, route } = who
   const retryStripped = (requestId: string) => {
     const stripped = stripForeignHistory(key.id, parsed.payload)
@@ -194,8 +197,11 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
 
   const requestId = randomUUID()
   const idHeader = { 'x-request-id': requestId }
+  const codex = kind === 'responses' ? codexRequest(req.headers) : null
+  const session = codex ? nudgeSession(key.id, parsed.payload) : null
   if (kind === 'responses' && stillOverLimit(key.id, parsed.payload, route.maxPromptTokens)) {
     logger.info('会话仍超出计价上限，未发给上游', { requestId, model: parsed.model })
+    if (codex === 'turn' && parsed.stream) return fullResponse(parsed.model, requestId)
     return gatewayError(kind, 400, contextMessage(route.maxPromptTokens), idHeader, CONTEXT_CODE)
   }
   const paused = pausedSeconds(key.id, parsed.model)
@@ -323,14 +329,27 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
       const finish = () => { if (closed) return; closed = true; try { controller.close() } catch { /* 已关闭 */ } }
       void (async () => {
         try {
-          for await (const raw of events) { const frame = meter.accept(raw); if (frame) push(frame) }
+          let notice = codex === 'turn' && session ? takeNotice(session) : null
+          for await (const raw of events) {
+            const frame = meter.accept(raw)
+            if (!frame) continue
+            push(frame)
+            if (notice && frame.event === 'response.created') { push(noticeFrame(notice)); notice = null }
+          }
           const result = meter.complete()
           if (meter.early.length) logger.info('上游在 response.created 之前先发了其它事件', { requestId, model: parsed.model, types: meter.early.join(',') })
           over = overLimit(result.usage)
           await settle(result.usage)
           settled = true
           noteSuccess(key.id, parsed.model)
-          for (const f of result.terminal) push(f)
+          let full = false
+          if (session && codex === 'compaction') noteCompacted(session)
+          if (session && codex === 'turn') {
+            const size = { received: who.received, images: who.images, tokens: promptTokens(result.usage) }
+            full = shouldCompact(session, size, route.maxPromptTokens)
+            if (full) logger.info('会话快满，让 Codex 先压缩', { requestId, model: parsed.model, receivedMB: Math.round(size.received / 1048576), images: size.images, inputLength: size.tokens })
+          }
+          for (const f of result.terminal) push(full ? reportFull(f) : f)
           finish()
           try { await touchKeyUsed(key.id) } catch { /* 已结算 */ }
         } catch (e) {
@@ -348,5 +367,5 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
     },
     cancel() { closed = true },
   })
-  return new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no', ...idHeader } })
+  return new Response(body, { headers: { ...SSE_HEADERS, ...idHeader } })
 }

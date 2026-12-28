@@ -1,5 +1,6 @@
 # 云梦API · 与老站共存部署（测试站 beta.yunmengapi.com）
 
+- Codex 对话快满时先压缩（2026-12-28）：`web/lib/gateway/compact-nudge.ts`。体积超过 12MB、图片超过 80 张或输入超过 24.48 万 Token（且不超过模型上限的 90%）时，把发给 Codex 的用量报成已满，它会自动压缩（扣费、账单仍用真实用量）；压缩后仍很大或一直没压缩时，在回复前加一条「【云梦提醒】」，再发给上游前去掉；已经满了的不报错，回一条说明，下一句话前会先压缩。只对带 x-codex-turn-metadata 的请求生效。测试 `web/ops/verify-compact-nudge.ts`
 - 很大的会话（2026-12-28）：`web/lib/gateway/large-body.ts` 边接收边去掉较早的图片（收到的超过 16MB 或图片超过 100 张时），保留全部文字和最近的图片，最多接收 128MB、处理后不超过 16MB；处理后仍超过 8MB 的一次只处理一个。`context-limit.ts` 估算会话长度时不算图片字节。容器内存 640M（`deploy/coexist/docker-compose.yml`）。测试 `web/ops/verify-large-body.ts`
 - 接入说明（2026-12-25 按 Rachel 的使用说明改版）：`web/app/(marketing)/docs/page.tsx`，截图排版 `web/components/marketing/doc-shots.tsx`，图片在 `web/public/docs/`（site- 开头是本站页面，用假账号拍的；改了控制台「API 密钥」页的按钮后要重拍）。截图里不能有真实邮箱、密钥和下载链接。
 - 个人中心和密码（2026-12-25，会员设计第一批）：`/dashboard/account`（会员编号、等级名称、账号与安全；概览页的改密码、补填邮箱搬到这里，`components/dashboard/account-security.tsx`）；`web/lib/auth/member-no.ts` 随机 8 位会员编号（users.member_no，迁移 0005 给老用户补齐，不能登录；后台用户页可按编号、邮箱、用户名查找）；users.session_version 登录版本：改密码、后台重置、退出其他设备时加 1，旧登录立即失效（`session.ts` 写进 JWT，`dal.ts` 比对，没有版本号的旧 cookie 按 0 算）；`/forgot-password` 目前是联系客服找回，等接好发邮件服务再改自助。等级名称在 `pricing/tiers.ts` 的 MEMBER_LABEL；升级入口、佣金和后台「会员与佣金」等价格确认后做第二批。测试 `ops/verify-ops-users-db.ts`、`verify-cny-e2e.ts`。
