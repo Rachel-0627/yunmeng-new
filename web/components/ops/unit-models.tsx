@@ -22,7 +22,7 @@ function Model({ m, grants }: { m: UnitRow; grants: string[] }) {
     </form>
     {saved && <p role="status" className={saved.ok ? 'text-green-700' : 'text-red-700'}>{saved.message}</p>}
     <form action={toggle} className="mt-3"><input type="hidden" name="id" value={m.id} /><input type="hidden" name="version" value={m.version} /><input type="hidden" name="live" value={live ? '0' : '1'} />
-      <button disabled={toggling || (!live && !m.gatewayOpen)} className="rounded border p-2">{live ? '下架' : '上线'}</button></form>
+      <button disabled={toggling || (!live && !m.gatewayOpen)} onClick={e => { if (live && !window.confirm('确认下架 ' + m.modelId + '？客户会马上不能调用，重新上线前一直停用。')) e.preventDefault() }} className="rounded border p-2">{live ? '下架' : '上线'}</button></form>
     {toggled && <p role="status" className={toggled.ok ? 'text-green-700' : 'text-red-700'}>{toggled.message}</p>}
   </details>
 }

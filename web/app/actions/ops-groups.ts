@@ -6,16 +6,13 @@
  *   - 仅管理员
  *   - groupId 建后不可改:已经发出去的 API key 绑着它,改了那些 key 就废了
  *   - 删除前必须确认没有模型、没有 key 还挂在上面,否则会留下孤儿数据
- *   - 倍率走和改价同一套赔本护栏
+ *   - 保存资料不改分组的上线状态
  */
 import { revalidatePath } from 'next/cache'
-import { eq, and, count } from 'drizzle-orm'
 import { z } from 'zod'
-import { db } from '@/lib/db'
-import { productGroupSettings, models } from '@/lib/db/schema-models'
-import { apiKeys } from '@/lib/db/schema'
 import { hasOpsAccess } from '@/lib/auth/ops'
-import { invalidateGroupCache, getGroup } from '@/lib/pricing/groups'
+import { invalidateGroupCache } from '@/lib/pricing/groups'
+import { saveGroupSettings, deleteGroupSettings } from '@/lib/pricing/group-store'
 import { invalidateModelCache } from '@/lib/pricing/registry'
 import { invalidateSecretCache } from '@/lib/secrets/store'
 import { isValidUpstreamId } from '@/lib/upstreams'
@@ -31,13 +28,19 @@ const Schema = z.object({
   groupId: z.string().regex(ID_RE, { error: '标识只能用小写字母、数字、连字符,且以字母开头' }),
   displayName: z.string().trim().min(1, { error: '显示名不能为空' }).max(40),
   blurb: z.string().trim().max(200),
-  ratio: z.coerce.number().min(0.05, { error: '倍率不能低于 0.05' }).max(1, { error: '倍率不能超过 1(不能比官方还贵)' }),
-  status: z.enum(['live', 'pending']),
   protocol: z.enum(['anthropic', 'openai']),
   upstreamId: z.string().trim().max(32),
   secretSlot: z.string().trim().max(64),
   sortOrder: z.coerce.number().min(0).max(9999),
 })
+
+/** 业务错误是中文提示，直接显示；数据库等内部错误只记日志。 */
+function failed(e: unknown, fallback: string): GroupState {
+  const m = e instanceof Error ? e.message : ''
+  if (/^[\u4e00-\u9fa5]/.test(m)) return { ok: false, message: m }
+  logger.error('产品分组操作失败', { detail: m.slice(0, 200) })
+  return { ok: false, message: fallback }
+}
 
 function refresh() {
   invalidateGroupCache()
@@ -55,8 +58,6 @@ export async function saveGroup(_prev: GroupState, form: FormData): Promise<Grou
     groupId: (form.get('groupId') ?? '').toString().trim().toLowerCase(),
     displayName: form.get('displayName'),
     blurb: form.get('blurb') ?? '',
-    ratio: form.get('ratio'),
-    status: form.get('status'),
     protocol: form.get('protocol'),
     upstreamId: (form.get('upstreamId') ?? '').toString().trim(),
     secretSlot: (form.get('secretSlot') ?? '').toString().trim(),
@@ -65,7 +66,7 @@ export async function saveGroup(_prev: GroupState, form: FormData): Promise<Grou
   if (!parsed.success) return { ok: false, message: z.prettifyError(parsed.error).slice(0, 160) }
 
   const d = parsed.data
-  if (d.status !== 'pending' || d.groupId === 'unassigned') return { ok: false, message: '真实渠道未验收，只允许待验证分组；unassigned 为保留分组' }
+  if (d.groupId === 'unassigned') return { ok: false, message: 'unassigned 为保留分组' }
   // 没填就按分组标识自动起名,省得用户还要想一个
   const secretSlot = d.secretSlot || defaultSlotForGroup(d.groupId)
 
@@ -74,31 +75,17 @@ export async function saveGroup(_prev: GroupState, form: FormData): Promise<Grou
     return { ok: false, message: `上游「${d.upstreamId}」不存在` }
   }
 
-  const existed = await getGroup(d.groupId)
-  const row = {
-    groupId: d.groupId,
-    displayName: d.displayName,
-    blurb: d.blurb,
-    ratio: 1,
-    status: 'pending',
-    protocol: d.protocol,
-    secretSlot,
-    upstreamId: d.upstreamId,
-    sortOrder: d.sortOrder,
-    updatedAt: new Date(),
-  }
-
-  await db
-    .insert(productGroupSettings)
-    .values(row)
-    .onConflictDoUpdate({ target: productGroupSettings.groupId, set: row })
+  let saved: { created: boolean; status: string }
+  try {
+    saved = await saveGroupSettings({ groupId: d.groupId, displayName: d.displayName, blurb: d.blurb, protocol: d.protocol, upstreamId: d.upstreamId, secretSlot, sortOrder: d.sortOrder })
+  } catch (e) { return failed(e, '保存失败，请稍后再试') }
 
   refresh()
-  logger.info(existed ? '分组已更新' : '新建分组', { groupId: d.groupId, status: d.status })
+  logger.info(saved.created ? '新建分组' : '分组已更新', { groupId: d.groupId, status: saved.status })
   return {
     ok: true,
-    message: existed
-      ? '已保存待验证分组。'
+    message: !saved.created
+      ? saved.status === 'live' ? '已保存，分组仍在售。' : '已保存，分组仍待验证。'
       : `分组「${d.displayName}」已创建。接下来去密钥配置页填 ${secretSlot},再去模型目录给它加模型。`,
   }
 }
@@ -113,18 +100,7 @@ export async function deleteGroup(_prev: GroupState, form: FormData): Promise<Gr
   const groupId = (form.get('groupId') ?? '').toString().trim()
   if (!groupId) return { ok: false, message: '参数无效' }
 
-  const [[m], [k]] = await Promise.all([
-    db.select({ n: count() }).from(models).where(eq(models.productGroup, groupId)),
-    db.select({ n: count() }).from(apiKeys).where(and(eq(apiKeys.productGroup, groupId), eq(apiKeys.status, 'active'))),
-  ])
-  if (m.n > 0 || k.n > 0) {
-    return {
-      ok: false,
-      message: `不能删:还有 ${m.n} 个模型、${k.n} 把有效 key 挂在这个分组上。先把模型挪走或下架、让用户换 key,再回来删。`,
-    }
-  }
-
-  await db.delete(productGroupSettings).where(eq(productGroupSettings.groupId, groupId))
+  try { await deleteGroupSettings(groupId) } catch (e) { return failed(e, '删除失败，请稍后再试') }
   refresh()
   logger.info('分组已删除', { groupId })
   return { ok: true, message: `分组「${groupId}」已删除。` }

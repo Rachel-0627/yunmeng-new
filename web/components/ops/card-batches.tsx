@@ -22,7 +22,7 @@ export function CardBatches({ batches }: { batches: Batch[] }) {
       {made.codes && <><button onClick={download} className="rounded border p-2">下载 CSV</button><pre className="max-h-64 overflow-auto rounded border p-2 font-mono text-xs">{made.codes.join('\n')}</pre></>}</div>}
     <table className="w-full text-sm"><thead><tr className="text-left"><th>创建时间</th><th>面额</th><th>数量</th><th>已兑换</th><th>已作废</th><th>有效期</th><th>备注</th><th></th></tr></thead>
       <tbody>{batches.map(b => <tr key={b.id} className="border-t border-border"><td>{b.createdAt}</td><td>¥{b.amount}</td><td>{b.count}</td><td>{b.redeemed}</td><td>{b.voided}</td><td>{b.expiresAt ?? '永久'}</td><td>{b.note}</td>
-        <td>{b.count - b.redeemed - b.voided > 0 && <form action={doVoid}><input type="hidden" name="batchId" value={b.id} /><button disabled={voiding} className="text-red-600 underline">作废未用</button></form>}</td></tr>)}</tbody></table>
+        <td>{b.count - b.redeemed - b.voided > 0 && <form action={doVoid}><input type="hidden" name="batchId" value={b.id} /><button disabled={voiding} onClick={e => { if (!window.confirm(`确认作废这批 ¥${b.amount} 卡密${b.note ? '（' + b.note + '）' : ''}里没用过的 ${b.count - b.redeemed - b.voided} 张？作废后不能恢复，已经卖出但没兑换的也会失效。`)) e.preventDefault() }} className="text-red-600 underline">作废未用</button></form>}</td></tr>)}</tbody></table>
     {voided && <p role="status">{voided.message}</p>}
   </div>
 }

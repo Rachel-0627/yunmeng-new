@@ -4,8 +4,8 @@ import { useActionState, useState, useTransition } from 'react'
 import { grantCredits, setUserStatus, type GrantState } from '@/app/actions/ops-users'
 
 export function UserActions({
-  userId, email, status, isSelf,
-}: { userId: string; email: string; status: string; isSelf: boolean }) {
+  userId, name, status, isSelf,
+}: { userId: string; /** 显示名，占位邮箱的老用户是用户名 */ name: string; status: string; isSelf: boolean }) {
   const [open, setOpen] = useState(false)
   const [grantState, grantAction, granting] = useActionState<GrantState, FormData>(grantCredits, undefined)
   const [statusMsg, setStatusMsg] = useState<GrantState>(undefined)
@@ -21,6 +21,7 @@ export function UserActions({
           <button
             disabled={pending}
             onClick={() => {
+              if (status === 'active' && !window.confirm(`确认封禁 ${name}？对方的所有密钥会马上不能用。之后可以解封。`)) return
               const fd = new FormData()
               fd.set('userId', userId)
               fd.set('next', status === 'active' ? 'suspended' : 'active')
@@ -36,7 +37,7 @@ export function UserActions({
       {open && (
         <form action={grantAction} className="mt-2 space-y-2 rounded-md border border-[var(--border)] p-3 text-left">
           <input type="hidden" name="userId" value={userId} />
-          <div className="text-xs text-[var(--muted)]">给 {email} 调整人民币额度（负数为扣除）</div>
+          <div className="text-xs text-[var(--muted)]">给 {name} 调整人民币额度（负数为扣除）</div>
           <div className="flex gap-2">
             <input
               name="amountCny" type="number" step="0.01" required placeholder="20"

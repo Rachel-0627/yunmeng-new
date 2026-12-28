@@ -66,7 +66,7 @@ export default async function OpsGroups() {
         <GroupForm isNew upstreams={upstreamChoices} />
       </div>
 
-      <p className="mt-8 text-sm text-muted">真实路由尚未启用。分组状态只能保存为待验证。</p>
+      <p className="mt-8 text-sm text-muted">新建的分组先是待验证，路由审批上线后自动变成在售。修改资料不影响在售状态。</p>
     </div>
   )
 }

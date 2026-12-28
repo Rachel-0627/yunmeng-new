@@ -83,7 +83,7 @@ export default async function OpsUsers({ searchParams }: { searchParams: Promise
                 </td>
                 <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--muted)]">{date(u.createdAt)}</td>
                 <td className="px-4 py-3">
-                  <UserActions userId={u.id} email={u.email} status={u.status} isSelf={me?.id === u.id} />
+                  <UserActions userId={u.id} name={u.email} status={u.status} isSelf={me?.id === u.id} />
                 </td>
               </tr>
             ))}

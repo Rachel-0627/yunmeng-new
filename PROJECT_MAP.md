@@ -32,6 +32,8 @@
 - 老站用户名登录：users.username（drizzle-cny/0002_legacy_username.sql，唯一索引）；lib/auth/identity.ts（占位邮箱 legacy-<老站ID>@users.invalid、displayName 界面显示用户名、findUserForLogin 邮箱或用户名查人）；登录框改为"邮箱或用户名"（components/auth/credentials-form.tsx mode=login）；app/actions/account.ts + components/dashboard/bind-email.tsx 让占位邮箱的老用户在个人中心输入密码补填邮箱；lib/migrate/newapi.ts 不再跳过无邮箱用户（用户名是邮箱就用它，否则占位；邮箱被占用改用占位）。
 - 老密钥分组：老站分组不映射（Rachel 2026-12-16 决定），迁来的密钥是禁用状态、分组记老站名；用户在「API 密钥」页对这类密钥选一个当前可购买分组即启用（app/actions/keys.ts chooseKeyGroup，toggleKey 启用时也要求分组可购买），密钥串不变。
 
+- 后台防误停：web/lib/pricing/group-store.ts 负责产品分组保存与删除（改资料保留在售状态；在售分组不能改协议；还有模型、有效密钥或路由时拒绝删除）；cny-store.ts 的 saveCnyDraft 拒绝在售模型，在售改价只走会员价格页；封禁用户、作废卡密、下架模型、下线路由、覆盖在线路由、删除分组均先 window.confirm。验收见 ops/verify-live-db.ts 第⑤步。
+
 # 云梦API · 部署到 Vercel 与老站 new-api 迁移
 
 - Vercel：web/vercel.json（构建前执行迁移、香港区域、两个定时任务）；app/api/cron/[job]/route.ts（poll-videos 每分钟、prune-rate 每天，只认 CRON_SECRET）；lib/db/index.ts 检测到 Vercel 时每实例 2 条连接、关闭预编译语句；ops/migrate.mjs 优先用直连地址 YUNMENG_MIGRATE_DATABASE_URL。文档 docs/部署到Vercel.md。
@@ -344,7 +346,7 @@ ai-gateway/
 │   │       │   app/actions/billing.ts  发起充值                  ✅
 │   │       │   app/actions/ops-secrets.ts 密钥存取/轮换          ✅
 │   │       │   app/actions/ops-upstream-test.ts 上游实测(不绑分组) ✅
-│   │       │   app/actions/ops-groups.ts  产品分组增删改          ✅
+│   │       │   app/actions/ops-groups.ts  产品分组增删改（写库在 lib/pricing/group-store.ts）          ✅
 │   │       │   app/actions/ops-upstreams.ts 上游供应商增删改       ✅
 │   │       └── webhook/
 │   │           └── [provider]/[secret]/  支付回调(路径带密钥+回查校验) ✅

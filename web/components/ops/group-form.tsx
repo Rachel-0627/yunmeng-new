@@ -79,9 +79,7 @@ export function GroupForm({
           />
         </label>
 
-        <input type="hidden" name="ratio" value={1}/>
-
-        <input type="hidden" name="status" value="pending"/><p className="text-xs text-muted">路由状态：待真实验证</p>
+        <p className="text-xs text-muted">状态：{v?.status === 'live' ? '在售' : '待验证'}</p>
 
         <label className="flex flex-col gap-1">
           <span className="text-[12px] text-[var(--muted)]">从哪家进货</span>
@@ -96,8 +94,9 @@ export function GroupForm({
         </label>
 
         <label className="flex flex-col gap-1">
-          <span className="text-[12px] text-[var(--muted)]">转发协议</span>
-          <select name="protocol" defaultValue={v?.protocol ?? 'anthropic'} className={input}>
+          <span className="text-[12px] text-[var(--muted)]">转发协议{v?.status === 'live' && '（在售分组不能改）'}</span>
+          {v?.status === 'live' && <input type="hidden" name="protocol" value={v.protocol} />}
+          <select name={v?.status === 'live' ? undefined : 'protocol'} disabled={v?.status === 'live'} defaultValue={v?.protocol ?? 'anthropic'} className={input}>
             <option value="anthropic">Anthropic 格式(Claude 系)</option>
             <option value="openai">OpenAI 格式(GPT / 国产模型多数)</option>
           </select>
@@ -157,6 +156,7 @@ export function GroupForm({
           <button
             type="submit"
             formAction={delAction}
+            onClick={(e) => { if (!window.confirm(`确认删除分组「${v.displayName}」（${v.id}）？删除后不能恢复。还有模型、密钥或路由在用时，系统会拒绝删除。`)) e.preventDefault() }}
             disabled={deleting}
             className="text-[13px] text-[var(--muted)] underline underline-offset-2"
           >

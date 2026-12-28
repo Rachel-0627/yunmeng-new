@@ -129,9 +129,32 @@ async function main() {
     // 100 入 ×10 + 20 缓存 ×1 + 10 出 ×40 = 1420 微元
     assert.equal(charged.revenueMicroCny, 1420); assert.equal(charged.costMicroCny, 710)
 
-    // ⑤ 改价 → 模型自动下架 → 真实路由立即失效
-    await saveCnyDraft({ modelRowId: model.id, expectedVersion: 1, prices: { input: '11', output: '40', cacheRead: '1', cacheWrite: null }, maxPromptTokens: 100000, changedBy: admin.id })
-    await assert.rejects(() => resolveRoute({ userId: admin.id, keyId: key.id, modelId, protocol: 'openai' }), /价格|状态/)
+    // ⑤ 后台保存分组资料：在售分组保持在售，客户调用不受影响；在售时不能改协议、不能删
+    const { saveGroupSettings, deleteGroupSettings } = await import('../lib/pricing/group-store')
+    const live = { userId: admin.id, keyId: key.id, modelId, protocol: 'openai' as const }
+    const groupRow = async () => (await db.select().from(S.productGroupSettings).where(eq(S.productGroupSettings.groupId, key.productGroup)))[0]
+    const g0 = await groupRow(); assert.equal(g0.status, 'live')
+    const info = { groupId: g0.groupId, displayName: g0.displayName, blurb: '改一句介绍', protocol: 'openai' as const, upstreamId: g0.upstreamId, secretSlot: g0.secretSlot, sortOrder: 7 }
+    assert.deepEqual(await saveGroupSettings(info), { created: false, status: 'live' })
+    const g1 = await groupRow(); assert.equal(g1.status, 'live'); assert.equal(g1.blurb, '改一句介绍'); assert.equal(g1.sortOrder, 7)
+    await resolveRoute(live)
+    await assert.rejects(() => saveGroupSettings({ ...info, protocol: 'anthropic' }), /协议/)
+    await assert.rejects(() => deleteGroupSettings(g0.groupId), /不能删/)
+    await resolveRoute(live)
+    // 新建的分组先是待验证，没有东西挂着时可以删
+    const spare = { ...info, groupId: g0.groupId.slice(0, 20) + '-spare' }
+    assert.deepEqual(await saveGroupSettings(spare), { created: true, status: 'pending' })
+    assert.deepEqual(await saveGroupSettings(spare), { created: false, status: 'pending' })
+    await deleteGroupSettings(spare.groupId)
+    // 在售模型不能存价格草稿（会下架），原价和路由不变；下线后可以改价，旧路由仍不可用
+    const draft = { modelRowId: model.id, expectedVersion: 1, prices: { input: '11', output: '40', cacheRead: '1', cacheWrite: null }, maxPromptTokens: 100000, changedBy: admin.id }
+    await assert.rejects(() => saveCnyDraft(draft), /会员价格/)
+    const [still] = await db.select().from(S.models).where(eq(S.models.id, model.id)); assert.equal(still.status, 'active'); assert.equal(still.priceVersion, 1)
+    await resolveRoute(live)
+    const [b1] = await db.select().from(S.modelRoutes).where(eq(S.modelRoutes.modelRowId, model.id))
+    await suspendLiveRoute({ id: b1.id, actorId: admin.id })
+    assert.equal(await saveCnyDraft(draft), 2)
+    await assert.rejects(() => resolveRoute(live), /下线|价格|状态/)
     // ⑥ 重新接入后可下线
     const again = await quickConnectOpenAI({ ...common, apiKey: null, goLive: true, models: [{ upstreamModel: modelId, costs: { input: '5', output: '20', cacheRead: '0.5', cacheWrite: null } }] })
     assert.equal(again.results[0].status, 'live', again.results[0].message)

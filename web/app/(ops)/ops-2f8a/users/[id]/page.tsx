@@ -47,7 +47,7 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
             会员编号 {d.user.memberNo ? formatMemberNo(d.user.memberNo) : '未生成'} · 注册于 {dt(d.user.createdAt)}
           </p>
         </div>
-        <UserActions userId={d.user.id} email={d.user.email} status={d.user.status} isSelf={me?.id === d.user.id} />
+        <UserActions userId={d.user.id} name={displayName(d.user)} status={d.user.status} isSelf={me?.id === d.user.id} />
       </div>
 
       {me?.id !== d.user.id && <div className="mt-4"><ResetPassword userId={d.user.id} /></div>}
