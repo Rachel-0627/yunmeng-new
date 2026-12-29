@@ -54,8 +54,8 @@ export type UpstreamHealth = Health & { origin: string; lines: number; models: M
 /** 失败原因写成能看懂的话；去掉内部前缀。 */
 export function failText(reason: string | null) {
   if (!reason) return '没有记录原因'
-  const http = /^upstream_http_(\d+)$/.exec(reason)
-  if (http) return '上游返回 HTTP ' + http[1] + ({ 401: '（密钥被拒）', 403: '（密钥被拒）', 429: '（限流）', 503: '（繁忙）', 529: '（繁忙）' }[http[1]] ?? '')
+  const http = /^upstream_http_(\d+)(?:: ([\s\S]*))?$/.exec(reason)
+  if (http) return '上游返回 HTTP ' + http[1] + ({ 401: '（密钥被拒）', 403: '（密钥被拒）', 429: '（限流）', 503: '（繁忙）', 529: '（繁忙）' }[http[1]] ?? '') + (http[2] ? '：' + http[2] : '')
   if (reason === 'manual_verified_no_usage') return '人工核对：没有用量'
   if (reason === 'unknown') return '结果未知'
   return reason.replace(/^auto_released:\d+: /, '').replace(/^unknown: /, '').replace(/^not_sent: /, '没连上上游：')

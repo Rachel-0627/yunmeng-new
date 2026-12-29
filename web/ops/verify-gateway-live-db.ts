@@ -55,6 +55,10 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
   if (mode === 'reject') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'context too long for sk-abcdefghijklmnop' } })); return }
   if (mode === 'reject-other') { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'bad request' } })); return }
   if (mode === 'drop') { req.socket.destroy(); return }
+  if (mode === 'html') { res.setHeader('Content-Type', 'text/html'); res.setHeader('x-oneapi-request-id', 'up-20261229-2'); res.end('<html>secret-page</html>'); return }
+  if (mode === 'mislabel') res.setHeader('Content-Type', 'text/plain')
+  if (mode === 'force-sse' || mode === 'force-sse-cut') b.stream = true
+  if (mode === 'busy') { res.statusCode = 503; res.setHeader('x-oneapi-request-id', 'up-20261229-1'); res.end(JSON.stringify({ error: { message: '任务处理失败，请稍后重试 sk-abcdefghijklmnop' } })); return }
   if (mode === 'crash') { res.statusCode = 500; res.end('{}'); return }
   const dated = String(b.model) + '-2025-01-01'
   if (req.url === '/v1/chat/completions') {
@@ -62,6 +66,7 @@ const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
     if (!b.stream) { res.end(JSON.stringify({ id: 'c1', object: 'chat.completion', model: dated, choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'ls', arguments: '{}' } }] }, finish_reason: 'tool_calls' }], ...(b.max_tokens === 1 ? {} : { usage }) })); return }
     const chunk = (choices: unknown[], u: unknown = null) => [null, { id: 'c1', object: 'chat.completion.chunk', model: dated, choices, usage: u }] as [null, unknown]
     const frames: [string | null, unknown][] = [chunk([{ index: 0, delta: { role: 'assistant', content: '' } }]), chunk([{ index: 0, delta: { tool_calls: [{ index: 0, id: 't1', type: 'function', function: { name: 'ls', arguments: '' } }] } }]), chunk([{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '{}' } }] } }]), chunk([{ index: 0, delta: {}, finish_reason: 'tool_calls' }])]
+    if (mode === 'force-sse-cut') frames.length = 2
     if (mode !== 'nousage') frames.push(chunk([], usage))
     frames.push([null, '[DONE]'])
     sse(res, frames, mode === 'slow' ? 40 : 0); return
@@ -355,6 +360,27 @@ async function main() {
     res = await call('chat', chat); assert.equal(res.status, 503); assert.match(await res.text(), /已暂停调用，没有扣费/); assert.ok(Number(res.headers.get('retry-after')) > 50)
     assert.equal((await call('responses', { model: GPT, input: 'hi' })).status, 400); assert.equal(posts, sentBefore)
     const { noteSuccess } = await import('../lib/gateway/breaker'); noteSuccess(keys[0].id, GPT)
+    // ⑥d 上游连续 503：把原因转给客户端，留下报错原文（打码）和上游编号；满 5 次暂停，不再发给上游
+    mode = 'busy'; sentBefore = posts
+    for (let i = 0; i < 5; i++) { res = await call('responses', { model: GPT, input: 'hi', stream: true }); assert.equal(res.status, 503); assert.match(await res.text(), /任务处理失败/) }
+    b = await budgetOf(res); assert.equal(b.status, 'released'); assert.equal(b.reason, 'upstream_http_503: 任务处理失败，请稍后重试 sk-***，上游编号 up-20261229-1')
+    res = await call('responses', { model: GPT, input: 'hi', stream: true }); assert.equal(res.status, 400); assert.match(await res.text(), /已暂停调用/); assert.equal(posts, sentBefore + 5)
+    mode = 'ok'; noteSuccess(keys[0].id, GPT)
+    // ⑥e 非流式请求，上游却按流式返回、或把 JSON 标错类型：照常拼回、按用量扣费；网页或没有结束的内容：不收费，只记类型
+    {
+      const plain = await (await call('chat', chat)).json(), plainR = await (await call('responses', { model: GPT, input: 'hi' })).json()
+      for (const m of ['force-sse', 'mislabel']) {
+        mode = m
+        res = await call('chat', chat); assert.equal(res.status, 200, m); const got = await res.json(); assert.deepEqual(got.choices[0].message.tool_calls, plain.choices[0].message.tool_calls); assert.equal(got.model, GPT); assert.equal(got.choices[0].finish_reason, 'tool_calls')
+        b = await budgetOf(res); assert.equal(b.status, 'settled'); assert.equal(b.actualMicroCny, 4100)
+        res = await call('responses', { model: GPT, input: 'hi' }); assert.equal(res.status, 200, m); assert.deepEqual((await res.json()).output, plainR.output); assert.equal((await budgetOf(res)).status, 'settled')
+      }
+      mode = 'html'; res = await call('responses', { model: GPT, input: 'hi' }); assert.equal(res.status, 503); assert.ok(!(await res.text()).includes('secret-page'))
+      b = await budgetOf(res); assert.equal(b.status, 'released'); assert.match(b.reason ?? '', /^auto_released:\d+: 上游响应不是 JSON（类型 text\/html，内容为网页，24 字节），上游编号 up-20261229-2$/)
+      mode = 'force-sse-cut'; res = await call('chat', chat); assert.equal(res.status, 503); await res.text(); b = await budgetOf(res); assert.equal(b.status, 'released'); assert.match(b.reason ?? '', /内容为流式.*没有结束/)
+      mode = 'ok'; noteSuccess(keys[0].id, GPT)
+    }
+    const afterOdd = await getBalanceMicroCny(admin.id)
     // ⑦ 额度用完：转人工，只冻结估算金额；冻结再多笔也不锁密钥
     process.env.YUNMENG_AUTO_RELEASE_USER_CNY = '0'
     mode = 'crash'; res = await call('chat', chat); assert.match(await res.text(), /待核对/); b = await budgetOf(res); assert.equal(b.status, 'review'); assert.match(b.reason ?? '', /^unknown: 今日自动退回额度已用完；上游返回 HTTP 500/); assert.ok(b.reservedMicroCny < 100_000)
@@ -369,7 +395,7 @@ async function main() {
     for (let i = 0; i < 50; i++) { b = await budgetOf(res); if (b.status !== 'pending') break; await new Promise(r => setTimeout(r, 50)) }
     assert.equal(b.status, 'settled'); assert.equal(b.actualMicroCny, 4100)
     mode = 'ok'
-    assert.equal(await getBalanceMicroCny(admin.id), bal - 8200)
+    assert.equal(await getBalanceMicroCny(admin.id), afterOdd - 8200)
 
     // ⑨ 余额查询与模型列表
     const money = await availableMicroCny(admin.id); assert.equal(money.held, (await db.select().from(S.requestBudgets).where(eq(S.requestBudgets.userId, admin.id))).filter(x => x.status === 'review').reduce((n, x) => n + x.reservedMicroCny, 0))

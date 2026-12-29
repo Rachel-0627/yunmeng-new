@@ -6,11 +6,12 @@
  *
  * 失败处理：
  *   - 上游明确拒绝（4xx、429、503/529 过载）：确定未产生用量，释放预占，把错误原因转给客户端；
+ *     上游自己的故障（401、403、429、5xx）会把报错说明和上游编号记进日志和数据库；
  *   - 请求确定没发到上游（DNS、连接、TLS 握手失败）：当场释放预占；
  *   - 其它失败（超时、断线、5xx、缺用量），分不清上游是否收费：当场退回、不扣费，平台承担的部分每日封顶，
  *     超出后才冻结估算金额待核对（auto-release.ts）；
  *   - 已有可信用量但结算失败：保留预占，由管理员按实际用量结算；
- *   - 同一密钥同一模型连续失败 5 次，暂停 1 分钟（breaker.ts）。
+ *   - 同一密钥同一模型连续失败 5 次（含 503/529），暂停 1 分钟（breaker.ts）。
  *   - 不记录提示词内容；上游密钥与错误细节不回传。
  */
 import { randomUUID } from 'node:crypto'
@@ -29,6 +30,7 @@ import { BodyTooLarge, Busy, readLiveBody, type LiveBody } from './large-body'
 import { codexRequest, fullReply, noteCompacted, noticeFrame, nudgeSession, reportFull, shouldCompact, takeNotice, withoutNotices } from './compact-nudge'
 import { parseLive, KIND_PROTOCOL, KIND_PATH, type EndpointKind, type ParsedLive } from './live-request'
 import { meterJson, LiveStreamMeter } from './live-meter'
+import { describeOdd, recoverJson } from './odd-response'
 import { clientIp } from './client-ip'
 import { availableMicroCny, listKeyModels } from './key-info'
 import { releaseStalePending, settleFailure } from './auto-release'
@@ -54,14 +56,16 @@ export function gatewayError(kind: EndpointKind, status: number, message: string
   return Response.json(errorBody(kind, status, message, code), { status, headers: { 'Cache-Control': 'no-store', ...headers } })
 }
 
-export async function readBody(body: ReadableStream<Uint8Array> | null, limit: number): Promise<{ value: unknown; bytes: number }> {
+async function readText(body: ReadableStream<Uint8Array> | null, limit: number): Promise<{ text: string; bytes: number }> {
   if (!body) throw new RequestFault('缺少请求体')
   const reader = body.getReader(); const parts: Uint8Array[] = []; let bytes = 0
   try {
     while (true) { const { done, value } = await reader.read(); if (done) break; bytes += value.byteLength; if (bytes > limit) throw new RequestFault('请求体超过 ' + Math.floor(limit / 1024 / 1024) + 'MB'); parts.push(value) }
   } finally { try { await reader.cancel() } catch { /* 已结束 */ } reader.releaseLock() }
-  let text: string
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)) } catch { throw new RequestFault('请求体不是有效 UTF-8') }
+  try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)), bytes } } catch { throw new RequestFault('请求体不是有效 UTF-8') }
+}
+export async function readBody(body: ReadableStream<Uint8Array> | null, limit: number): Promise<{ value: unknown; bytes: number }> {
+  const { text, bytes } = await readText(body, limit)
   try { return { value: JSON.parse(text), bytes } } catch { throw new RequestFault('请求体不是有效 JSON') }
 }
 
@@ -80,6 +84,14 @@ async function upstreamError(res: Response): Promise<{ code: string; message: st
 function failureDetail(e: unknown): string {
   if (e instanceof SyntaxError) return '上游数据不是有效 JSON'
   return e instanceof Error ? e.message.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').slice(0, 200) : 'unknown'
+}
+/** 说明上游自己出了问题（而不是客户请求有问题）的状态。 */
+const UPSTREAM_FAULTS = new Set([401, 403, 429, 503, 529])
+const safeCode = (code: string) => /^[a-z0-9_.-]{1,60}$/i.test(code) ? code : ''
+/** 上游的报错原文（已打码、截短）和它的请求编号。 */
+function faultNote(message: string, headers: Headers): string {
+  const id = ['x-oneapi-request-id', 'x-request-id', 'request-id'].map(h => headers.get(h)).find(v => v && /^[A-Za-z0-9_.-]{6,80}$/.test(v))
+  return [message.replace(/\s+/g, ' ').trim().slice(0, 100), id ? '上游编号 ' + id : ''].filter(Boolean).join('，')
 }
 /** 总余额为正、只是被冻结时说明清楚，避免用户误以为要充值。 */
 async function insufficientMessage(userId: string): Promise<string> {
@@ -259,8 +271,13 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
   if (!upstream.ok) {
     const status = upstream.status
     const { code, message } = await upstreamError(upstream)
-    if (!NO_USAGE_STATUSES.has(status)) { logger.error('上游异常状态', { requestId, status }); return fail('上游返回 HTTP ' + status + (/^[a-z0-9_.-]{1,60}$/i.test(code) ? '（' + code + '）' : '')) }
-    try { await releaseRejected(user.id, requestId, status) } catch { return fail('释放预占失败（上游 HTTP ' + status + '）') }
+    // 参数类错误（4xx）的原文可能带请求内容，不保存；故障、限流、密钥类的留下来，方便查原因和找上游客服
+    const kept = UPSTREAM_FAULTS.has(status) || !NO_USAGE_STATUSES.has(status) ? faultNote(message, upstream.headers) : ''
+    if (kept || !NO_USAGE_STATUSES.has(status)) logger.error('上游异常状态', { requestId, status, model: parsed.model, code: safeCode(code), detail: kept })
+    if (!NO_USAGE_STATUSES.has(status)) return fail('上游返回 HTTP ' + status + (safeCode(code) ? '（' + code + '）' : '') + (kept ? '：' + kept : ''))
+    // 上游繁忙（503、529）也算失败：连续几次就暂停，免得客户端一直重试。限流不算，按上游给的时间重试即可
+    if (status === 503 || status === 529) noteFailure(key.id, parsed.model)
+    try { await releaseRejected(user.id, requestId, status, kept) } catch { return fail('释放预占失败（上游 HTTP ' + status + '）') }
     if (strippable && worthStripping(status, code, message)) return retryStripped(requestId)
     if (status === 401 || status === 403) { logger.error('上游鉴权失败，请检查上游密钥', { requestId, status, model: parsed.model }); return gatewayError(kind, 503, '上游渠道暂不可用', { ...idHeader, 'Retry-After': '30' }) }
     if (status === 429) return gatewayError(kind, 429, message || '上游限流，请稍后重试', { ...idHeader, 'Retry-After': upstream.headers.get('retry-after') ?? '10' })
@@ -280,9 +297,15 @@ async function deliver(req: Request, kind: EndpointKind, who: { key: { id: strin
   if (!parsed.stream) {
     let over = false, usageKnown = false
     try {
-      if (!upstream.headers.get('content-type')?.includes('application/json')) throw new Error('上游响应不是 JSON')
-      const body = await readBody(upstream.body, MAX_RESPONSE_BYTES)
-      const metered = meterJson(kind, body.value, bound.upstreamModel, parsed.model)
+      const type = upstream.headers.get('content-type')
+      let value: unknown
+      if (type?.includes('application/json')) value = (await readBody(upstream.body, MAX_RESPONSE_BYTES)).value
+      else {
+        const { text } = await readText(upstream.body, MAX_RESPONSE_BYTES)
+        logger.error('上游没有按 JSON 返回', { requestId, model: parsed.model, kind, status: upstream.status, detail: describeOdd((type ?? '').toLowerCase(), text), upstream: faultNote('', upstream.headers) })
+        try { value = await recoverJson(kind, type, text) } catch (e) { throw new Error([failureDetail(e), faultNote('', upstream.headers)].filter(Boolean).join('，')) }
+      }
+      const metered = meterJson(kind, value, bound.upstreamModel, parsed.model)
       // 先持久化结算再交付；无可信用量或超预算均不交付内容。
       usageKnown = true
       over = overLimit(metered.usage)

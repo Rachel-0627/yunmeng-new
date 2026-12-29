@@ -121,9 +121,9 @@ export async function claimMockDispatch(userId:string,requestId:string){
  * 502/504/500 等可能在上游已执行后才失败的状态不在此列，仍转人工对账。
  */
 export const NO_USAGE_STATUSES=new Set([400,401,403,404,409,413,415,422,429,503,529])
-export async function releaseRejected(userId:string,requestId:string,httpStatus:number){
+export async function releaseRejected(userId:string,requestId:string,httpStatus:number,note=''){
  if(!NO_USAGE_STATUSES.has(httpStatus))throw new Error('该状态不能确定未产生用量')
- return releaseDispatched(userId,requestId,'upstream_http_'+httpStatus)
+ return releaseDispatched(userId,requestId,'upstream_http_'+httpStatus+(note?': '+note.slice(0,200):''))
 }
 /** 已认领派发、但请求内容确定没有发到上游（连接阶段失败）：没有费用，当场释放。 */
 export const releaseNotSent=(userId:string,requestId:string,detail:string)=>releaseDispatched(userId,requestId,'not_sent: '+detail.slice(0,200))

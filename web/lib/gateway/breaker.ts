@@ -1,7 +1,7 @@
 /**
  * 连续失败先暂停：同一把密钥用同一个模型连续失败 5 次，暂停 1 分钟再放行，
  * 避免客户端（如 Codex）在上游故障时一直重试，白白产生上游费用。
- * 只存在内存里（单实例部署）；上游明确拒绝（参数错误、限流）不算失败，成功一次即清零。
+ * 只存在内存里（单实例部署）；上游繁忙（503、529）也算失败；参数错误、限流不算，成功一次即清零。
  */
 const MAX_FAILURES = 5, PAUSE_MS = 60_000, IDLE_MS = 10 * 60_000, MAX_ENTRIES = 5000
 const states = new Map<string, { failures: number; until: number; at: number }>()

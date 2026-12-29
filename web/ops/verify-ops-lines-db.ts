@@ -11,7 +11,7 @@ import { batchSummaries, cardTotals } from '../lib/billing/redeem'
 
 async function main() {
   assert.equal(failText('auto_released:1234: 上游返回 HTTP 500'), '上游返回 HTTP 500')
-  assert.equal(failText('upstream_http_429'), '上游返回 HTTP 429（限流）'); assert.equal(failText('not_sent: ECONNREFUSED'), '没连上上游：ECONNREFUSED')
+  assert.equal(failText('upstream_http_429'), '上游返回 HTTP 429（限流）'); assert.equal(failText('upstream_http_503: 任务处理失败，上游编号 abc12345'), '上游返回 HTTP 503（繁忙）：任务处理失败，上游编号 abc12345'); assert.equal(failText('not_sent: ECONNREFUSED'), '没连上上游：ECONNREFUSED')
   assert.equal(failText('unknown: 今日自动退回额度已用完；超时'), '今日自动退回额度已用完；超时'); assert.equal(failText(null), '没有记录原因')
 
   const s = randomUUID().slice(0, 8), origin = `https://${s}.example.com`, idle = `https://idle-${s}.example.com`, g1 = 'lines-a-' + s, g2 = 'lines-b-' + s
