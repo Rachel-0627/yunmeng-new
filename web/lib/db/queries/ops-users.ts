@@ -11,6 +11,7 @@ export type OpsUserRow = {
   email: string
   memberNo: string | null
   role: string
+  priceTier: string
   status: string
   createdAt: Date
   balanceMicroCny: number
@@ -56,6 +57,7 @@ export async function listUsersForOps(page = 1, pageSize = OPS_USERS_PAGE_SIZE, 
       username: users.username,
       memberNo: users.memberNo,
       role: users.role,
+      priceTier: users.priceTier,
       status: users.status,
       createdAt: users.createdAt,
       balance: sql<string>`coalesce((select sum(l.delta_micro_cny) from credit_ledger l where l.user_id = users.id), 0)`,
@@ -76,6 +78,7 @@ export async function listUsersForOps(page = 1, pageSize = OPS_USERS_PAGE_SIZE, 
     email: displayName(r),
     memberNo: r.memberNo,
     role: r.role,
+    priceTier: r.priceTier,
     status: r.status,
     createdAt: r.createdAt,
     balanceMicroCny: Number(r.balance),

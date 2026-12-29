@@ -23,15 +23,6 @@ export function matchUser(q: string): SQL | undefined {
   return or(ilike(users.email, like), ilike(users.username, like), no ? eq(users.memberNo, no) : undefined)
 }
 
-/** 待处理的件数，五个标签页都显示。 */
-export async function todoCount() {
-  const [[a], [w], [f]] = await Promise.all([
-    db.select({ n: sql<number>`count(*)::int` }).from(tierApplications).where(eq(tierApplications.status, 'pending')),
-    db.select({ n: sql<number>`count(*)::int` }).from(withdrawals).where(eq(withdrawals.status, 'pending')),
-    db.select({ n: sql<number>`count(*)::int` }).from(users).where(eq(users.referralStatus, 'flagged')),
-  ])
-  return a.n + w.n + f.n
-}
 export async function todoBoard() {
   const [applications, payouts, flagged, decided] = await Promise.all([
     db.select({ a: tierApplications, u: who, spent: spentSql }).from(tierApplications).innerJoin(users, eq(users.id, tierApplications.userId)).where(eq(tierApplications.status, 'pending')).orderBy(tierApplications.createdAt),

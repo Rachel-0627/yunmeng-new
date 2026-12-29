@@ -91,8 +91,8 @@ export async function releaseStalePending(userId: string): Promise<void> {
 export async function autoReleaseSummary() {
   const [siteToday, rows, [waiting]] = await Promise.all([
     sumToday(db),
-    db.select({ requestId: requestBudgets.requestId, userId: requestBudgets.userId, model: sql<string>`${requestBudgets.snapshot}->>'modelId'`, reason: requestBudgets.reason, dispatchedAt: requestBudgets.dispatchedAt, updatedAt: requestBudgets.updatedAt })
-      .from(requestBudgets).where(and(eq(requestBudgets.status, 'released'), like(requestBudgets.reason, PREFIX + '%'))).orderBy(desc(requestBudgets.updatedAt)).limit(100),
+    db.select({ requestId: requestBudgets.requestId, userId: requestBudgets.userId, user: { id: users.id, email: users.email, username: users.username, memberNo: users.memberNo }, model: sql<string>`${requestBudgets.snapshot}->>'modelId'`, reason: requestBudgets.reason, dispatchedAt: requestBudgets.dispatchedAt, updatedAt: requestBudgets.updatedAt })
+      .from(requestBudgets).innerJoin(users, eq(users.id, requestBudgets.userId)).where(and(eq(requestBudgets.status, 'released'), like(requestBudgets.reason, PREFIX + '%'))).orderBy(desc(requestBudgets.updatedAt)).limit(100),
     db.select({ n: sql<number>`count(*)::int` }).from(requestBudgets).where(and(eq(requestBudgets.status, 'review'), or(isNull(requestBudgets.route), sql`${requestBudgets.route}->>'mode' = 'real'`), like(requestBudgets.reason, 'unknown: 今日自动退回额度已用完%'))),
   ])
   return {

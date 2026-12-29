@@ -38,12 +38,14 @@ export async function moveStaleToReview(requestId:string,actorId:string){
   await tx.update(requestBudgets).set({status:'review',reason:'manual_stale_review',updatedAt:new Date()}).where(eq(requestBudgets.requestId,requestId))
  })
 }
-/** 待人工处理的请求，附带是否已过等待期（ready）。 */
+/** 哪些请求需要人工处理：已转对账的，和超时还没结束的。 */
+export const reviewQueue=(now=Date.now())=>or(
+ and(eq(requestBudgets.status,'review'),sql`${requestBudgets.route}->>'mode' in ('mock','real')`),
+ and(eq(requestBudgets.status,'pending'),sql`${requestBudgets.route}->>'mode' = 'mock'`,lt(requestBudgets.updatedAt,new Date(now-REVIEW_WAIT_MS))),
+ and(eq(requestBudgets.status,'pending'),sql`${requestBudgets.route}->>'mode' = 'real'`,lt(requestBudgets.updatedAt,new Date(now-REAL_STALE_PENDING_MS))))
+/** 待人工处理的请求，附带是谁的、是否已过等待期（ready）。 */
 export async function listReviewQueue(){
  const now=Date.now()
- const rows=await db.select({requestId:requestBudgets.requestId,model:sql<string>`${requestBudgets.snapshot}->>'modelId'`,userId:requestBudgets.userId,reserved:requestBudgets.reservedMicroCny,status:requestBudgets.status,mode:sql<string>`${requestBudgets.route}->>'mode'`,reason:requestBudgets.reason,updatedAt:requestBudgets.updatedAt,dispatchedAt:requestBudgets.dispatchedAt}).from(requestBudgets).where(or(
-  and(eq(requestBudgets.status,'review'),sql`${requestBudgets.route}->>'mode' in ('mock','real')`),
-  and(eq(requestBudgets.status,'pending'),sql`${requestBudgets.route}->>'mode' = 'mock'`,lt(requestBudgets.updatedAt,new Date(Date.now()-REVIEW_WAIT_MS))),
-  and(eq(requestBudgets.status,'pending'),sql`${requestBudgets.route}->>'mode' = 'real'`,lt(requestBudgets.updatedAt,new Date(Date.now()-REAL_STALE_PENDING_MS))))).orderBy(desc(requestBudgets.updatedAt)).limit(100)
+ const rows=await db.select({requestId:requestBudgets.requestId,model:sql<string>`${requestBudgets.snapshot}->>'modelId'`,userId:requestBudgets.userId,user:{id:users.id,email:users.email,username:users.username,memberNo:users.memberNo},reserved:requestBudgets.reservedMicroCny,status:requestBudgets.status,mode:sql<string>`${requestBudgets.route}->>'mode'`,reason:requestBudgets.reason,updatedAt:requestBudgets.updatedAt,dispatchedAt:requestBudgets.dispatchedAt}).from(requestBudgets).innerJoin(users,eq(users.id,requestBudgets.userId)).where(reviewQueue(now)).orderBy(desc(requestBudgets.updatedAt)).limit(100)
  return rows.map(r=>({...r,ready:now>=reviewReadyAt({status:r.status,updatedAt:r.updatedAt,route:{mode:r.mode}})}))
 }

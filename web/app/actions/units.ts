@@ -9,7 +9,7 @@ import { egressGrants } from '@/lib/gateway/egress'
 import { logger } from '@/lib/logger'
 export type UnitState = { ok: boolean; message: string } | undefined
 async function admin() { const [u, ok] = await Promise.all([getCurrentUser(), hasOpsAccess()]); return u && ok ? u : null }
-const done = (message: string): UnitState => { revalidatePath('/ops-2f8a/units'); return { ok: true, message } }
+const done = (message: string): UnitState => { revalidatePath('/ops-2f8a', 'layout'); return { ok: true, message } }
 const fail = (e: unknown): UnitState => ({ ok: false, message: e instanceof Error ? e.message.slice(0, 160) : '操作失败' })
 
 export async function configureUnit(_p: UnitState, form: FormData): Promise<UnitState> {

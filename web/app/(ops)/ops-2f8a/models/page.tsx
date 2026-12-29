@@ -16,7 +16,7 @@ export default async function OpsModels(){
 
  const [rows,groups,checks]=await Promise.all([getAllModelRows(),getGroupSettings(),db.selectDistinctOn([modelPublishChecks.modelRowId]).from(modelPublishChecks).orderBy(modelPublishChecks.modelRowId,desc(modelPublishChecks.createdAt))])
  const latest=new Map(checks.map(c=>[c.modelRowId,c]))
- const catalog=rows.map(r=>({id:r.id,modelId:r.modelId,displayName:r.displayName,category:categoryOf(r.modelId),version:r.priceVersion,visible:r.priceVersion>0&&r.publicPreviewVersion===r.priceVersion,prices:readCnyPrices(r),group:r.productGroup}))
+ const catalog=rows.map(r=>({id:r.id,modelId:r.modelId,displayName:r.displayName,category:categoryOf(r.modelId),version:r.priceVersion,visible:r.priceVersion>0&&r.publicPreviewVersion===r.priceVersion,prices:readCnyPrices(r),group:r.productGroup,live:r.status==='active'}))
  return <main className="mx-auto max-w-6xl px-5 py-8 space-y-6"><header><p className="text-sm text-accent">运营后台 / 模型</p><h1 className="mt-2 text-2xl font-semibold">模型与人民币价格</h1><p className="mt-2 text-sm text-muted">元 / 百万 Token。公开预览与真实上架相互独立，这里只能改未在售模型的价格，改后自动隐藏原预览；在售模型请到「会员价格」页改价。</p></header>
  <ExcelImport/><ModelCatalog rows={catalog}/>
  <h2 className="text-xl font-semibold">单模型编辑与渠道预检</h2>

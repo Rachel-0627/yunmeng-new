@@ -3,7 +3,7 @@
  * 与 Token 计费不同，单位数在请求时即可确定（张数、秒数），因此采用「预扣 → 成功结算/少出退差 → 明确失败全额退款」：
  * 预扣直接写负流水，自然占用余额，不会与 Token 请求的预占互相超额；结果未知时保留扣款并转人工核对。
  */
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { users, creditLedger, requestBudgets } from '../db/schema'
 import { unitModels, unitCharges, type UnitUpstream } from '../db/schema-unit'
@@ -150,6 +150,9 @@ export async function recordUnitUsage(requestId: string, usage: unknown) {
 export const settleUnits = (requestId: string, actual: number, lower?: LowerCharge) => actual === 0 ? finish(requestId, 0, 'refunded', '上游未生成') : finish(requestId, actual, 'settled', actual + ' 个单位' + (lower ? '，按实际分辨率收费' : ''), lower)
 export const refundUnits = (requestId: string, reason: string) => finish(requestId, 0, 'refunded', reason)
 export const reviewUnits = (requestId: string, reason: string) => finish(requestId, null, 'review', reason)
+/** 待人工核对的扣款，附带是谁的。 */
+export const listUnitReviews = () => db.select({ requestId: unitCharges.requestId, userId: unitCharges.userId, user: { id: users.id, email: users.email, username: users.username, memberNo: users.memberNo }, modelId: unitCharges.modelId, variant: unitCharges.variant, units: unitCharges.units, unit: unitModels.unit, heldMicroCny: unitCharges.heldMicroCny, reason: unitCharges.reason, createdAt: unitCharges.createdAt })
+  .from(unitCharges).leftJoin(users, eq(users.id, unitCharges.userId)).leftJoin(unitModels, eq(unitModels.modelId, unitCharges.modelId)).where(eq(unitCharges.status, 'review')).orderBy(desc(unitCharges.createdAt)).limit(200)
 
 /** 视频：记录上游任务 ID（创建成功后）。 */
 export async function attachJob(requestId: string, jobId: string) {

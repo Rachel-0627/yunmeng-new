@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { opsAccessState } from '@/lib/auth/ops'
 import { OpsNav } from '@/components/ops/ops-nav'
+import { navBadges, opsTodo } from '@/lib/db/queries/ops-todo'
 
 const NAV = [
   { href: '/ops-2f8a', label: '总览' },
@@ -49,6 +50,7 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
     )
   }
 
+  const badges = navBadges(await opsTodo())
   return (
     <div className="min-h-screen">
       <header className="border-b border-[var(--border)]">
@@ -58,7 +60,7 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
             ← 回控制台
           </Link>
         </div>
-        <OpsNav items={NAV} />
+        <OpsNav items={NAV} badges={badges} />
       </header>
       {children}
     </div>

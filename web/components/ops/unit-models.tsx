@@ -1,8 +1,8 @@
 'use client'
 import { useActionState } from 'react'
-import { configureUnit, toggleUnit, resolveUnitReview } from '@/app/actions/units'
+import Link from 'next/link'
+import { configureUnit, toggleUnit } from '@/app/actions/units'
 export type UnitRow = { id: string; modelId: string; name: string; kind: string; unit: string; prices: Record<string, string>; costs: Record<string, string> | null; upstream: { provider: string; origin: string; upstreamModel: string; credentialRef: string } | null; status: string; version: number; note: string; gatewayOpen: boolean }
-export type ReviewRow = { requestId: string; modelId: string; units: number; held: string; reason: string; createdAt: string }
 const UNIT: Record<string, string> = { image: '张', second: '秒', request: '条', kchar: '千字符' }
 function Model({ m, grants }: { m: UnitRow; grants: string[] }) {
   const [saved, save, saving] = useActionState(configureUnit, undefined)
@@ -26,16 +26,9 @@ function Model({ m, grants }: { m: UnitRow; grants: string[] }) {
     {toggled && <p role="status" className={toggled.ok ? 'text-green-700' : 'text-red-700'}>{toggled.message}</p>}
   </details>
 }
-function Review({ r }: { r: ReviewRow }) {
-  const [state, act, pending] = useActionState(resolveUnitReview, undefined)
-  return <tr className="border-t border-border"><td>{r.createdAt}</td><td>{r.modelId}</td><td>{r.units}</td><td>¥{r.held}</td><td>{r.reason}</td>
-    <td><form action={act} className="flex gap-2"><input type="hidden" name="requestId" value={r.requestId} /><input name="units" type="number" min={0} max={r.units} defaultValue={r.units} className="w-16 rounded border p-1" /><button disabled={pending} className="underline">按此数量结算（0=退款）</button></form>{state && <span role="status">{state.message}</span>}</td></tr>
-}
-export function UnitModels({ models, grants, reviews }: { models: UnitRow[]; grants: string[]; reviews: ReviewRow[] }) {
+export function UnitModels({ models, grants, waiting }: { models: UnitRow[]; grants: string[]; /** 待核对的扣款笔数，在「异常对账」页处理 */ waiting: number }) {
   return <div className="space-y-6">
-    {reviews.length > 0 && <section><h2 className="font-semibold">待核对扣款（{reviews.length}）</h2>
-      <p className="text-sm text-muted">上游超时或响应异常时扣款暂时保留。请到上游后台核对实际生成数量后结算，未生成则填 0 退款。</p>
-      <table className="w-full text-sm"><thead><tr className="text-left"><th>时间</th><th>模型</th><th>预扣数量</th><th>预扣金额</th><th>原因</th><th></th></tr></thead><tbody>{reviews.map(r => <Review key={r.requestId} r={r} />)}</tbody></table></section>}
+    {waiting > 0 && <p className="rounded border border-red-500/40 bg-red-500/[0.04] p-3 text-sm">有 {waiting} 笔扣款待核对，请到 <Link href="/ops-2f8a/reviews#units" className="underline">异常对账</Link> 处理。</p>}
     <section className="space-y-3">{models.length ? models.map(m => <Model key={m.id} m={m} grants={grants} />) : <p className="text-muted">还没有按次计价模型。在「人民币定价」导入价目表后，按张/按秒计价的模型会出现在这里。</p>}</section>
   </div>
 }

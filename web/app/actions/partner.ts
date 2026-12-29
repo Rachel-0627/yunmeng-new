@@ -60,11 +60,15 @@ export async function reviewPartner(_p: PartnerState, form: FormData): Promise<P
     if (kind === 'application') { await decideApplication(id.data, yes, note, user.id); message = yes ? '已通过，兑换码已显示在对方页面' : '已拒绝' }
     else if (kind === 'withdrawal') { await decideWithdrawal(id.data, yes, note, user.id); message = yes ? '已记为已打款' : '已驳回，金额退回对方余额' }
     else if (kind === 'referral') { const n = await reviewReferral(id.data, yes, user.id); message = yes ? '已确认正常' : '已判定作弊，取消 ' + n + ' 笔没发的佣金' }
-    else if (kind === 'tier') { await setTier(id.data, yes ? 'channel' : 'standard', user.id); message = '已改为' + MEMBER_LABEL[yes ? 'channel' : 'standard'] + '，之后的调用按新价格收费' }
+    else if (kind === 'tier') {
+      const tier = (['standard', 'agent', 'channel'] as const).find(t => t === text(form, 'decision'))
+      if (!tier) return { ok: false, message: '参数无效' }
+      await setTier(id.data, tier, user.id); message = '已改为' + MEMBER_LABEL[tier] + '，之后的调用按新价格收费'
+    }
     else if (kind === 'pause') { await setCommissionPaused(id.data, !yes, user.id); message = yes ? '已恢复发放' : '已暂停发放' }
     else return { ok: false, message: '参数无效' }
-    logger.info('会员与佣金审核', { kind, id: id.data, yes, by: user.id })
-    revalidatePath('/ops-2f8a/partners', 'layout')
+    logger.info('会员与佣金审核', { kind, id: id.data, decision: text(form, 'decision'), by: user.id })
+    revalidatePath('/ops-2f8a', 'layout')
     return { ok: true, message }
   } catch (e) { return fail(e) }
 }

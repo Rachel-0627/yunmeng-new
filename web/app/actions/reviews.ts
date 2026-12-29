@@ -20,6 +20,6 @@ export async function reviewRequest(_prev:ReviewState,form:FormData):Promise<Rev
     await reconcileRequest(id.data,proof,{kind:'settle',usage:{input:read('input'),output:read('output'),cacheRead:read('cacheRead'),cacheWrite:read('cacheWrite')}})
    }
   }
-  revalidatePath('/ops-2f8a/reviews');return {ok:true,message:'已记录处理结果'}
+  revalidatePath('/ops-2f8a','layout');return {ok:true,message:'已记录处理结果'}
  }catch(e){return {ok:false,message:e instanceof Error?e.message.slice(0,200):'处理失败，未确认结算'}}
 }

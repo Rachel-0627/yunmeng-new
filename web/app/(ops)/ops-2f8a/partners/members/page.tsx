@@ -4,7 +4,7 @@ import { PAGE, memberBoard } from '@/lib/db/queries/ops-partner'
 import { formatCny } from '@/lib/money'
 import { dateText } from '@/lib/partner/month'
 import { MEMBER_LABEL, type Tier } from '@/lib/pricing/tiers'
-import { PartnerReview } from '@/components/ops/partner-review'
+import { TierButtons } from '@/components/ops/partner-review'
 import { Pager, Person, Table, TierBadge, button, num, pageOf, query, small, td, tr } from '@/components/ops/ui'
 export const metadata = { title: 'ops · 会员', robots: { index: false, follow: false } }
 export const dynamic = 'force-dynamic'
@@ -25,11 +25,10 @@ export default async function Members({ searchParams }: { searchParams: Promise<
     <Table head={['用户', '等级', '谁邀请来的', '邀请了', '>本月消费', '操作']} empty="没有找到会员。">{rows.map(r => {
       const note = r.tier === 'standard' ? (r.applying ? '正在申请' + MEMBER_LABEL[r.applying as Tier] : r.invitedBy ? '受邀用户，不能自己申请升级' : null) : (r.since ? dateText(r.since) + ' 起，' : '') + (r.tier === 'channel' ? '按合作约定' : '长期有效')
       return <tr key={r.u.id} className={tr}><td className={td}><Person u={r.u} /></td><td className={td}><TierBadge tier={r.tier} />{note && <div className={small}>{note}</div>}</td><td className={td}>{r.inviter?.id ? <Person u={r.inviter} /> : '自己注册'}</td><td className={td + ' whitespace-nowrap'}>{r.tier === 'channel' && !r.invited ? <span className="text-[var(--muted)]">不参加邀请</span> : r.invited + ' 人'}</td><td className={td + ' ' + num}>{formatCny(Number(r.spent))}</td>
-        <td className={td}>{r.tier !== 'standard' ? <PartnerReview kind="tier" id={r.u.id} no="改回标准会员" confirmText={{ no: '改回后，对方之后的调用马上按标准会员价收费。确认？' }} /> : r.applying ? <Link href="/ops-2f8a/partners" className={button}>去审核</Link>
-          : <PartnerReview kind="tier" id={r.u.id} yes="设为企业合作" confirmText={{ yes: '设为企业合作后，对方之后的调用按企业合作价收费' + (r.invitedBy ? '，邀请人不再从这个人身上拿到新佣金' : '，也不再参加邀请返佣') + '。确认？' }} />}</td></tr>
+        <td className={td}>{r.applying && <Link href="/ops-2f8a/partners" className={button + ' mb-2'}>去审核申请</Link>}<TierButtons id={r.u.id} tier={r.tier} invited={!!r.invitedBy} /></td></tr>
     })}</Table>
     <Pager page={page} more={page * PAGE < shown} href={p => query(PATH, { q, tier: tier ?? undefined, page: String(p) })} />
     <div className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 text-[15px]"><h2 className="font-semibold">改等级会影响什么</h2><ul className="mt-3 list-disc space-y-2 pl-5">
-      <li>马上生效，只影响之后的调用，已经扣的钱不重算。</li><li>改回标准会员后，对方按标准会员价付费，邀请佣金比例也变低。已经产生的佣金照常结算。</li><li>把受邀用户设为企业合作后，邀请人不再从这个人身上拿到新佣金。</li></ul></div>
+      <li>马上生效，只影响之后的调用，已经扣的钱不重算。</li><li>改回标准会员后，对方按标准会员价付费，邀请佣金比例也变低。已经产生的佣金照常结算。</li><li>可以直接设为高级会员或企业合作，不用对方先申请；对方还没处理完的同级申请会自动结束。</li><li>把受邀用户设为高级会员或企业合作后，邀请人不再从这个人身上拿到新佣金。</li></ul></div>
   </>
 }

@@ -1,12 +1,12 @@
 /**
  * 会员升级（高级会员 agent、企业合作 channel）：没有邀请人的用户提交申请 → 管理员通过后生成兑换码（只有申请人本人能用，30 天有效）→ 本人兑换后生效。
- * 通过邀请注册的用户不能自己申请，也不能兑换；管理员可以把任何人直接设为企业合作。
+ * 通过邀请注册的用户不能自己申请，也不能兑换；管理员可以直接改任何人的等级。
  */
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '../db'
 import { users, tierApplications } from '../db/schema'
 import { generateCode, normalizeCode } from '../billing/redeem'
-import { MEMBER_LABEL, partnerEnabled } from '../pricing/tiers'
+import { MEMBER_LABEL, partnerEnabled, type Tier } from '../pricing/tiers'
 import { assertAdmin } from './admin'
 
 const CODE_DAYS = 30
@@ -66,14 +66,15 @@ export async function redeemTierCode(userId: string, input: string) {
     return tier
   })
 }
-/** 管理员直接改等级：取消升级（standard），或把大客户设为企业合作（channel）。只影响之后的请求。 */
-export async function setTier(userId: string, tier: 'standard' | 'channel', actorId: string) {
+/** 管理员直接改等级，不用对方申请。只影响之后的请求；已经被满足的申请（待审核或没兑换的）一起结束，免得再去审核或兑换。 */
+export async function setTier(userId: string, tier: Tier, actorId: string) {
   return db.transaction(async tx => {
     await assertAdmin(tx, actorId)
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('update')
     if (!user) throw new Error('账号不存在')
     if (user.priceTier === tier) throw new Error('对方已经是' + MEMBER_LABEL[tier])
     await tx.update(users).set({ priceTier: tier, tierSince: tier === 'standard' ? null : new Date(), updatedAt: new Date() }).where(eq(users.id, userId))
+    if (tier !== 'standard') await tx.update(tierApplications).set({ status: 'redeemed', note: '管理员直接设为' + MEMBER_LABEL[tier], actorId, decidedAt: new Date(), redeemedAt: new Date() }).where(and(eq(tierApplications.userId, userId), inArray(tierApplications.status, ['pending', 'approved']), tier === 'agent' ? eq(tierApplications.tier, 'agent') : undefined))
   })
 }
 /** 暂停或恢复给某个邀请人发放佣金；佣金照常记账。 */

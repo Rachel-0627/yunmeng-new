@@ -215,6 +215,13 @@ async function main() {
     await assert.rejects(() => A.setTier(s1.id, 'standard', a.id), /未授权/); await A.setTier(s1.id, 'standard', admin.id); await assert.rejects(() => A.setTier(s1.id, 'standard', admin.id), /已经是/)
     await A.setTier(c.id, 'channel', admin.id); const [cNow] = await db.select().from(S.users).where(eq(S.users.id, c.id)); assert.equal(cNow.priceTier, 'channel'); assert.ok(cNow.tierSince); await A.setTier(c.id, 'standard', admin.id) // 受邀用户也能由管理员设
 
+    // 直接设为高级会员：不用申请；同级申请一起结束，企业合作的申请留着
+    await A.setTier(c.id, 'agent', admin.id); assert.equal((await db.select().from(S.users).where(eq(S.users.id, c.id)))[0].priceTier, 'agent'); await assert.rejects(() => A.setTier(c.id, 'agent', admin.id), /已经是/); await A.setTier(c.id, 'standard', admin.id)
+    const s9 = await mk('s9'), appOf = async () => (await A.latestApplication(s9.id))!.status
+    await A.submitApplication(s9.id, { ...apply, tier: 'agent' }); await A.setTier(s9.id, 'agent', admin.id); assert.equal(await appOf(), 'redeemed')
+    await A.submitApplication(s9.id, { ...apply, tier: 'channel' }); await A.setTier(s9.id, 'standard', admin.id); await A.setTier(s9.id, 'agent', admin.id); assert.equal(await appOf(), 'pending')
+    await A.setTier(s9.id, 'channel', admin.id); assert.equal(await appOf(), 'redeemed'); await A.setTier(s9.id, 'standard', admin.id)
+
     // ── 邀请码 ──
     const [ic, ic2] = await Promise.all([I.ensureInviteCode(a), I.ensureInviteCode(a)]); assert.equal(ic, ic2)
     assert.equal((await I.findInviter(ic.toLowerCase()))!.id, a.id); assert.equal(await I.findInviter('zzzzzzzz'), null); assert.equal(await I.findInviter(await I.ensureInviteCode(channel)), null)
