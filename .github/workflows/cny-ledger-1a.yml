@@ -104,6 +104,8 @@ jobs:
         run: npm exec -- tsx ops/verify-ops-users-db.ts
       - name: 运营后台总览
         run: npm exec -- tsx --conditions=react-server ops/verify-ops-overview-db.ts
+      - name: 后台线路和卡密汇总
+        run: npm exec -- tsx --conditions=react-server ops/verify-ops-lines-db.ts
       - name: Legacy user, key and balance migration
         run: npm exec -- tsx ops/verify-legacy-db.ts
       - name: new-api user and balance migration

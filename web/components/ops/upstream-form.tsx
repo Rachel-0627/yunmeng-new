@@ -14,7 +14,7 @@ export type UpstreamView = {
   authStyle: string
   note: string
   sortOrder: number
-  /** 挂在这个上游上的产品线 */
+  /** 挂在这个上游上的产品分组 */
   groups: { id: string; displayName: string; keyFilled: boolean }[]
 }
 
@@ -31,7 +31,7 @@ export function UpstreamForm({ view, isNew = false }: { view?: UpstreamView; isN
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-semibold">{isNew ? '新增上游' : v?.displayName}</h3>
         {!isNew && v && (
-          <span className="font-mono text-[12px] text-[var(--muted)]">{v.groups.length} 条产品线在用</span>
+          <span className="font-mono text-[12px] text-[var(--muted)]">{v.groups.length} 条产品分组在用</span>
         )}
       </div>
 

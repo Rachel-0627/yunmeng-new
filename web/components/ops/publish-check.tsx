@@ -11,7 +11,7 @@ export function PublishCheck({id,version,model,groups}:{id:string;version:number
  <label className="text-xs">上游分组<input name="upstreamGroup" required className="block w-full border rounded p-1"/></label>
  <label className="text-xs">上游模型 ID<input name="upstreamModel" defaultValue={model} required className="block w-full border rounded p-1"/></label>
  <label className="text-xs">渠道 ID<input name="channelId" type="number" min={1} required className="block w-full border rounded p-1"/></label>
- {([['input','输入成本'],['output','输出成本'],['cacheRead','缓存读成本'],['cacheWrite','缓存写成本']] as const).map(([k,label])=><label key={k} className="text-xs">{label}（元/M）<input name={k} required={k==='input'||k==='output'} inputMode="decimal" className="block w-full border rounded p-1"/></label>)}
+ {([['input','输入成本'],['output','输出成本'],['cacheRead','缓存读成本'],['cacheWrite','缓存写成本']] as const).map(([k,label])=><label key={k} className="text-xs">{label}（元 / 百万 Token）<input name={k} required={k==='input'||k==='output'} inputMode="decimal" className="block w-full border rounded p-1"/></label>)}
  <label className="text-xs sm:col-span-2">成本来源说明（模拟数据）<input name="evidence" required minLength={5} maxLength={500} className="block w-full border rounded p-1"/></label>
  <button disabled={busy||version<1} className="border rounded p-1">执行预检</button>
  </form>

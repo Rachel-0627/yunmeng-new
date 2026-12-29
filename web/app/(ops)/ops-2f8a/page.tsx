@@ -3,11 +3,12 @@ import { hasOpsAccess } from '@/lib/auth/ops'
 import { fundSafety, business, userStats, orderStats } from '@/lib/db/queries/ops'
 import { opsTodo, type OpsTodo } from '@/lib/db/queries/ops-todo'
 
-export const metadata = { title: 'ops', robots: { index: false, follow: false } }
+export const metadata = { title: '总览 · 运营后台' }
 export const dynamic = 'force-dynamic'
 
 import { formatCny } from '@/lib/money'
 const money = formatCny
+const ORDER_LABEL: Record<string, string> = { pending: '等付款', paid: '已付款', expired: '已过期', failed: '失败', refunded: '已退款' }
 
 function Card({ label, value, hint, warn }: { label: string; value: string; hint?: string; warn?: boolean }) {
   return (
@@ -15,16 +16,6 @@ function Card({ label, value, hint, warn }: { label: string; value: string; hint
       <div className="text-xs tracking-wide text-[var(--muted)]">{label}</div>
       <div className={`mt-2 font-mono text-2xl font-semibold ${warn ? 'text-red-500' : ''}`}>{value}</div>
       {hint && <div className="mt-2 text-xs leading-5 text-[var(--muted)]">{hint}</div>}
-    </div>
-  )
-}
-
-function Pending({ what, why }: { what: string; why: string }) {
-  return (
-    <div className="rounded-lg border border-dashed border-[var(--border)] p-5">
-      <div className="text-xs tracking-wide text-[var(--muted)]">{what}</div>
-      <div className="mt-2 font-mono text-2xl font-semibold text-[var(--muted)]">—</div>
-      <div className="mt-2 text-xs leading-5 text-[var(--muted)]">{why}</div>
     </div>
   )
 }
@@ -65,7 +56,7 @@ export default async function Ops() {
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-10">
-      <h1 className="text-xl font-semibold">经营总览</h1>
+      <h1 className="text-2xl font-semibold">总览</h1>
       <Todo todo={todo} />
 
       <h2 className="mt-8 text-lg font-semibold">💰 资金安全</h2>
@@ -110,7 +101,7 @@ export default async function Ops() {
             <tbody>
               {orders.map((o) => (
                 <tr key={o.status} className="border-t border-[var(--border)]">
-                  <td className="px-4 py-3 font-mono text-xs">{o.status}</td>
+                  <td className="px-4 py-3">{ORDER_LABEL[o.status] ?? o.status}</td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums">{o.count}</td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums">¥{(o.fen / 100).toFixed(2)}</td>
                 </tr>
@@ -119,13 +110,6 @@ export default async function Ops() {
           </table>
         </div>
       )}
-
-      <h2 className="mt-10 text-lg font-semibold">⏳ 还没接上的</h2>
-      <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        <Pending what="📦 上游备货天数" why="需要 new-api 接上真实上游后,才能读到上游余额和日均消耗" />
-        <Pending what="🔌 渠道健康" why="需要 ops/channel-health 探测脚本 + VPS 上的 new-api 渠道配置" />
-        <Pending what="⚠️ 拒付率" why="需要支付商接通并产生真实交易后才有数据" />
-      </div>
     </div>
   )
 }

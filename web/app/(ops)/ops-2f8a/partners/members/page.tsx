@@ -6,7 +6,7 @@ import { dateText } from '@/lib/partner/month'
 import { MEMBER_LABEL, type Tier } from '@/lib/pricing/tiers'
 import { TierButtons } from '@/components/ops/partner-review'
 import { Pager, Person, Table, TierBadge, button, num, pageOf, query, small, td, tr } from '@/components/ops/ui'
-export const metadata = { title: 'ops · 会员', robots: { index: false, follow: false } }
+export const metadata = { title: '会员' }
 export const dynamic = 'force-dynamic'
 const PATH = '/ops-2f8a/partners/members', TIERS = Object.keys(MEMBER_LABEL) as Tier[]
 

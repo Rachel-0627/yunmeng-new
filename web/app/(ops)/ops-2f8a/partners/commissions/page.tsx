@@ -7,7 +7,7 @@ import { HOLD_TEXT, NO_COMMISSION } from '@/lib/partner/labels'
 import { dateText, nextPayDate, shortMonth } from '@/lib/partner/month'
 import { MEMBER_LABEL, type Tier } from '@/lib/pricing/tiers'
 import { Pager, Person, State, Table, button, fmtTime, num, pageOf, query, small, td } from '@/components/ops/ui'
-export const metadata = { title: 'ops · 佣金明细', robots: { index: false, follow: false } }
+export const metadata = { title: '佣金明细' }
 export const dynamic = 'force-dynamic'
 const PATH = '/ops-2f8a/partners/commissions'
 type Row = Awaited<ReturnType<typeof commissionBoard>>['rows'][number]

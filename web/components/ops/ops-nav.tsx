@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 export type OpsLink = { href: string; label: string; badge?: number }
 const Badge = ({ n }: { n?: number }) => n ? <span aria-label={n + ' 件待处理'} className="rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white">{n > 99 ? '99+' : n}</span> : null
-/** 后台顶部菜单，标出当前页和待处理的件数。换页面、切回这个标签页时重新取件数。 */
-export function OpsNav({ items, badges }: { items: OpsLink[]; badges: Record<string, number> }) {
+/** 后台顶部菜单，按用途分组，标出当前页和待处理的件数。换页面、切回这个标签页时重新取件数。 */
+export function OpsNav({ groups, badges }: { groups: { title?: string; items: OpsLink[] }[]; badges: Record<string, number> }) {
   const path = usePathname(), first = useRef(true)
   const [fresh, setFresh] = useState<{ base: typeof badges; now: typeof badges } | null>(null)
   const shown = fresh?.base === badges ? fresh.now : badges // 服务端给了新数字就用新的
@@ -16,10 +16,13 @@ export function OpsNav({ items, badges }: { items: OpsLink[]; badges: Record<str
     document.addEventListener('visibilitychange', load)
     return () => { on = false; document.removeEventListener('visibilitychange', load) }
   }, [path, badges])
-  return <nav className="mx-auto flex max-w-6xl flex-wrap gap-x-6 px-5">{items.map(n => {
-    const on = n.href === '/ops-2f8a' ? path === n.href : path.startsWith(n.href)
-    return <Link key={n.href} href={n.href} aria-current={on ? 'page' : undefined} className={'-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 ' + (on ? 'border-[var(--accent)] font-semibold text-[var(--accent)]' : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--fg)]')}>{n.label}<Badge n={shown[n.href]} /></Link>
-  })}</nav>
+  return <nav aria-label="后台菜单" className="mx-auto flex max-w-6xl flex-wrap gap-x-9 px-5">{groups.map((g, i) => <div key={i} role="group" aria-label={g.title} className="flex flex-col justify-end pt-1">
+    {g.title && <span aria-hidden className="text-xs text-[var(--muted)]">{g.title}</span>}
+    <div className="flex flex-wrap gap-x-5">{g.items.map(n => {
+      const on = n.href === '/ops-2f8a' ? path === n.href : path.startsWith(n.href)
+      return <Link key={n.href} href={n.href} aria-current={on ? 'page' : undefined} className={'-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 py-2 ' + (on ? 'border-[var(--accent)] font-semibold text-[var(--accent)]' : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--fg)]')}>{n.label}<Badge n={shown[n.href]} /></Link>
+    })}</div>
+  </div>)}</nav>
 }
 /** 「会员与佣金」的五个标签页。 */
 export function OpsTabs({ items }: { items: OpsLink[] }) {

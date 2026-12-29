@@ -12,16 +12,13 @@ export type GroupView = {
   id: string
   displayName: string
   blurb: string
-  ratio: number
   status: string
   protocol: string
   secretSlot: string
   sortOrder: number
   upstreamId: string
-  /** 这条线的 key 填了没 —— 在密钥配置页填,不在本页 */
-  keyFilled: boolean
-  modelCount: number
-  keyCount: number
+  /** 导入时就归在这个分组的模型数，删除前要看 */
+  imported: number
 }
 
 const input = 'rounded-md border border-[var(--border)] bg-transparent px-3 py-2 text-[14px]'
@@ -37,23 +34,13 @@ export function GroupForm({
 }) {
   const [state, action, pending] = useActionState<GroupState, FormData>(saveGroup, undefined)
   const [delState, delAction, deleting] = useActionState<GroupState, FormData>(deleteGroup, undefined)
-  const msg = state ?? delState
   const v = view
 
   return (
-    <form action={action} className="rounded-lg border border-[var(--border)] p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-semibold">{isNew ? '新建分组' : v?.displayName}</h3>
-        {!isNew && v && (
-          <span className="font-mono text-[12px] text-[var(--muted)]">
-            {v.keyFilled ? '🟢 key 已填' : '🟡 key 未填'} · {v.modelCount} 个模型 · {v.keyCount} 把用户 key
-          </span>
-        )}
-      </div>
-
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+    <form action={action}>
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1">
-          <span className="text-[12px] text-[var(--muted)]">标识(建后不可改)</span>
+          <span className="text-[12px] text-[var(--muted)]">标识（建好后不能改）</span>
           <input
             name="groupId"
             defaultValue={v?.id}
@@ -65,7 +52,7 @@ export function GroupForm({
         </label>
 
         <label className="flex flex-col gap-1">
-          <span className="text-[12px] text-[var(--muted)]">显示名(用户看到的)</span>
+          <span className="text-[12px] text-[var(--muted)]">显示名（客户看到的）</span>
           <input name="displayName" defaultValue={v?.displayName} required placeholder="GLM" className={input} />
         </label>
 
@@ -79,65 +66,38 @@ export function GroupForm({
           />
         </label>
 
-        <p className="text-xs text-muted">状态：{v?.status === 'live' ? '在售' : '待验证'}</p>
-
         <label className="flex flex-col gap-1">
-          <span className="text-[12px] text-[var(--muted)]">从哪家进货</span>
-          <select name="upstreamId" defaultValue={v?.upstreamId ?? ''} className={input}>
-            <option value="">待分配</option>
-            {upstreams.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-[12px] text-[var(--muted)]">转发协议{v?.status === 'live' && '（在售分组不能改）'}</span>
+          <span className="text-[12px] text-[var(--muted)]">接口格式{v?.status === 'live' && '（在售分组不能改）'}</span>
           {v?.status === 'live' && <input type="hidden" name="protocol" value={v.protocol} />}
           <select name={v?.status === 'live' ? undefined : 'protocol'} disabled={v?.status === 'live'} defaultValue={v?.protocol ?? 'anthropic'} className={input}>
-            <option value="anthropic">Anthropic 格式(Claude 系)</option>
-            <option value="openai">OpenAI 格式(GPT / 国产模型多数)</option>
+            <option value="anthropic">Anthropic 格式（Claude）</option>
+            <option value="openai">OpenAI 格式（GPT 和多数国产模型）</option>
           </select>
         </label>
 
         <label className="flex flex-col gap-1">
-          <span className="text-[12px] text-[var(--muted)]">显示顺序(小的在前)</span>
+          <span className="text-[12px] text-[var(--muted)]">显示顺序（小的在前）</span>
           <input name="sortOrder" type="number" min={0} defaultValue={v?.sortOrder ?? 50} className={`${input} font-mono`} />
         </label>
 
-        <label className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-[12px] text-[var(--muted)]">
-            这条线的 key 存在哪个位置 —— <strong>这里填的是位置名,不是 key 本身</strong>
-          </span>
-          <input
-            name="secretSlot"
-            defaultValue={v?.secretSlot}
-            placeholder="留空自动生成,一般不用改"
-            className={`${input} font-mono`}
-          />
-          {!isNew && (
-            <span className="text-[12px] text-[var(--muted)]">
-              {v?.keyFilled ? (
-                <>
-                  <span className="text-emerald-600">✅ 这把 key 已经填好了</span> ——{' '}
-                  <a href="/ops-2f8a/credentials" className="underline underline-offset-2">
-                    去密钥配置页改
-                  </a>
-                </>
-              ) : (
-                <>
-                  <span className="text-amber-700">⚠️ 这把 key 还没填</span> —— 真正的 key 要在{' '}
-                  <a href="/ops-2f8a/credentials" className="underline underline-offset-2">
-                    密钥配置页
-                  </a>{' '}
-                  填,不是这里
-                </>
-              )}
-            </span>
-          )}
-        </label>
+        <details className="text-[14px] sm:col-span-2">
+          <summary className="cursor-pointer text-[var(--muted)]">旧设置（一般不用管）</summary>
+          <p className="mt-2 text-[13px] leading-6 text-[var(--muted)]">这两项是旧线路留下的，只给「上游与密钥」页的测试工具用。客户的请求走「路由绑定」里填的上游和密钥，改这里不影响客户。</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-[12px] text-[var(--muted)]">测试用的上游</span>
+              <select name="upstreamId" defaultValue={v?.upstreamId ?? ''} className={input}>
+                <option value="">待分配</option>
+                {upstreams.map((u) => <option key={u.id} value={u.id}>{u.displayName}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[12px] text-[var(--muted)]">测试用的密钥存在哪个位置（填位置名，不要填密钥本身）</span>
+              <input name="secretSlot" defaultValue={v?.secretSlot} placeholder="留空自动生成" className={`${input} font-mono`} />
+            </label>
+          </div>
+          <a href="/ops-2f8a/credentials" className="mt-3 inline-block underline underline-offset-2">打开「上游与密钥」</a>
+        </details>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -148,7 +108,7 @@ export function GroupForm({
         >
           {pending ? '保存中…' : isNew ? '创建' : '保存'}
         </button>
-        {msg && <span className={`text-[13px] ${msg.ok ? 'text-emerald-600' : 'text-red-600'}`}>{msg.message}</span>}
+{[state, delState].map((m, i) => m && <span key={i} role="status" className={`text-[13px] ${m.ok ? 'text-emerald-600' : 'text-red-600'}`}>{m.message}</span>)}
       </div>
 
       {!isNew && v && (
@@ -162,6 +122,7 @@ export function GroupForm({
           >
             删除这个分组
           </button>
+          {v.imported > 0 && <span className="ml-3 text-[13px] text-[var(--muted)]">有 {v.imported} 个模型归在这个分组，不能删</span>}
         </div>
       )}
     </form>

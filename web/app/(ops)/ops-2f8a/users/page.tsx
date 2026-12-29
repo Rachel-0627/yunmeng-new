@@ -3,15 +3,15 @@ import { countUsersForOps, listUsersForOps, OPS_USERS_PAGE_SIZE } from '@/lib/db
 import { getCurrentUser } from '@/lib/auth'
 import Link from 'next/link'
 import { formatMemberNo } from '@/lib/auth/member-no'
+import { dateText } from '@/lib/partner/month'
 import { TierBadge } from '@/components/ops/ui'
 import { UserActions } from '@/components/ops/user-actions'
 
-export const metadata = { title: 'ops · users', robots: { index: false, follow: false } }
+export const metadata = { title: '用户' }
 export const dynamic = 'force-dynamic'
 
 import { formatCny } from '@/lib/money'
 const usd = formatCny
-const date = (d: Date) => new Date(d).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 
 export default async function OpsUsers({ searchParams }: { searchParams: Promise<{ page?: string; q?: string }> }) {
   if (!(await hasOpsAccess())) return null
@@ -27,7 +27,7 @@ export default async function OpsUsers({ searchParams }: { searchParams: Promise
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-10">
-      <h1 className="text-xl font-semibold">用户</h1>
+      <h1 className="text-2xl font-semibold">用户</h1>
       <p className="mt-2 text-[var(--muted)]">
         {q ? `找到 ${total} 个账号` : `共 ${total} 个账号`}
         {test > 0 && <span> · 其中 {test} 个是测试账号（<code className="font-mono text-xs">*@test.local</code>）</span>}
@@ -49,7 +49,7 @@ export default async function OpsUsers({ searchParams }: { searchParams: Promise
               <th className="px-4 py-3 text-right font-medium">余额</th>
               <th className="px-4 py-3 text-right font-medium">充值/发放</th>
               <th className="px-4 py-3 text-right font-medium">已消费</th>
-              <th className="px-4 py-3 text-right font-medium">Key</th>
+              <th className="px-4 py-3 text-right font-medium">密钥</th>
               <th className="px-4 py-3 text-right font-medium">请求</th>
               <th className="px-4 py-3 text-right font-medium">最后活跃</th>
               <th className="px-4 py-3 text-right font-medium">注册</th>
@@ -81,10 +81,10 @@ export default async function OpsUsers({ searchParams }: { searchParams: Promise
                 <td className="px-4 py-3 text-right font-mono tabular-nums">{usd(u.spentMicroCny)}</td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">{u.keyCount}</td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums text-[var(--muted)]">{u.requests}</td>
-                <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--muted)]">
-                  {u.lastUsedAt ? date(u.lastUsedAt) : '从未'}
+                <td className="px-4 py-3 whitespace-nowrap text-right text-sm tabular-nums text-[var(--muted)]">
+                  {u.lastUsedAt ? dateText(u.lastUsedAt) : '从未'}
                 </td>
-                <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--muted)]">{date(u.createdAt)}</td>
+                <td className="px-4 py-3 whitespace-nowrap text-right text-sm tabular-nums text-[var(--muted)]">{dateText(u.createdAt)}</td>
                 <td className="px-4 py-3">
                   <UserActions userId={u.id} name={u.email} status={u.status} isSelf={me?.id === u.id} />
                 </td>
@@ -105,7 +105,7 @@ export default async function OpsUsers({ searchParams }: { searchParams: Promise
 
       <p className="mt-3 text-xs leading-5 text-[var(--muted)]">
         「充值/发放」是所有正向流水之和（用户付费 + 你手动发的）。余额 = 全部流水求和，没有余额字段。
-        点账号进详情页看按模型用量、流水和 key。手动发放记为 <code className="font-mono">adjustment</code> 类型，和用户真实付费的 <code className="font-mono">topup</code> 分开，对账时能区分。
+        点账号进详情页看按模型用量、流水和密钥。手动发放在流水里写作「手动调整」，和客户付钱的「用户充值」分开。「请求」只算按 Token 的，不含图片、视频和音频。
       </p>
     </div>
   )

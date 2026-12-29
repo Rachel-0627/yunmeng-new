@@ -4,9 +4,11 @@ import { hasOpsAccess } from '@/lib/auth/ops'
 import { unitModels, unitCharges } from '@/lib/db/schema-unit'
 import { egressGrants } from '@/lib/gateway/egress'
 import { LIVE_KINDS } from '@/lib/billing/unit'
+import { PageHead, page } from '@/components/ops/ui'
 import { UnitModels } from '@/components/ops/unit-models'
 import { reconcileVideoJobs } from '@/lib/gateway/videos'
 import { reconcileAudioJobs } from '@/lib/gateway/audio'
+export const metadata = { title: '按张/按秒' }
 export const dynamic = 'force-dynamic'
 export default async function Units() {
   if (!(await hasOpsAccess())) return null
@@ -16,9 +18,8 @@ export default async function Units() {
     db.select().from(unitModels).orderBy(unitModels.kind, unitModels.modelId),
     db.$count(unitCharges, eq(unitCharges.status, 'review')),
   ])
-  return <main className="mx-auto max-w-5xl p-6 space-y-5">
-    <h1 className="text-2xl font-semibold">按张 / 按秒计价</h1>
-    <p className="text-sm text-muted">生图、视频、音频等非 Token 模型。价格来自价目表导入（改价自动回到草稿）；这里配置上游、填写成本（每个规格毛利至少 5%）后即可上线。用户调用时先按数量预扣，按实际生成数量结算，少出退差，上游明确失败全额退款。生图接口 /v1/images/generations；生视频接口 /v1/videos（OpenAI Videos / Sora 2 格式，异步任务，完成后按实际秒数结算）；音频接口 /v1/audio/generations（异步任务，按秒或按千字符，提交时按上限预扣）。</p>
+  return <main className={page + ' space-y-6'}>
+    <PageHead title="按张/按秒">图片、视频、音频模型。价格来自导入的价格表；在这里填上游和成本，每个规格毛利至少 5% 才能上线。客户调用时先按数量预扣，按实际生成的数量结算，多扣的退回，上游明确失败就全额退款。</PageHead>
     <UnitModels grants={egressGrants().filter(g => g.protocol === 'openai').map(g => g.provider + ' ' + g.origin)}
       models={rows.map(m => ({ id: m.id, modelId: m.modelId, name: m.displayName, kind: m.kind, unit: m.unit, prices: m.prices, costs: m.costs ?? null, upstream: m.upstream ?? null, status: m.status, version: m.version, note: m.note, gatewayOpen: LIVE_KINDS.has(m.kind) }))}
       waiting={waiting} />

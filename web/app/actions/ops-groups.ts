@@ -46,7 +46,7 @@ function refresh() {
   invalidateGroupCache()
   invalidateModelCache()
   invalidateSecretCache()   // 槽位名单是从分组推出来的,也要清
-  for (const p of ['/ops-2f8a/groups', '/ops-2f8a/pricing', '/ops-2f8a/credentials', '/pricing', '/dashboard/keys']) {
+  for (const p of ['/ops-2f8a/groups', '/ops-2f8a/routes', '/ops-2f8a/credentials', '/pricing', '/dashboard/keys']) {
     revalidatePath(p)
   }
 }
@@ -86,7 +86,7 @@ export async function saveGroup(_prev: GroupState, form: FormData): Promise<Grou
     ok: true,
     message: !saved.created
       ? saved.status === 'live' ? '已保存，分组仍在售。' : '已保存，分组仍待验证。'
-      : `分组「${d.displayName}」已创建。接下来去密钥配置页填 ${secretSlot},再去模型目录给它加模型。`,
+      : `分组「${d.displayName}」已创建。接下来到「路由绑定」给它配置模型和上游，审批上线后自动变成在售。`,
   }
 }
 

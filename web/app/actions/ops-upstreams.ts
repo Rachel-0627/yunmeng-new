@@ -64,7 +64,7 @@ export async function saveUpstream(_prev: UpstreamState, form: FormData): Promis
     ok: true,
     message: existed
       ? '已保存,立刻生效。'
-      : `上游「${d.displayName}」已创建。去分组管理把产品线挂到它上面,再回来填 key。`,
+      : `上游「${d.displayName}」已创建。去「产品分组」把产品分组挂到它上面,再回来填 key。`,
   }
 }
 
@@ -81,7 +81,7 @@ export async function deleteUpstream(_prev: UpstreamState, form: FormData): Prom
   if (using.length > 0) {
     return {
       ok: false,
-      message: `不能删:还有 ${using.length} 条产品线挂在上面(${using.map((u) => u.g).join('、')})。先把它们改挂到别的上游。`,
+      message: `不能删:还有 ${using.length} 条产品分组挂在上面(${using.map((u) => u.g).join('、')})。先把它们改挂到别的上游。`,
     }
   }
 

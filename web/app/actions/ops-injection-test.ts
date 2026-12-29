@@ -1,6 +1,6 @@
 'use server'
 /**
- * Prompt 注入验证 —— 一条产品线能不能开卖的**硬门槛**。
+ * Prompt 注入验证 —— 一条产品分组能不能开卖的**硬门槛**。
  *
  * 为什么必须测:Claude 那条线就栽在这上面。上游是逆向订阅额度而不是官方 API
  * 时,会往请求里塞一段自己的 system prompt,把用户的 system 完全覆盖。
@@ -34,7 +34,7 @@ async function routeForSlot(keySlot: string) {
   const g = (await getGroups()).find((x) => x.secretSlot === keySlot)
   if (g?.upstreamId) {
     const u = await getUpstream(g.upstreamId)
-    // via 里带上**用的哪条产品线的 key** —— 只说上游名的话,表单重置后
+    // via 里带上**用的哪条产品分组的 key** —— 只说上游名的话,表单重置后
     // 根本回溯不了刚才到底用的哪把
     if (u) return { baseUrl: u.baseUrl, style: u.authStyle as AuthStyle, via: `${u.displayName} · ${g.displayName} 组 key` }
   }
@@ -61,7 +61,7 @@ export async function runInjectionTest(_prev: InjectionState, form: FormData): P
   if (model.length > 100 || /\s/.test(model)) return { ok: false, message: '模型名不合法。' }
 
   const route = await routeForSlot(keySlot)
-  if (!route) return { ok: false, message: '这把 key 所属的产品线还没挂上游。' }
+  if (!route) return { ok: false, message: '这把 key 所属的产品分组还没挂上游。' }
   const key = await getSecret(keySlot)
   if (!key) return { ok: false, message: `「${keySlot}」还没填值。` }
 

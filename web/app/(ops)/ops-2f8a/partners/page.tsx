@@ -4,7 +4,7 @@ import { formatCny } from '@/lib/money'
 import { METHOD_LABEL } from '@/lib/partner/withdraw'
 import { PartnerReview } from '@/components/ops/partner-review'
 import { Person, Section, State, Table, TierBadge, fmtTime, num, small, td, tr } from '@/components/ops/ui'
-export const metadata = { title: 'ops · 待处理', robots: { index: false, follow: false } }
+export const metadata = { title: '待处理' }
 export const dynamic = 'force-dynamic'
 
 export default async function Todo() {

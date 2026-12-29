@@ -6,7 +6,7 @@ import { formatCny } from '@/lib/money'
 import { shortMonth } from '@/lib/partner/month'
 import { RefundForm } from '@/components/ops/refund-form'
 import { Person, Section, Table, button, fmtTime, num, query, small, td, tr } from '@/components/ops/ui'
-export const metadata = { title: 'ops · 补退记录', robots: { index: false, follow: false } }
+export const metadata = { title: '补退记录' }
 export const dynamic = 'force-dynamic'
 const PATH = '/ops-2f8a/partners/refunds'
 

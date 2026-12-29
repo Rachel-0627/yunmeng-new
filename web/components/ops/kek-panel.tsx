@@ -93,7 +93,7 @@ export function KekPanel({ status }: { status: KekStatus }) {
 
       {status.staleCount === 0 && status.hasOld && (
         <p className="mt-3 text-[13px] text-emerald-600">
-          ✅ 全部已用新钥匙加密 —— 现在可以去 Vercel 删掉 <code className="font-mono">SECRETS_KEK_OLD</code> 了。
+          ✅ 全部已用新钥匙加密 —— 现在可以从服务器的 .env 里删掉 <code className="font-mono">SECRETS_KEK_OLD</code> 了。
         </p>
       )}
 
@@ -101,7 +101,7 @@ export function KekPanel({ status }: { status: KekStatus }) {
         <div className="mt-5 border-t border-[var(--border)] pt-5">
           <h4 className="font-semibold">轮换加密密钥</h4>
           <p className="mt-2 text-[13px] leading-6 text-[var(--muted)]">
-            只在你怀疑 Vercel 环境变量泄露时才需要做。正常运营几年都碰不到一次。
+            只在你怀疑服务器环境变量泄露时才需要做。正常运营几年都碰不到一次。
             <br />
             轮换**不需要重填任何 key** —— 旧密文会被自动解开再用新钥匙加密。
           </p>
@@ -128,17 +128,16 @@ export function KekPanel({ status }: { status: KekStatus }) {
                   <Row name="SECRETS_KEK" value={newKek} />
                   <p className="text-[12px] text-amber-700">
                     ⚠️ 这个值离开本页就再也看不到了。同时把<strong>当前</strong>那把的值复制到{' '}
-                    <code className="font-mono">SECRETS_KEK_OLD</code>(去 Vercel 变量里取)。
+                    <code className="font-mono">SECRETS_KEK_OLD</code>（从服务器的 .env 里取）。
                   </p>
                 </div>
               )}
             </li>
             <li>
-              <strong>第 2 步</strong> 去 Vercel → Settings → Environment Variables,
-              设好上面两个变量,然后 <strong>Redeploy</strong>。
+              <strong>第 2 步</strong> 在服务器的 .env 里设好上面两个变量，然后<strong>重启网站容器</strong>。
             </li>
             <li>
-              <strong>第 3 步</strong> 部署完回到本页刷新,点上方出现的
+              <strong>第 3 步</strong> 重启后回到本页刷新,点上方出现的
               「用新钥匙重新加密」按钮,然后删掉 <code className="font-mono">SECRETS_KEK_OLD</code>。
             </li>
           </ol>

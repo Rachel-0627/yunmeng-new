@@ -86,6 +86,14 @@ export async function voidBatch(batchId: string, actorId: string) {
 
 export async function batchSummaries() {
   return db.select({ id: redeemBatches.id, amount: redeemBatches.amountMicroCny, count: redeemBatches.count, note: redeemBatches.note, expiresAt: redeemBatches.expiresAt, createdAt: redeemBatches.createdAt,
-    redeemed: sql<number>`count(*) filter (where ${redeemCodes.status}='redeemed')::int`, voided: sql<number>`count(*) filter (where ${redeemCodes.status}='void')::int` })
+    redeemed: sql<number>`count(*) filter (where ${redeemCodes.status}='redeemed')::int`, voided: sql<number>`count(*) filter (where ${redeemCodes.status}='void')::int`, expired: sql<number>`count(*) filter (where ${redeemCodes.status}='unused' and ${redeemCodes.expiresAt} <= now())::int` })
     .from(redeemBatches).leftJoin(redeemCodes, eq(redeemCodes.batchId, redeemBatches.id)).groupBy(redeemBatches.id).orderBy(sql`${redeemBatches.createdAt} desc`).limit(200)
+}
+
+/** 全部卡密的汇总（不受列表条数限制）。没兑换但已过有效期的单独算，不会再有人兑换。 */
+export async function cardTotals() {
+  const kind = sql<string>`case when ${redeemCodes.status} = 'unused' and ${redeemCodes.expiresAt} <= now() then 'expired' else ${redeemCodes.status} end`
+  const rows = await db.select({ kind, n: sql<number>`count(*)::int`, micro: sql<string>`coalesce(sum(${redeemCodes.amountMicroCny}),0)` }).from(redeemCodes).groupBy(sql`1`)
+  const of = (k: string) => { const r = rows.find(x => x.kind === k); return { count: r?.n ?? 0, micro: Number(r?.micro ?? 0) } }
+  return { unused: of('unused'), redeemed: of('redeemed'), expired: of('expired'), void: of('void') }
 }

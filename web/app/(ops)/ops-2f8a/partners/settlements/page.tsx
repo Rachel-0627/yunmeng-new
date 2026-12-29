@@ -7,7 +7,7 @@ import { dateText, monthText, shortMonth } from '@/lib/partner/month'
 import { MEMBER_LABEL, type Tier } from '@/lib/pricing/tiers'
 import { PartnerReview } from '@/components/ops/partner-review'
 import { Person, Section, State, Table, button, num, query, small, td, tr } from '@/components/ops/ui'
-export const metadata = { title: 'ops · 每月结算', robots: { index: false, follow: false } }
+export const metadata = { title: '每月结算' }
 export const dynamic = 'force-dynamic'
 const minus = (n: number) => n > 0 ? '−' + formatCny(n) : '—'
 

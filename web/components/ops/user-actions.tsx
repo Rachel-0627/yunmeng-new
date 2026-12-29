@@ -55,7 +55,7 @@ export function UserActions({
             </button>
           </div>
           <p className="text-[11px] leading-4 text-[var(--muted)]">
-            会写进流水（类型 adjustment，带你的邮箱和原因），对账时可追溯。
+            会写进流水（写作「手动调整」，带你的邮箱和原因），对账时可追溯。
           </p>
         </form>
       )}

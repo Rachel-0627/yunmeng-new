@@ -42,7 +42,7 @@ async function routeForSlot(
   const g = groups.find((x) => x.secretSlot === keySlot)
   if (g?.upstreamId) {
     const u = await getUpstream(g.upstreamId)
-    // via 带上用的哪条产品线的 key,表单重置后也能回溯
+    // via 带上用的哪条产品分组的 key,表单重置后也能回溯
     if (u) return { baseUrl: u.baseUrl, style: u.authStyle, via: `${u.displayName} · ${g.displayName} 组 key` }
   }
   // 兜底:老路径,地址还在密钥表或环境变量里,鉴权一律 Bearer
@@ -67,7 +67,7 @@ export async function testUpstream(_prev: SecretState, form: FormData): Promise<
   if (!(protocol in PROTOCOLS)) return { ok: false, message: '未知协议。' }
 
   const route = await routeForSlot(keySlot)
-  if (!route) return { ok: false, message: '这把 key 所属的产品线还没挂上游,先去分组管理挑一个。' }
+  if (!route) return { ok: false, message: '这把 key 所属的产品分组还没挂上游,先去「产品分组」挑一个。' }
   const key = await getSecret(keySlot)
   if (!key) return { ok: false, message: `「${keySlot}」还没填值。` }
 
@@ -150,7 +150,7 @@ export async function listUpstreamModels(
   if (!keySlot) return { ok: false, message: '请选一把 key。' }
 
   const route = await routeForSlot(keySlot)
-  if (!route) return { ok: false, message: '这把 key 所属的产品线还没挂上游,先去分组管理挑一个。' }
+  if (!route) return { ok: false, message: '这把 key 所属的产品分组还没挂上游,先去「产品分组」挑一个。' }
   const key = await getSecret(keySlot)
   if (!key) return { ok: false, message: `「${keySlot}」还没填值。` }
 

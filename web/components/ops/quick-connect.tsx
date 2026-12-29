@@ -29,14 +29,14 @@ export function QuickConnect({ grants, liveEnabled }: { grants: Grant[]; liveEna
           <label>分组显示名<input name="groupName" defaultValue="GPT" className="block w-full rounded border p-2" /></label>
           <label>成本来源说明<input name="evidence" required minLength={5} defaultValue="OpenAI 官方价按汇率折算" className="block w-full rounded border p-2" /></label>
         </div>
-        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left"><th>选择</th><th>模型</th><th>售价（元/M：入/出/缓存读/缓存写）</th>{COST_FIELDS.map(([, l]) => <th key={l}>{l}成本</th>)}</tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left"><th>选择</th><th>模型</th><th>售价（元 / 百万 Token：输入/输出/缓存读/缓存写）</th>{COST_FIELDS.map(([, l]) => <th key={l}>{l}成本</th>)}</tr></thead>
           <tbody>{candidates.map(c => <tr key={c.upstreamModel} className="border-t border-border">
             <td><input type="checkbox" name="model" value={c.upstreamModel} disabled={!c.priced} /></td>
             <td className="font-mono">{c.upstreamModel}{c.status === 'active' && <span className="ml-2 rounded bg-green-600/10 px-1.5 font-sans text-xs text-green-700">在售</span>}{!c.priced && <span className="block text-xs text-muted">{c.modelRowId ? '缺售价或上下文上限' : '本站未导入'}</span>}</td>
             <td>{c.prices ? [c.prices.input, c.prices.output, c.prices.cacheRead ?? '—', c.prices.cacheWrite ?? '—'].map(x => x === '—' ? x : Number(x).toString()).join(' / ') : '—'}</td>
             {COST_FIELDS.map(([k]) => <td key={k}>{c.priced && c.prices && c.prices[k] !== null ? <input name={k + ':' + c.upstreamModel} inputMode="decimal" className="w-20 rounded border p-1" /> : '—'}</td>)}
           </tr>)}</tbody></table></div>
-        <label className="flex items-center gap-2"><input type="checkbox" name="goLive" defaultChecked /> 探测通过后直接上线（否则留在路由页等待审批）</label>
+        <label className="flex items-center gap-2"><input type="checkbox" name="goLive" defaultChecked /> 探测通过后直接上线（否则留在「路由绑定」页等审批）</label>
         <p className="text-sm text-muted">重新连接正在用的线路时，会先探测新线路，通过才切换；没通过就继续用原来的线路和 Key，客户不受影响。不勾选「直接上线」时只探测、不切换。</p>
         {!liveEnabled && <p className="text-sm text-amber-700">提示：服务器未开启 YUNMENG_LIVE_GATEWAY=on，模型会完成上线审批，但用户请求仍不会转发到真实上游。</p>}
         <button disabled={connecting} className="rounded border p-2">{connecting ? '连接并探测中…（每个模型会发一次极小的真实请求）' : '连接 ChatGPT'}</button>

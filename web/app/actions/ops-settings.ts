@@ -81,7 +81,7 @@ export async function updateGroupSettings(_prev: SettingsState, formData: FormDa
     .onConflictDoUpdate({ target: productGroupSettings.groupId, set: { ratio, status, updatedAt: new Date() } })
 
   invalidateModelCache()
-  revalidatePath('/ops-2f8a/pricing')
+  revalidatePath('/ops-2f8a/groups')
   revalidatePath('/pricing')
   revalidatePath('/')
 

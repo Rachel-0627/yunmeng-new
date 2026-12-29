@@ -3,7 +3,7 @@
  * 拉取上游可用模型清单。
  *
  * 和「填模型名硬试」互补:那个验证单个名字通不通,这个直接列出
- * **这把 key 到底能调哪些** —— 开新产品线时不用一个个猜名字。
+ * **这把 key 到底能调哪些** —— 开新产品分组时不用一个个猜名字。
  */
 import { useActionState } from 'react'
 import { listUpstreamModels } from '@/app/actions/ops-upstream-test'
@@ -19,7 +19,7 @@ export function UpstreamModels({ keys }: { keys: KeyChoice[] }) {
     <form action={action} className="rounded-lg border border-[var(--border)] p-5">
       <h3 className="font-semibold">上游有哪些模型</h3>
       <p className="mt-2 text-[13px] leading-6 text-[var(--muted)]">
-        列出这把 key 实际能调的全部模型名。开新产品线时用它,不用猜名字。
+        列出这把 key 实际能调的全部模型名。开新产品分组时用它,不用猜名字。
         <strong>只给名字,不给进货价</strong> —— 价格还得去上游价格页看。
       </p>
 

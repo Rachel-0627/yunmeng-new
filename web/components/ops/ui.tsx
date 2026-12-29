@@ -1,10 +1,15 @@
-/** 后台「会员与佣金」「会员价格」共用的小组件。 */
+/** 后台各页共用的小组件。 */
 import Link from 'next/link'
 import { displayName } from '@/lib/auth/identity'
 import { formatMemberNo } from '@/lib/auth/member-no'
 import { MEMBER_LABEL, type Tier } from '@/lib/pricing/tiers'
 
-export const fmtTime = (d: Date) => d.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const TIME = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+/** 后台统一的时间写法：北京时间，带年份，如 2026/12/29 13:05。只写日期用 lib/partner/month.ts 的 dateText。 */
+export const fmtTime = (d: Date | null | undefined) => d ? TIME.format(d) : '—'
+/** 每个页面开头的标题和说明。标题和菜单里的名字一致。 */
+export const PageHead = ({ title, children }: { title: string; children?: React.ReactNode }) => <header><h1 className="text-2xl font-semibold">{title}</h1>{children && <p className="mt-2 text-[15px] leading-7 text-[var(--muted)]">{children}</p>}</header>
+export const page = 'mx-auto max-w-6xl px-5 py-10'
 export const small = 'mt-1 text-sm text-[var(--muted)]'
 export const button = 'inline-block whitespace-nowrap rounded-lg border border-[var(--border)] px-3.5 py-2 text-[15px] font-medium hover:border-[var(--accent)]'
 export const td = 'px-4 py-3.5', tr = 'border-t border-[var(--border)] align-top', num = 'text-right tabular-nums'

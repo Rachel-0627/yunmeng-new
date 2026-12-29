@@ -3,19 +3,13 @@ import { opsAccessState } from '@/lib/auth/ops'
 import { OpsNav } from '@/components/ops/ops-nav'
 import { navBadges, opsTodo } from '@/lib/db/queries/ops-todo'
 
+export const metadata = { title: { default: '运营后台', template: '%s · 运营后台' }, robots: { index: false, follow: false } }
+
 const NAV = [
-  { href: '/ops-2f8a', label: '总览' },
-  { href: '/ops-2f8a/models', label: '模型目录' },
-  { href: '/ops-2f8a/reviews', label: '异常对账' },
-  { href: '/ops-2f8a/connect', label: '快速连接 ChatGPT' },
-  { href: '/ops-2f8a/routes', label: '路由绑定' },
-  { href: '/ops-2f8a/groups', label: '产品分组' },
-  { href: '/ops-2f8a/pricing', label: '人民币定价' },
-  { href: '/ops-2f8a/units', label: '按张/按秒' },
-  { href: '/ops-2f8a/cards', label: '卡密' },
-  { href: '/ops-2f8a/tiers', label: '会员价格' },
-  { href: '/ops-2f8a/partners', label: '会员与佣金' },
-  { href: '/ops-2f8a/users', label: '用户' },
+  { items: [{ href: '/ops-2f8a', label: '总览' }, { href: '/ops-2f8a/reviews', label: '异常对账' }] },
+  { title: '用户', items: [{ href: '/ops-2f8a/users', label: '用户' }, { href: '/ops-2f8a/partners', label: '会员与佣金' }, { href: '/ops-2f8a/cards', label: '卡密' }] },
+  { title: '模型与价格', items: [{ href: '/ops-2f8a/models', label: '模型目录' }, { href: '/ops-2f8a/tiers', label: '会员价格' }, { href: '/ops-2f8a/units', label: '按张/按秒' }] },
+  { title: '线路', items: [{ href: '/ops-2f8a/connect', label: '上游连接' }, { href: '/ops-2f8a/routes', label: '路由绑定' }, { href: '/ops-2f8a/groups', label: '产品分组' }] },
 ]
 
 /** 布局只负责拒绝提示和导航；各子页面必须在查询前独立鉴权，防止 RSC 数据泄漏 */
@@ -60,7 +54,7 @@ export default async function OpsLayout({ children }: { children: React.ReactNod
             ← 回控制台
           </Link>
         </div>
-        <OpsNav items={NAV} badges={badges} />
+        <OpsNav groups={NAV} badges={badges} />
       </header>
       {children}
     </div>
