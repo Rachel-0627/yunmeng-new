@@ -24,10 +24,17 @@ export function assertMockBinding(binding:RouteRow,model:ModelRow,group:GroupRow
  if(!p||!priceEqual(p,check.prices)||!priceEqual(c.costs,check.costs)||c.upstreamModel!==check.upstreamModel||c.upstreamGroup!==check.upstreamGroup||c.channelId!==check.channelId)throw new Error('路由与价格或成本审批证据不一致')
  return {...c,bindingId:binding.id,revision:binding.revision,modelId:model.modelId,productGroup:group.groupId,priceVersion:model.priceVersion,checkId:check.id,maxPromptTokens:check.maxPromptTokens}
 }
-export async function saveRoute(input:{modelRowId:string;productGroup:string;expectedRevision:number;expectedPriceVersion:number;config:RouteConfig;actorId:string}){
+type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0]
+/** 成本够不够毛利底线、缓存项和售价对不对得上。 */
+export function assertRouteCosts(prices:RouteConfig['costs'],costs:RouteConfig['costs']){
+ const issue=checkCnyMargin(prices,[costs]);if(issue)throw new Error(issue)
+ for(const k of ['cacheRead','cacheWrite'] as const)if((prices[k]===null)!==(costs[k]===null))throw new Error('缓存能力与成本不匹配')
+}
+/** 保存为草稿；传入 outer 时并入外层事务。 */
+export async function saveRoute(input:{modelRowId:string;productGroup:string;expectedRevision:number;expectedPriceVersion:number;config:RouteConfig;actorId:string},outer?:Tx){
  if(!input.actorId||!Number.isInteger(input.expectedRevision)||input.expectedRevision<0||input.expectedRevision>=2147483647)throw new Error('路由版本无效')
  const config=validateRoute({...input.config,costs:normalizePrices(input.config.costs)})
- return db.transaction(async tx=>{
+ const run=async(tx:Tx)=>{
   const [model]=await tx.select().from(models).where(eq(models.id,input.modelRowId)).for('update')
   if(!model||!['disabled','active'].includes(model.status)||model.priceVersion!==input.expectedPriceVersion)throw new Error('模型或价格版本已变化')
   const [group]=await tx.select().from(productGroupSettings).where(eq(productGroupSettings.groupId,input.productGroup))
@@ -35,15 +42,15 @@ export async function saveRoute(input:{modelRowId:string;productGroup:string;exp
  if(config.mode==='mock'&&group.status!=='pending')throw new Error('模拟路由只能绑定待验证分组')
   const prices=readCnyPrices(model)
   if(!prices)throw new Error('请先配置人民币售价')
-  const issue=checkCnyMargin(prices,[config.costs]);if(issue)throw new Error(issue)
-  for(const k of ['cacheRead','cacheWrite'] as const)if((prices[k]===null)!==(config.costs[k]===null))throw new Error('缓存能力与成本不匹配')
+  assertRouteCosts(prices,config.costs)
   const [current]=await tx.select().from(modelRoutes).where(and(eq(modelRoutes.modelRowId,model.id),eq(modelRoutes.productGroup,group.groupId))).for('update')
   if((current?.revision??0)!==input.expectedRevision)throw new Error('路由版本已变化，请刷新')
   const values={revision:input.expectedRevision+1,priceVersion:model.priceVersion,config,checkId:null,status:'draft',actorId:input.actorId,updatedAt:new Date()}
   const [binding]=current?await tx.update(modelRoutes).set(values).where(eq(modelRoutes.id,current.id)).returning():await tx.insert(modelRoutes).values({...values,modelRowId:model.id,productGroup:group.groupId}).returning()
   await tx.insert(modelRouteHistory).values({bindingId:binding.id,...values})
   return binding
- })
+ }
+ return outer?run(outer):db.transaction(run)
 }
 /** 只能激活模拟绑定；真实草稿无论是否有模拟审批都不得启用。 */
 export async function approveMockRoute(input:{id:string;revision:number;checkId:string;actorId:string}){

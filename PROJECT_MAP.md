@@ -34,6 +34,7 @@
 - 老站用户名登录：users.username（drizzle-cny/0002_legacy_username.sql，唯一索引）；lib/auth/identity.ts（占位邮箱 legacy-<老站ID>@users.invalid、displayName 界面显示用户名、findUserForLogin 邮箱或用户名查人）；登录框改为"邮箱或用户名"（components/auth/credentials-form.tsx mode=login）；app/actions/account.ts + components/dashboard/bind-email.tsx 让占位邮箱的老用户在个人中心输入密码补填邮箱；lib/migrate/newapi.ts 不再跳过无邮箱用户（用户名是邮箱就用它，否则占位；邮箱被占用改用占位）。
 - 老密钥分组：老站分组不映射（Rachel 2026-12-16 决定），迁来的密钥是禁用状态、分组记老站名；用户在「API 密钥」页对这类密钥选一个当前可购买分组即启用（app/actions/keys.ts chooseKeyGroup，toggleKey 启用时也要求分组可购买），密钥串不变。
 
+- 快速连接重连在售模型（2026-12-29）：`gateway/quick-connect.ts` 对在线路由先探测，通过后由 `live-check.ts` 的 `replaceLiveRoute` 在一个事务里换线并上线，没通过则原路由不动；新 Key 不覆盖正被在线路由或按次模型使用的位置，另存为 `ROUTE_KEY_…_2`（`slotForKey`）。测试 `ops/verify-live-db.ts` 第④b步。
 - 后台总览与待办（2026-12-29）：`web/lib/db/queries/ops.ts` 已收现金 = 在线订单 + 已兑换卡密面额，付费用户按人去重；营收、毛利直接汇总 usage_charges 和 unit_charges（含按张、按秒），减去补退，按北京时间分天。`ops-todo.ts` 是所有待处理件数的唯一来源（总览待办、顶部菜单角标、会员与佣金标签），Token 对账条件用 `gateway/reconcile.ts` 的 `reviewQueue`；菜单换页时从 `/ops-2f8a/todo` 重取件数。两种待核对扣款都在「异常对账」页处理（按张、按秒的表单是 `components/ops/unit-review.tsx`）。管理员直接改等级：`partner-review.tsx` 的 TierButtons → `partner/apply.ts` setTier，同级未完成的申请一起结束。测试 `web/ops/verify-ops-overview-db.ts`。
 - 后台防误停：web/lib/pricing/group-store.ts 负责产品分组保存与删除（改资料保留在售状态；在售分组不能改协议；还有模型、有效密钥或路由时拒绝删除）；cny-store.ts 的 saveCnyDraft 拒绝在售模型，在售改价只走会员价格页；封禁用户、作废卡密、下架模型、下线路由、覆盖在线路由、删除分组均先 window.confirm。验收见 ops/verify-live-db.ts 第⑤步。
 

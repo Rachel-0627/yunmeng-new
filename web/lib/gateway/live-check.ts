@@ -14,11 +14,12 @@ import { egressFetch } from './egress'
 import { readCredential } from './credentials'
 import { strictUsage } from './strict-usage'
 import { validateRoute, routePath, upstreamModelMatches, type RouteConfig } from './route-types'
-import { assertLiveBinding } from './route-store'
+import { assertLiveBinding, saveRoute } from './route-store'
 import { boundedJson, object } from './nonstream-request'
 import type { TokenUsage } from './usage'
 
 const same = (a: CnyPrices, b: CnyPrices) => { const x = normalizePrices(a), y = normalizePrices(b); return (['input', 'output', 'cacheRead', 'cacheWrite'] as const).every(k => x[k] === y[k]) }
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 const CHECK_TTL_MS = 30 * 60 * 1000
 
 /** 读取上游模型列表。部分中转站不提供 /v1/models，此时返回 null 而不是失败。 */
@@ -76,9 +77,9 @@ export async function runLiveCheck(input: { modelRowId: string; productGroup: st
 }
 
 /** 管理员审批真实路由：绑定上线、模型在售、分组上线，同一事务并写入历史。 */
-export async function approveLiveRoute(input: { id: string; revision: number; checkId: string; actorId: string }) {
+export async function approveLiveRoute(input: { id: string; revision: number; checkId: string; actorId: string }, outer?: Tx) {
   if (!input.actorId) throw new Error('未授权')
-  return db.transaction(async tx => {
+  const run = async (tx: Tx) => {
     const [initial] = await tx.select().from(modelRoutes).where(eq(modelRoutes.id, input.id))
     if (!initial) throw new Error('路由不存在')
     const [model] = await tx.select().from(models).where(eq(models.id, initial.modelRowId)).for('update')
@@ -100,6 +101,18 @@ export async function approveLiveRoute(input: { id: string; revision: number; ch
     assertLiveBinding(updated, liveModel, liveGroup, approved)
     await tx.insert(modelRouteHistory).values({ bindingId: updated.id, revision: updated.revision, priceVersion: updated.priceVersion, config: updated.config, checkId: updated.checkId, status: updated.status, actorId: input.actorId })
     return updated
+  }
+  return outer ? run(outer) : db.transaction(run)
+}
+
+/**
+ * 换掉正在用的线路：新线路已经探测通过，这里在同一个事务里存新版本并上线。
+ * 中途任何一步不通过都整体撤销，原线路一直有效。
+ */
+export async function replaceLiveRoute(input: Parameters<typeof saveRoute>[0] & { checkId: string }) {
+  return db.transaction(async tx => {
+    const draft = await saveRoute(input, tx)
+    return approveLiveRoute({ id: draft.id, revision: draft.revision, checkId: input.checkId, actorId: input.actorId }, tx)
   })
 }
 

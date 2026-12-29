@@ -25,14 +25,19 @@ rmSync(dir, { recursive: true, force: true })
 
 const suffix = randomUUID().slice(0, 8), modelId = 'gpt-fixture-' + suffix, groupId = 'gpt-' + suffix
 let calls = 0, sawBadAuth = false, lastBody: Record<string, unknown> | null = null
+// 第二把 Key：能列模型，对话由 onSecond 决定（模拟新线路好用或不好用）
+const SECOND_KEY = 'sk-second-' + randomBytes(8).toString('hex')
+let onSecond: () => Promise<number> = async () => 200, secondCalls = 0
 const upstream = createServer({ key: tlsKey, cert }, async (req, res) => {
   res.setHeader('Content-Type', 'application/json')
   if (req.headers.host !== 'api.fixture.test') { res.statusCode = 421; res.end('{}'); return }
-  if (req.headers.authorization !== 'Bearer ' + FIXTURE_KEY) { sawBadAuth = true; res.statusCode = 401; res.end(JSON.stringify({ error: { message: 'bad key' } })); return }
+  const second = req.headers.authorization === 'Bearer ' + SECOND_KEY
+  if (!second && req.headers.authorization !== 'Bearer ' + FIXTURE_KEY) { sawBadAuth = true; res.statusCode = 401; res.end(JSON.stringify({ error: { message: 'bad key' } })); return }
   if (req.method === 'GET' && req.url === '/v1/models') { res.end(JSON.stringify({ object: 'list', data: [{ id: modelId }, { id: 'text-embedding-3-small' }, { id: 'gpt-unpriced-' + suffix }] })); return }
   const chunks: Buffer[] = []; for await (const c of req) chunks.push(Buffer.from(c))
   calls++
   lastBody = JSON.parse(Buffer.concat(chunks).toString())
+  if (second) { secondCalls++; const status = await onSecond(); if (status !== 200) { res.statusCode = status; res.end(JSON.stringify({ error: { message: '余额不足' } })); return } }
   res.end(JSON.stringify({ id: 'chatcmpl-x', object: 'chat.completion', model: modelId + '-2025-01-31', choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 120, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 20 } } }))
 })
 
@@ -129,6 +134,37 @@ async function main() {
     // 100 入 ×10 + 20 缓存 ×1 + 10 出 ×40 = 1420 微元
     assert.equal(charged.revenueMicroCny, 1420); assert.equal(charged.costMicroCny, 710)
 
+    // ④b 重新连接在售模型：先探测再切换；没通过时原线路、原 Key 都不动，客户一直能调用
+    const { readCredential } = await import('../lib/gateway/credentials')
+    const who = { userId: admin.id, keyId: key.id, modelId, protocol: 'openai' as const }, costs = { input: '4', output: '16', cacheRead: '0.4', cacheWrite: null }
+    const bindingNow = async () => (await db.select().from(S.modelRoutes).where(eq(S.modelRoutes.modelRowId, model.id)))[0]
+    const reconnect = async (over: Partial<Parameters<typeof quickConnectOpenAI>[0]> = {}) => (await quickConnectOpenAI({ ...common, apiKey: SECOND_KEY, goLive: true, models: [{ upstreamModel: modelId, costs }], ...over })).results[0]
+    const b0 = await bindingNow(), historyOf = async () => (await db.select().from(S.modelRouteHistory).where(eq(S.modelRouteHistory.bindingId, b0.id))).length, h0 = await historyOf()
+    const untouched = async () => { assert.deepEqual(await bindingNow(), b0); assert.equal(await historyOf(), h0); assert.equal(await readCredential('secret:' + slot), FIXTURE_KEY); assert.equal((await resolveRoute(who)).credentialRef, 'secret:' + slot) }
+    let during = 0
+    onSecond = async () => { await untouched(); during++; return 402 }
+    const failed = await reconnect(); assert.equal(failed.ok, false); assert.match(failed.message, /402[\s\S]*原线路没有动/); assert.equal(during, 1); await untouched()
+    const c0 = secondCalls
+    assert.match((await reconnect({ models: [{ upstreamModel: modelId, costs: { ...costs, input: '9.9' } }] })).message, /毛利[\s\S]*原线路没有动/); assert.equal(secondCalls, c0); await untouched() // 毛利不足不发请求
+    onSecond = async () => { await untouched(); during++; return 200 }
+    const checked = await reconnect({ goLive: false }); assert.equal(checked.status, 'checked'); assert.match(checked.message, /没有切换/); await untouched()
+    // 探测期间有人改了价：不切换
+    onSecond = async () => { await db.update(S.models).set({ priceVersion: 9 }).where(eq(S.models.id, model.id)); return 200 }
+    assert.match((await reconnect()).message, /已变化[\s\S]*原线路没有动/); await db.update(S.models).set({ priceVersion: 1 }).where(eq(S.models.id, model.id)); await untouched()
+    // 切换时最后一步出错（探测证据不属于这次操作的人）：整体撤销
+    const { runLiveCheck, replaceLiveRoute } = await import('../lib/gateway/live-check')
+    const next = { ...b0.config, costs }, stray = await runLiveCheck({ modelRowId: model.id, productGroup: groupId, expectedVersion: 1, config: next, actorId: 'someone-else' })
+    await assert.rejects(() => replaceLiveRoute({ modelRowId: model.id, productGroup: groupId, expectedRevision: b0.revision, expectedPriceVersion: 1, config: next, actorId: admin.id, checkId: stray.check.id }), /证据无效/); await untouched()
+    // 通过：探测期间原线路仍可用，之后换到新 Key；原 Key 还在，没有被覆盖
+    onSecond = async () => { await untouched(); during++; return 200 }
+    const switched = await reconnect(); assert.equal(switched.status, 'live', switched.message); assert.match(switched.message, /已切换/); assert.equal(during, 3)
+    const b9 = await bindingNow(); assert.equal(b9.status, 'live'); assert.equal(b9.config.credentialRef, 'secret:' + slot + '_2'); assert.equal((await resolveRoute(who)).credentialRef, 'secret:' + slot + '_2')
+    assert.equal(await readCredential('secret:' + slot + '_2'), SECOND_KEY); assert.equal(await readCredential('secret:' + slot), FIXTURE_KEY)
+    // 不填 Key 时沿用现在的；换回第一把 Key 时用回原位置
+    onSecond = async () => 200
+    assert.equal((await reconnect({ apiKey: null })).status, 'live'); assert.equal((await bindingNow()).config.credentialRef, 'secret:' + slot + '_2')
+    assert.equal((await reconnect({ apiKey: FIXTURE_KEY })).status, 'live'); assert.equal((await bindingNow()).config.credentialRef, 'secret:' + slot)
+
     // ⑤ 后台保存分组资料：在售分组保持在售，客户调用不受影响；在售时不能改协议、不能删
     const { saveGroupSettings, deleteGroupSettings } = await import('../lib/pricing/group-store')
     const live = { userId: admin.id, keyId: key.id, modelId, protocol: 'openai' as const }
@@ -174,7 +210,7 @@ async function main() {
     const bindings = await db.select().from(S.modelRoutes).where(eq(S.modelRoutes.modelRowId, model.id))
     if (bindings.length) await db.delete(S.modelRouteHistory).where(inArray(S.modelRouteHistory.bindingId, bindings.map(b => b.id)))
     await db.delete(S.modelRoutes).where(eq(S.modelRoutes.modelRowId, model.id)); await db.delete(S.modelPublishChecks).where(eq(S.modelPublishChecks.modelRowId, model.id)); await db.delete(S.modelPriceHistory).where(eq(S.modelPriceHistory.modelRowId, model.id)); await db.delete(S.models).where(eq(S.models.id, model.id))
-    await db.delete(S.productGroupSettings).where(eq(S.productGroupSettings.groupId, groupId)); await db.delete(appSecrets).where(eq(appSecrets.slot, slot)); await db.delete(upstreams).where(eq(upstreams.id, 'fixture')); await db.delete(S.users).where(eq(S.users.id, admin.id))
+    await db.delete(S.productGroupSettings).where(eq(S.productGroupSettings.groupId, groupId)); await db.delete(appSecrets).where(inArray(appSecrets.slot, [slot, slot + '_2'])); await db.delete(upstreams).where(eq(upstreams.id, 'fixture')); await db.delete(S.users).where(eq(S.users.id, admin.id))
     E.setEgressTestHooks(null); upstream.close()
   }
 }
