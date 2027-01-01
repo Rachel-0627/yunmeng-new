@@ -1,7 +1,7 @@
 /**
- * 三档价格与邀请返佣：佣金、提现、会员申请（高级会员 agent / 企业合作 channel）。
+ * 邀请返佣：佣金、提现；以及已停用的会员申请。
  * 用户档位、邀请码、邀请人在 users 表。金额单位微元。
- * 2027-01-01 起取消邀请返佣和会员等级，这里的表和列都不再读写，只保留历史数据。
+ * 2027-01-01 起取消会员等级：tier_applications、inviter_tier 只保留历史数据。规则见 lib/partner/。
  */
 import { pgTable, uuid, text, bigint, integer, jsonb, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
@@ -58,7 +58,7 @@ export const withdrawals = pgTable('withdrawals', {
   decidedAt: at('decided_at'),
 }, t => [index('withdrawals_status_idx').on(t.status, t.createdAt), uniqueIndex('withdrawals_one_pending_uq').on(t.userId).where(sql`status = 'pending'`)])
 
-/** 会员申请（高级会员 agent / 企业合作 channel）。通过后生成只属于申请人的兑换码，本人兑换才生效。 */
+/** 已停用：以前的会员申请（agent / channel），只保留历史数据。 */
 export const tierApplications = pgTable('tier_applications', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull(),

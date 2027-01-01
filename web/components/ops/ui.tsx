@@ -4,10 +4,8 @@ import { displayName } from '@/lib/auth/identity'
 import { formatMemberNo } from '@/lib/auth/member-no'
 
 const TIME = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-/** 后台统一的时间写法：北京时间，带年份，如 2026/12/29 13:05。 */
+/** 后台统一的时间写法：北京时间，带年份，如 2026/12/29 13:05。只写日期用 lib/partner/month.ts 的 dateText。 */
 export const fmtTime = (d: Date | null | undefined) => d ? TIME.format(d) : '—'
-/** 只写日期，北京时间。 */
-export const dateText = (d: Date) => d.toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })
 /** 每个页面开头的标题和说明。标题和菜单里的名字一致。 */
 export const PageHead = ({ title, children }: { title: string; children?: React.ReactNode }) => <header><h1 className="text-2xl font-semibold">{title}</h1>{children && <p className="mt-2 text-[15px] leading-7 text-[var(--muted)]">{children}</p>}</header>
 export const page = 'mx-auto max-w-6xl px-5 py-10'

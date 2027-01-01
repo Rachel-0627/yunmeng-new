@@ -8,6 +8,7 @@ import { db } from '../db'
 import { users, creditLedger, requestBudgets } from '../db/schema'
 import { unitModels, unitCharges, type UnitUpstream } from '../db/schema-unit'
 import { normalizeRate } from '../pricing/cny'
+import { recordCommission } from '../partner/commission'
 import { egressGrants } from '../gateway/egress'
 import { isCredentialRef } from '../gateway/credentials'
 import { validRefLimits } from '../gateway/video-seedance'
@@ -116,7 +117,7 @@ async function finish(requestId: string, actual: number | null, status: 'settled
     const [c] = await tx.select().from(unitCharges).where(eq(unitCharges.requestId, requestId)).for('update')
     if (!c) throw new Error('记录不存在')
     if (c.status !== 'pending' && !(c.status === 'review' && status !== 'review')) return c.status
-    await tx.select({ id: users.id }).from(users).where(eq(users.id, c.userId)).for('update')
+    const [user] = await tx.select().from(users).where(eq(users.id, c.userId)).for('update')
     if (status === 'review') { await tx.update(unitCharges).set({ status, reason, updatedAt: new Date() }).where(eq(unitCharges.requestId, requestId)); return status }
     const [m] = await tx.select().from(unitModels).where(eq(unitModels.modelId, c.modelId))
     const units = status === 'refunded' ? 0 : actual!
@@ -129,6 +130,8 @@ async function finish(requestId: string, actual: number | null, status: 'settled
     const refund = c.heldMicroCny - revenue
     if (refund > 0) await tx.insert(creditLedger).values({ userId: c.userId, deltaMicroCny: refund, type: 'refund', refType: 'unit_request', refId: requestId, note: reason.slice(0, 80) })
     await tx.update(unitCharges).set({ status: units === 0 ? 'refunded' : 'settled', revenueMicroCny: revenue, costMicroCny: cost, units: units || c.units, reason, updatedAt: new Date() }).where(eq(unitCharges.requestId, requestId))
+    // 全额退款也记一行「没有佣金」，后台能查到原因
+    if (user?.invitedBy) await recordCommission(tx, user, { requestId, modelId: c.modelId, revenueMicroCny: revenue, items: revenue > 0 ? [{ item: c.variant, qty: units, revenue, cost }] : [] })
     return units === 0 ? 'refunded' : 'settled'
   })
 }

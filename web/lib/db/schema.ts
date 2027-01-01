@@ -200,8 +200,8 @@ export { rateBuckets,budgetReviews } from './schema-security'
 export { redeemBatches, redeemCodes } from './schema-redeem'
 // 3D 按张/按秒计费
 export { unitModels, unitCharges } from './schema-unit'
-// 已取消的邀请返佣和会员等级，只保留历史数据
+// 邀请返佣
 export { commissions, withdrawals, tierApplications } from './schema-partner'
 
-// ── 改价记录、补退，以及已停用的会员价格和结算 ──
+// ── 改价记录、佣金比例、每月结算、补退 ──
 export { memberPrices, memberPriceBatches, memberSettings, commissionSettlements, settlementRuns, chargeRefunds } from './schema-member'

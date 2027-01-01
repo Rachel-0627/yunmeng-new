@@ -3,7 +3,7 @@ import { countUsersForOps, listUsersForOps, OPS_USERS_PAGE_SIZE } from '@/lib/db
 import { getCurrentUser } from '@/lib/auth'
 import Link from 'next/link'
 import { formatMemberNo } from '@/lib/auth/member-no'
-import { dateText } from '@/components/ops/ui'
+import { dateText } from '@/lib/partner/month'
 import { UserActions } from '@/components/ops/user-actions'
 
 export const metadata = { title: '用户' }

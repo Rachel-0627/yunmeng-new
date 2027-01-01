@@ -19,6 +19,10 @@ import { logger } from '@/lib/logger'
 import { findUserForLogin, isPlaceholderEmail } from '@/lib/auth/identity'
 import { ensureMemberNo } from '@/lib/auth/member-no'
 import { checkRate } from '@/lib/rate-limit'
+import { cookies, headers } from 'next/headers'
+import { clientIp } from '@/lib/gateway/client-ip'
+import { partnerEnabled } from '@/lib/partner/rates'
+import { findInviter, ipDigest, looksSelfInvited, touchIp, INVITE_COOKIE } from '@/lib/partner/invite'
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string[]> } | undefined
 
@@ -54,12 +58,27 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
   if(!gate)return {error:'服务暂不可用，请稍后重试。'}
   if (!gate.ok) return { error: '尝试次数过多，请稍后再试。' }
 
+  // 邀请关系：从邀请链接进来的以链接为准，否则看手动填的邀请码。只在注册时绑定。
+  let referral: { invitedBy?: string; referralStatus?: string; ipHash?: string | null } = {}
+  if (partnerEnabled()) {
+    try {
+      const typed = String(formData.get('invite') ?? '').trim()
+      const inviter = await findInviter((await cookies()).get(INVITE_COOKIE)?.value) ?? await findInviter(typed)
+      if (typed && !inviter) return { fieldErrors: { invite: ['邀请码无效，请检查，或留空直接注册。'] } }
+      const ipHash = ipDigest(clientIp(await headers()))
+      referral = { ipHash, ...(inviter ? { invitedBy: inviter.id, referralStatus: await looksSelfInvited(inviter, ipHash) ? 'flagged' : 'ok' } : {}) }
+    } catch (e) {
+      logger.error('读取邀请关系失败', { detail: e instanceof Error ? e.message : String(e) })
+      return { error: '服务暂不可用，请稍后重试。' }
+    }
+  }
+
   let account: { id: string; memberNo: string | null; sessionVersion: number }
   try {
     const passwordHash = await hashPassword(password)
     const [created] = await db
       .insert(users)
-      .values({ email, passwordHash })
+      .values({ email, passwordHash, ...referral })
       .onConflictDoNothing({ target: users.email })
       .returning()
 
@@ -105,6 +124,7 @@ export async function signIn(_prev: FormState, formData: FormData): Promise<Form
 
   if (!account) return { error: GENERIC_LOGIN_FAIL }
   logger.info('用户登录', { userId: account.id })
+  if (partnerEnabled()) await touchIp(account.id, clientIp(await headers())).catch(() => { /* 只用于防刷，不影响登录 */ })
   await createSession(account.id, account.sessionVersion)
   redirect('/dashboard')
 }

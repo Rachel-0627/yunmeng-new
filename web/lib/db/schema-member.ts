@@ -1,7 +1,7 @@
 /**
  * 改价记录与补退。金额单位微元，价格为元的十进制字符串。
- * 2027-01-01 起取消会员等级和邀请返佣：member_prices、member_settings、commission_settlements、settlement_runs
- * 和 schema-partner.ts 里的表都不再读写，只保留历史数据。
+ * 2027-01-01 起取消会员等级：member_prices 只用 standard_bps（所有邀请人同一个佣金比例，见 lib/partner/rates.ts），
+ * 会员价和 agent_bps 不再读写，只保留历史数据。
  */
 import { pgTable, uuid, text, bigint, integer, jsonb, numeric, timestamp, index, primaryKey, uniqueIndex } from 'drizzle-orm/pg-core'
 import type { PriceRow } from '../pricing/price-types'
@@ -18,7 +18,7 @@ export const memberPrices = pgTable('member_prices', {
   standard: rate('standard').notNull(),
   agent: rate('agent').notNull(),
   channel: rate('channel'), // 空 = 没有企业价，按高级会员价收
-  standardBps: integer('standard_bps').notNull(), // 邀请人是标准会员时的佣金比例
+  standardBps: integer('standard_bps').notNull(), // 佣金比例，所有邀请人相同
   agentBps: integer('agent_bps').notNull(),
   actorId: uuid('actor_id').notNull(),
   updatedAt: at('updated_at').notNull().defaultNow(),
@@ -67,7 +67,7 @@ export const settlementRuns = pgTable('settlement_runs', {
   finishedAt: at('finished_at').notNull().defaultNow(),
 })
 
-/** 补退：把一笔已结算的消费退给客户。clawback 开头的列是以前收回佣金用的，不再写。 */
+/** 补退：把一笔已结算的消费退给客户，并收回对应佣金。 */
 export const chargeRefunds = pgTable('charge_refunds', {
   id: uuid('id').primaryKey().defaultRandom(),
   requestId: uuid('request_id').notNull(),

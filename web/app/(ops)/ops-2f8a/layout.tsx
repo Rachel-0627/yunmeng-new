@@ -7,7 +7,7 @@ export const metadata = { title: { default: '运营后台', template: '%s · 运
 
 const NAV = [
   { items: [{ href: '/ops-2f8a', label: '总览' }, { href: '/ops-2f8a/reviews', label: '异常对账' }] },
-  { title: '用户', items: [{ href: '/ops-2f8a/users', label: '用户' }, { href: '/ops-2f8a/refunds', label: '补退' }, { href: '/ops-2f8a/cards', label: '卡密' }] },
+  { title: '用户', items: [{ href: '/ops-2f8a/users', label: '用户' }, { href: '/ops-2f8a/partners', label: '邀请与佣金' }, { href: '/ops-2f8a/cards', label: '卡密' }] },
   { title: '模型与价格', items: [{ href: '/ops-2f8a/models', label: '模型目录' }, { href: '/ops-2f8a/prices', label: '模型售价' }, { href: '/ops-2f8a/units', label: '按张/按秒' }] },
   { title: '线路', items: [{ href: '/ops-2f8a/connect', label: '上游连接' }, { href: '/ops-2f8a/routes', label: '路由绑定' }, { href: '/ops-2f8a/groups', label: '产品分组' }] },
 ]

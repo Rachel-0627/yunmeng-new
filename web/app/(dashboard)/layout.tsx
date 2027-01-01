@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { site } from '@/lib/site'
 import { getCurrentUser } from '@/lib/auth'
 import { signOut } from '@/app/actions/auth'
+import { partnerEnabled } from '@/lib/partner/rates'
 import { displayName } from '@/lib/auth/identity'
 import { SideNav, MobileNav, type NavGroup } from '@/components/dashboard/nav'
 import { SupportEmail } from '@/components/support-email'
@@ -13,6 +14,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const user = await getCurrentUser()
   if (!user) redirect('/login')
 
+  const earn = partnerEnabled() ? [{ href: '/dashboard/referral', label: '邀请返佣' }] : []
   const groups: NavGroup[] = [
     {
       items: [
@@ -28,6 +30,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         { href: '/docs', label: '自动接入说明' },
       ],
     },
+    ...(earn.length ? [{ title: '合作', items: earn }] : []),
     ...(user.role === 'admin' ? [{ title: '管理', items: [{ href: '/ops-2f8a', label: '运营后台' }] }] : []),
     { title: '账号', items: [{ href: '/dashboard/account', label: '个人中心' }] },
   ]

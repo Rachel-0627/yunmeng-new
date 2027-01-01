@@ -22,6 +22,8 @@ function Card({ label, value, hint, warn }: { label: string; value: string; hint
 
 function Todo({ todo }: { todo: OpsTodo }) {
   const items = [
+    { n: todo.payouts, label: '笔提现等你打款', href: '/ops-2f8a/partners' },
+    { n: todo.flagged, label: '个可疑邀请等判断', href: '/ops-2f8a/partners' },
     { n: todo.tokenReviews, label: '笔按 Token 的扣款待核对', href: '/ops-2f8a/reviews' },
     { n: todo.unitReviews, label: '笔图片、视频、音频扣款待核对', href: '/ops-2f8a/reviews#units' },
   ].filter((i) => i.n > 0)

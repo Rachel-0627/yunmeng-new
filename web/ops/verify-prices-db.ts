@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
 const suffix = randomUUID().slice(0, 8), GPT = 'gpt-price-' + suffix, VIDEO = 'video-price-' + suffix, GROUP = 'price-' + suffix
-process.env.YUNMENG_LIVE_GATEWAY = 'on'; process.env.YUNMENG_ROUTE_KEY_PRICE = 'sk-fixture'
+process.env.YUNMENG_REFERRAL = 'on'; process.env.YUNMENG_LIVE_GATEWAY = 'on'; process.env.YUNMENG_ROUTE_KEY_PRICE = 'sk-fixture'
 process.env.YUNMENG_EGRESS_ALLOWLIST = JSON.stringify([{ provider: 'fixture', origin: 'https://price.fixture.test', protocol: 'openai', authStyle: 'bearer' }])
 
 const HEAD = ['模型名称', '规格名称', '计费单位', '云梦成本价', '售价']
@@ -22,6 +22,7 @@ async function main() {
   const { reserveMockBudget, claimMockDispatch } = await import('../lib/gateway/budget')
   const { recordCnyUsage } = await import('../lib/gateway/meter')
   const U = await import('../lib/billing/unit')
+  const { commissionRates } = await import('../lib/partner/rates')
 
   assert.deepEqual(['1K', '带参考视频 4K', '不带参考视频 1080P', '带参考视频（元 / 秒）', '不带参考视频（元 / 秒）', '标准（元 / 千字符）', '带参考视频 480P'].map(M.specVariant), ['1K', '2160p 有参考', '1080p', '有参考', '标准', '标准', '480p 有参考'])
 
@@ -73,10 +74,10 @@ async function main() {
     const m2 = await row(GPT); assert.deepEqual([m2.status, m2.priceVersion, m2.publicPreviewVersion, Number(m2.sellInputCny), Number(m2.sellOutputCny), Number(m2.sellCacheReadCny), m2.sellCacheWriteCny], ['active', 2, 2, 8, 40, 1, null])
     const [r2] = await db.select().from(S.modelRoutes).where(eq(S.modelRoutes.id, route.id)); assert.deepEqual([r2.status, r2.revision, r2.priceVersion], ['live', 4, 2])
     const v2 = await unit(VIDEO); assert.deepEqual([v2.status, v2.version, Number(v2.prices['720p']), Number(v2.prices['2160p 有参考'])], ['live', 2, 0.9, 3.5]); assert.equal(Number(v2.costs!['720p']), 0.5) // 进货价不改
-    // ── 只有一个售价：以前的企业合作用户、留着的会员价都不再起作用，也不再记佣金 ──
+    // ── 只有一个售价：以前的企业合作用户、留着的会员价都不再起作用；佣金按新售价的利润算 ──
     for (const [u, k] of [[plain, kp], [vip, kv]] as const) assert.equal((await (await reserve(u, k))(100_000)).revenueMicroCny, 800_000)
     for (const [u, k] of [[plain, kp], [vip, kv]] as const) assert.equal((await U.holdUnits({ requestId: randomUUID(), userId: u.id, keyId: k.id, modelId: VIDEO, version: 2, variant: '720p', units: 5 })).amount, 4_500_000)
-    assert.equal((await db.select().from(S.commissions).where(inArray(S.commissions.inviteeId, uids))).length, 0)
+    const coms = await db.select().from(S.commissions).where(eq(S.commissions.inviteeId, vip.id)); assert.deepEqual(coms.map(c => c.amountMicroCny), [27_600]) // (0.8 − 0.5 − 0.024) × 10%
 
     // ── 手动改价：只处理变了的规格，能单独撤回 ──
     const edit = (price: string, more: object = {}, who = admin.id) => M.editPrices([{ modelId: GPT, variant: 'input', seen: '8', price, ...more }, { modelId: GPT, variant: 'output', seen: '40', price: '40' }], who)
@@ -125,6 +126,7 @@ async function main() {
     // ── 撤回：回到导入前，路由仍可用 ──
     assert.equal((await M.lastPriceChange())!.id, p.id); await M.revertPrices(p.id, admin.id); await assert.rejects(() => M.revertPrices(p.id, admin.id), /最近一次/)
     assert.equal((await (await reserve(plain, kp))(100_000)).revenueMicroCny, 1_000_000); assert.equal(Number((await unit(VIDEO)).prices['720p']), 1)
+    assert.equal((await commissionRates(GPT)).input, 1000) // 改价、撤回都不动佣金比例
     console.log('售价：导入核对、手动改价、在售换价、全员同价、进行中请求、并发改价与撤回通过')
   } finally {
     await db.delete(S.memberPriceBatches).where(eq(S.memberPriceBatches.actorId, admin.id)); await db.delete(S.memberPrices).where(inArray(S.memberPrices.modelId, [GPT, VIDEO, ...extra]))
@@ -133,6 +135,7 @@ async function main() {
       if (ids.length) { await db.delete(S.modelRoutes).where(inArray(S.modelRoutes.modelRowId, ids)); await db.delete(S.modelPriceHistory).where(inArray(S.modelPriceHistory.modelRowId, ids)); await db.delete(S.models).where(inArray(S.models.id, ids)) }
       await db.delete(S.unitModels).where(inArray(S.unitModels.modelId, extra))
     }
+    await db.delete(S.commissions).where(inArray(S.commissions.inviteeId, uids))
     for (const t of [S.requestBudgets, S.usageCharges, S.unitCharges, S.usageDaily, S.creditLedger, S.apiKeys]) await db.delete(t).where(inArray(t.userId, uids))
     await db.delete(S.modelRouteHistory).where(eq(S.modelRouteHistory.bindingId, route.id)); await db.delete(S.modelRoutes).where(eq(S.modelRoutes.id, route.id)); await db.delete(S.modelPublishChecks).where(eq(S.modelPublishChecks.modelRowId, model.id)); await db.delete(S.modelPriceHistory).where(eq(S.modelPriceHistory.modelRowId, model.id)); await db.delete(S.models).where(eq(S.models.id, model.id))
     await db.delete(S.unitModels).where(eq(S.unitModels.modelId, VIDEO)); await db.delete(S.productGroupSettings).where(eq(S.productGroupSettings.groupId, GROUP)); await db.delete(S.users).where(inArray(S.users.id, uids))
