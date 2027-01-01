@@ -1,5 +1,6 @@
 import { SectionTitle, card, panel, tableWrap, table, thead, th, td, note } from './ui'
 import { listUsage, usageByModel, usageTotals } from '@/lib/db/queries/usage'
+import { siteCacheHit } from '@/lib/db/queries/site-stats'
 import { StatTile, Meter, DailyColumns, ModelBars } from './charts'
 
 const DAYS = 30
@@ -22,10 +23,11 @@ function fillDays(rows: { day: string; revenueMicroCny: number }[], days: number
 /** 概览页里的用量区块(原「用量」页并入概览)。id=usage 供旧链接 /dashboard/usage 跳转定位 */
 export async function UsageSection({ userId }: { userId: string }) {
 
-  const [daily, byModel, totals] = await Promise.all([
+  const [daily, byModel, totals, siteHit] = await Promise.all([
     listUsage(userId, DAYS),
     usageByModel(userId, DAYS),
     usageTotals(userId, DAYS),
+    siteCacheHit(),
   ])
 
   // 缓存命中率 = 命中的输入 token / 全部输入 token
@@ -35,6 +37,7 @@ export async function UsageSection({ userId }: { userId: string }) {
   const dayRows = daily.map((d) => ({ day: d.day, revenueMicroCny: d.revenueMicroCny }))
   const modelRows = byModel.map((m) => ({ model: m.model, value: Number(m.revenue) }))
   const hasData = totals.requests > 0
+  const siteMeter = siteHit !== null && <Meter label="全站缓存命中率" pct={siteHit} hint="所有用户合计，约每 10 分钟更新。" />
 
   return (
     <section id="usage" className="mt-12 scroll-mt-24">
@@ -44,12 +47,15 @@ export async function UsageSection({ userId }: { userId: string }) {
       </div>
 
       {!hasData ? (
-        <p className={`mt-5 ${panel} text-[15px] text-[var(--muted)]`}>
-          暂无用量记录。
-        </p>
+        <>
+          <p className={`mt-5 ${panel} text-[15px] text-[var(--muted)]`}>
+            暂无用量记录。
+          </p>
+          {siteMeter && <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{siteMeter}</div>}
+        </>
       ) : (
         <>
-          <div className="mt-5 grid gap-4 sm:grid-cols-3">
+          <div className={`mt-5 grid gap-4 ${siteMeter ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
             <StatTile label="消费" value={money(totals.revenue)} hint={`${totals.requests} 次请求`} />
             <StatTile
               label="Token 数量"
@@ -57,10 +63,11 @@ export async function UsageSection({ userId }: { userId: string }) {
               hint={`${compact(promptTotal)} 输入 · ${compact(totals.output)} 输出`}
             />
             <Meter
-              label="缓存命中率"
+              label="我的缓存命中率"
               pct={cacheHitPct}
               hint="缓存读写费率按各模型独立价格计算。"
             />
+            {siteMeter}
           </div>
 
           <SectionTitle className="mt-10">每日消费</SectionTitle>
