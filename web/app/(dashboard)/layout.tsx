@@ -25,7 +25,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       title: '资源',
       items: [
         { href: '/dashboard/pricing', label: '模型价格' },
-        { href: '/docs', label: '接入说明' },
+        { href: '/docs', label: '自动接入说明' },
       ],
     },
     ...(user.role === 'admin' ? [{ title: '管理', items: [{ href: '/ops-2f8a', label: '运营后台' }] }] : []),
