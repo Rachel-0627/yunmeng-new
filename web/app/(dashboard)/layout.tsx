@@ -28,7 +28,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       title: '资源',
       items: [
         { href: '/dashboard/pricing', label: '模型价格' },
-        { href: '/docs', label: '接入说明' },
+        { href: '/docs', label: '自动接入说明' },
       ],
     },
     ...(earn.length ? [{ title: '合作', items: earn }] : []),
