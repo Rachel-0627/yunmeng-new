@@ -27,7 +27,7 @@ export function ModelCatalog({rows,groups}:{rows:Row[];groups:{id:string;name:st
   </form>
   {edit&&<Drawer key={edit.id} title={edit.modelId} onClose={()=>setEditing(null)}>
    <p className="text-sm text-muted">{edit.category} · {edit.live?'在售':'未在售'} · 价格第 {edit.version} 版</p>
-   {edit.live?<p className="mt-4">在售模型不能在这里改价。请到 <Link href="/ops-2f8a/tiers" className="underline">会员价格</Link> 页改，保存后保持在售。</p>
+   {edit.live?<p className="mt-4">在售模型不能在这里改价。请到 <Link href="/ops-2f8a/prices" className="underline">模型售价</Link> 页改，保存后保持在售。</p>
    :<><h3 className="mt-5 font-semibold">标准价（元 / 百万 Token）</h3><p className="mb-3 mt-1 text-sm text-muted">保存后价格预览会先隐藏，要重新公开。</p><CnyPriceForm id={edit.id} version={edit.version} prices={edit.prices} maxPromptTokens={edit.maxPromptTokens}/>
    {edit.check&&<p className="mt-4 text-sm text-muted">最近的模拟预检：{edit.check==='mock_approved'?'已确认':'已检查'}（只是记录，不代表能卖）</p>}
    <PublishCheck key={edit.version} id={edit.id} version={edit.version} model={edit.upstreamId} groups={groups}/></>}

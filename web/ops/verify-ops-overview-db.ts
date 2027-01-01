@@ -36,9 +36,6 @@ async function main() {
     const zero = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }
     await db.insert(S.usageCharges).values({ requestId: randomUUID(), userId: a.id, keyId: randomUUID(), modelId: 'overview-' + s, priceVersion: 1, snapshot: {} as typeof S.usageCharges.$inferInsert.snapshot, tokens: zero, revenueMicroCny: 2_000_000, costMicroCny: 500_000 })
     await db.insert(S.chargeRefunds).values({ requestId: paid.requestId, userId: a.id, amountMicroCny: 150_000, reason: 'x', actorId: a.id })
-    await db.update(S.users).set({ referralStatus: 'flagged' }).where(eq(S.users.id, c.id))
-    await db.insert(S.withdrawals).values({ userId: a.id, amountMicroCny: 1, method: 'alipay', account: 'x', payee: 'x' })
-    await db.insert(S.tierApplications).values({ userId: b.id, tier: 'agent', contact: 'x', detail: 'x' })
 
     const now = await read(), d = (f: (x: typeof now) => number) => f(now) - f(before)
     assert.deepEqual([d(x => x.f.cardMicro), d(x => x.f.orderMicro), d(x => x.f.cashMicro)], [70_000_000, 10_000_000, 80_000_000])
@@ -47,14 +44,14 @@ async function main() {
     assert.deepEqual([d(x => x.u.total), d(x => x.u.paying)], [3, 1])
     assert.deepEqual([d(x => x.t.requests), d(x => x.t.revenue), d(x => x.t.cost)], [2, 2_250_000, 600_000])
     assert.deepEqual([d(x => x.m.requests), d(x => x.m.revenue), d(x => x.m.cost)], [3, 3_250_000, 1_200_000]) // 昨天那笔只进 30 日
-    assert.deepEqual([d(x => x.todo.unitReviews), d(x => x.todo.tokenReviews), d(x => x.todo.payouts), d(x => x.todo.applications), d(x => x.todo.flagged)], [1, 0, 1, 1, 1])
+    assert.deepEqual([d(x => x.todo.unitReviews), d(x => x.todo.tokenReviews)], [1, 0])
     const badge = navBadges(now.todo)
-    assert.equal(badge['/ops-2f8a/reviews'], now.todo.tokenReviews + now.todo.unitReviews); assert.equal(badge['/ops-2f8a/partners'], now.todo.payouts + now.todo.applications + now.todo.flagged)
+    assert.equal(badge['/ops-2f8a/reviews'], now.todo.tokenReviews + now.todo.unitReviews)
     const listed = (await listUnitReviews()).find(r => r.requestId === waiting.requestId)!
     assert.equal(listed.user!.email, a.email); assert.equal(listed.unit, null) // 模型删了也要能处理
     console.log('运营后台总览：卡密收款、付费用户、营收、待办件数 通过')
   } finally {
-    for (const t of [S.creditLedger, S.orders, S.unitCharges, S.usageCharges, S.chargeRefunds, S.withdrawals, S.tierApplications]) await db.delete(t).where(inArray(t.userId, ids))
+    for (const t of [S.creditLedger, S.orders, S.unitCharges, S.usageCharges, S.chargeRefunds]) await db.delete(t).where(inArray(t.userId, ids))
     await db.delete(S.users).where(inArray(S.users.id, ids))
   }
 }

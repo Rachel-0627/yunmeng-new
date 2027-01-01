@@ -30,7 +30,7 @@ export const users = pgTable(
     status: text('status').notNull().default('active'), // active | suspended
     /** user | admin。admin 才能进 /ops-2f8a,用 npm run ops:grant <邮箱> 授权 */
     role: text('role').notNull().default('user'),
-    /** 价格档位：standard | agent | channel，见 lib/pricing/tiers.ts */
+    /** 已停用：以前的会员等级，现在所有人同价，不再读 */
     priceTier: text('price_tier').notNull().default('standard'),
     /** 成为当前等级的时间；一直是标准会员则为空 */
     tierSince: timestamp('tier_since', { withTimezone: true }),
@@ -200,8 +200,8 @@ export { rateBuckets,budgetReviews } from './schema-security'
 export { redeemBatches, redeemCodes } from './schema-redeem'
 // 3D 按张/按秒计费
 export { unitModels, unitCharges } from './schema-unit'
-// 三档价格与邀请返佣
+// 已取消的邀请返佣和会员等级，只保留历史数据
 export { commissions, withdrawals, tierApplications } from './schema-partner'
 
-// ── 会员价格、每月结算、补退 ──
+// ── 改价记录、补退，以及已停用的会员价格和结算 ──
 export { memberPrices, memberPriceBatches, memberSettings, commissionSettlements, settlementRuns, chargeRefunds } from './schema-member'

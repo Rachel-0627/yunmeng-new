@@ -3,8 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getUserDetail } from '@/lib/db/queries/ops-users'
 import { getCurrentUser } from '@/lib/auth'
-import { TierBadge, fmtTime } from '@/components/ops/ui'
-import { TierButtons } from '@/components/ops/partner-review'
+import { fmtTime } from '@/components/ops/ui'
 import { UserActions } from '@/components/ops/user-actions'
 import { ResetPassword } from '@/components/ops/reset-password'
 
@@ -44,13 +43,12 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
           <p className="mt-1.5 text-[var(--muted)]">
             {d.user.role === 'admin' && <span className="mr-2 rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[11px] text-[var(--accent)]">管理员</span>}
             {d.user.status !== 'active' && <span className="mr-2 rounded bg-red-500/15 px-1.5 py-0.5 text-[11px] text-red-500">已封禁</span>}
-            <span className="mr-2"><TierBadge tier={d.user.priceTier} /></span>会员编号 {d.user.memberNo ? formatMemberNo(d.user.memberNo) : '未生成'} · 注册于 {fmtTime(d.user.createdAt)}
+            会员编号 {d.user.memberNo ? formatMemberNo(d.user.memberNo) : '未生成'} · 注册于 {fmtTime(d.user.createdAt)}
           </p>
         </div>
         <UserActions userId={d.user.id} name={displayName(d.user)} status={d.user.status} isSelf={me?.id === d.user.id} />
       </div>
 
-      <div className="mt-4"><TierButtons id={d.user.id} tier={d.user.priceTier} invited={!!d.user.invitedBy} /></div>
       {me?.id !== d.user.id && <div className="mt-4"><ResetPassword userId={d.user.id} /></div>}
 
       <div className="mt-8 grid gap-4 sm:grid-cols-4">

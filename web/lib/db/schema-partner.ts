@@ -1,6 +1,7 @@
 /**
  * 三档价格与邀请返佣：佣金、提现、会员申请（高级会员 agent / 企业合作 channel）。
- * 用户档位、邀请码、邀请人在 users 表。金额单位微元。规则见 lib/partner/。
+ * 用户档位、邀请码、邀请人在 users 表。金额单位微元。
+ * 2027-01-01 起取消邀请返佣和会员等级，这里的表和列都不再读写，只保留历史数据。
  */
 import { pgTable, uuid, text, bigint, integer, jsonb, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'

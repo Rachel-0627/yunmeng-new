@@ -24,8 +24,3 @@ export function OpsNav({ groups, badges }: { groups: { title?: string; items: Op
     })}</div>
   </div>)}</nav>
 }
-/** 「会员与佣金」的五个标签页。 */
-export function OpsTabs({ items }: { items: OpsLink[] }) {
-  const path = usePathname()
-  return <nav aria-label="会员与佣金" className="mt-6 flex max-w-full gap-1 overflow-x-auto rounded-lg bg-[var(--fg)]/5 p-1 sm:inline-flex">{items.map(n => <Link key={n.href} href={n.href} aria-current={path === n.href ? 'page' : undefined} className={'flex shrink-0 items-center gap-2 rounded-md px-4 py-2 text-[15px] ' + (path === n.href ? 'bg-[var(--bg)] font-semibold shadow-sm' : 'text-[var(--muted)] hover:text-[var(--fg)]')}>{n.label}<Badge n={n.badge} /></Link>)}</nav>
-}

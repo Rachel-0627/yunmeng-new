@@ -1,7 +1,6 @@
 /**
  * 定时任务入口（Vercel Cron 调用，配置见 vercel.json）：
  *   /api/cron/poll-videos  视频、音频任务补查（每分钟）
- *   /api/cron/settle-commissions  邀请佣金每月结算（每天检查，到 8 日才结算上个月的）
  *   /api/cron/prune-rate   清理过期限流窗口（每天）
  * 只接受 Authorization: Bearer <CRON_SECRET>；未配置 CRON_SECRET 时一律拒绝。
  */
@@ -9,7 +8,6 @@ import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { reconcileVideoJobs } from '@/lib/gateway/videos'
 import { reconcileAudioJobs } from '@/lib/gateway/audio'
-import { settleDue } from '@/lib/partner/settle'
 import { pruneRateBuckets } from '@/lib/rate-limit'
 
 export const runtime = 'nodejs'
@@ -18,7 +16,6 @@ export const maxDuration = 300
 
 const jobs: Record<string, () => Promise<unknown>> = {
   'poll-videos': async () => ({ video: await reconcileVideoJobs(200), audio: await reconcileAudioJobs(200) }),
-  'settle-commissions': () => settleDue(),
   'prune-rate': async () => ({ pruned: (await pruneRateBuckets()).length }),
 }
 

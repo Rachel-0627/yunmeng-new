@@ -4,22 +4,9 @@ import { db } from '../db'
 import { creditLedger, usageDaily, users, apiKeys, models, requestBudgets, budgetReviews } from '../db/schema'
 import { usageCharges, modelPriceHistory } from '../db/schema-price-history'
 import { quoteCny, chargeMicroCny, normalizePrices, type PriceSnapshot } from '../pricing/cny'
-import { recordCommission, type ChargeItem } from '../partner/commission'
 import { heldStates, sameSnapshot } from './budget'
 import { assertReviewable,validateReviewProof,type ReviewProof } from './review-policy'
 import type { TokenUsage } from './usage'
-
-/**
- * 每类 Token 的收入与成本，算佣金用。GPT 超长请求上游整单加价（输入和缓存 2 倍、输出 1.5 倍），
- * 账面成本不含这部分，这里按真实成本算，避免多发佣金。
- */
-export function chargeItems(snapshot: PriceSnapshot, usage: TokenUsage, long: boolean): ChargeItem[] {
-  const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-  return (['input', 'cacheRead', 'cacheWrite', 'output'] as const).filter(k => usage[k] > 0).map(k => {
-    const only = { ...zero, [k]: usage[k] }, cost = chargeMicroCny(snapshot.cost, only)
-    return { item: k, qty: usage[k], revenue: chargeMicroCny(snapshot.prices, only), cost: long ? Math.ceil(cost * (k === 'output' ? 1.5 : 2)) : cost }
-  })
-}
 
 export type MeterContext = { userId: string; keyId: string; requestedModel: string }
 /** 旧代理入口保留兼容，但严禁旧 USD 计费。 */
@@ -37,7 +24,7 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
   const amount = long ? { revenueMicroCny: chargeMicroCny(ctx.snapshot.prices, usage), costMicroCny: chargeMicroCny(ctx.snapshot.cost, usage) } : quoteCny(ctx.snapshot, usage)
   return db.transaction(async tx => {
     // 同一用户串行扣款；真实流式调用前仍需 1D 增加预算预占。
-    const [user] = await tx.select({ id: users.id, priceTier: users.priceTier, invitedBy: users.invitedBy, referralStatus: users.referralStatus }).from(users).where(eq(users.id, ctx.userId)).for('update')
+    const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, ctx.userId)).for('update')
     if (!user) throw new Error('用户不存在')
     const [key] = await tx.select({ id: apiKeys.id }).from(apiKeys).where(and(eq(apiKeys.id, ctx.keyId), eq(apiKeys.userId, ctx.userId)))
     if (!key) throw new Error('Key 与用户不匹配')
@@ -78,7 +65,6 @@ export async function recordCnyUsage(ctx: CnyMeterContext, usage: TokenUsage) {
     if (!Number.isSafeInteger(Number(balance.total)) || (!overdraftOk && BigInt(balance.total)-BigInt(held.total)+BigInt(own)<BigInt(amount.revenueMicroCny))) throw new Error('余额不足')
     await tx.insert(usageCharges).values({ requestId: ctx.requestId, userId: ctx.userId, keyId: ctx.keyId, modelId: ctx.requestedModel, priceVersion: ctx.snapshot.version, snapshot: ctx.snapshot, tokens: usage, ...amount })
     if (amount.revenueMicroCny > 0) await tx.insert(creditLedger).values({ userId: ctx.userId, deltaMicroCny: -amount.revenueMicroCny, type: 'usage', refType: 'request', refId: ctx.requestId, note: ctx.requestedModel })
-    if (user.invitedBy && amount.revenueMicroCny > 0) await recordCommission(tx, user, { requestId: ctx.requestId, modelId: ctx.requestedModel, paidTier: ctx.snapshot.tier ?? 'standard', revenueMicroCny: amount.revenueMicroCny, items: chargeItems(ctx.snapshot, usage, long) })
     const day = new Date().toISOString().slice(0, 10)
     await tx.insert(usageDaily).values({ userId: ctx.userId, day, model: ctx.requestedModel, requests: 1, inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, ...amount }).onConflictDoUpdate({
       target: [usageDaily.userId, usageDaily.day, usageDaily.model],

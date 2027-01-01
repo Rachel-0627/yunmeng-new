@@ -184,7 +184,7 @@ async function main() {
     await deleteGroupSettings(spare.groupId)
     // 在售模型不能存价格草稿（会下架），原价和路由不变；下线后可以改价，旧路由仍不可用
     const draft = { modelRowId: model.id, expectedVersion: 1, prices: { input: '11', output: '40', cacheRead: '1', cacheWrite: null }, maxPromptTokens: 100000, changedBy: admin.id }
-    await assert.rejects(() => saveCnyDraft(draft), /会员价格/)
+    await assert.rejects(() => saveCnyDraft(draft), /模型售价/)
     const [still] = await db.select().from(S.models).where(eq(S.models.id, model.id)); assert.equal(still.status, 'active'); assert.equal(still.priceVersion, 1)
     await resolveRoute(live)
     const [b1] = await db.select().from(S.modelRoutes).where(eq(S.modelRoutes.modelRowId, model.id))

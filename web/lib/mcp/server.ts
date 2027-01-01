@@ -23,8 +23,7 @@ import { createAudio, retrieveAudio } from '../gateway/audio'
 import { isAudioUnit, parseAudioRequest } from '../gateway/audio-request'
 import { heldSeconds, secondsRangeError } from '../gateway/video-request'
 import { parseSeedanceRequest, refLimitError } from '../gateway/video-seedance'
-import { liveUnitModel, listUnitPrices, unitAmount, unitPricesFor } from '../billing/unit'
-import { effectiveTier, type Tier } from '../pricing/tiers'
+import { liveUnitModel, listUnitPrices, unitAmount } from '../billing/unit'
 import { DEFAULT_AUDIO, DEFAULT_IMAGE, DEFAULT_SPEECH, DEFAULT_VIDEO, VOICES } from './defaults'
 import { signMediaLink } from './media-link'
 import { previewImages, type PreviewContent } from './preview'
@@ -132,7 +131,7 @@ function gate(micro: number, args: Args, label: string, note = ''): Result | nul
   return null
 }
 
-async function generateImage(req: Request, owner: string, tier: Tier, a: Args, quoteOnly = false) {
+async function generateImage(req: Request, owner: string, a: Args, quoteOnly = false) {
   const body: Args = { model: a.model ?? DEFAULT_IMAGE, prompt: a.prompt, n: a.n ?? 1, ...(a.size === undefined ? {} : { size: a.size }) }
   const p = parseImageRequest(body), m = await liveUnitModel(p.model, 'image')
   if (!m) throw new RequestFault('模型 ' + p.model.slice(0, 80) + ' 不存在或未开放，可用 list_models 查看')
@@ -140,7 +139,7 @@ async function generateImage(req: Request, owner: string, tier: Tier, a: Args, q
   const print = hash(JSON.stringify(['image', body]))
   const same = quoteOnly || a.new_copy === true ? null : duplicate(owner, print)
   if (same) return settle(same)
-  const stop = gate(unitAmount((await unitPricesFor({ ...m, costs: m.costs ?? null }, tier))[variant], p.n), a, label)
+  const stop = gate(unitAmount(m.prices[variant], p.n), a, label)
   if (stop) return stop
   const again = a.new_copy === true ? null : duplicate(owner, print) // 查价期间可能已有相同请求提交
   if (again) return settle(again)
@@ -155,7 +154,7 @@ async function generateImage(req: Request, owner: string, tier: Tier, a: Args, q
   }))
 }
 
-async function generateVideo(req: Request, owner: string, tier: Tier, a: Args, quoteOnly = false) {
+async function generateVideo(req: Request, owner: string, a: Args, quoteOnly = false) {
   const model = a.model ?? DEFAULT_VIDEO
   if (typeof model !== 'string') throw new RequestFault('model 无效')
   const m = await liveUnitModel(model, 'video')
@@ -175,7 +174,7 @@ async function generateVideo(req: Request, owner: string, tier: Tier, a: Args, q
   const print = hash(JSON.stringify(['video', body]))
   const same = quoteOnly || a.new_copy === true ? null : duplicate(owner, print)
   if (same) return follow(req, same)
-  const stop = gate(unitAmount((await unitPricesFor({ ...m, costs: m.costs ?? null }, tier))[variant], m.unit === 'second' ? heldSeconds(p.seconds, variant) : 1), a, label)
+  const stop = gate(unitAmount(m.prices[variant], m.unit === 'second' ? heldSeconds(p.seconds, variant) : 1), a, label)
   if (stop) return stop
   const again = a.new_copy === true ? null : duplicate(owner, print)
   if (again) return follow(req, again)
@@ -210,7 +209,7 @@ async function jobStatus(req: Request, id: string, until: number): Promise<{ tex
   }
 }
 
-async function generateAudio(req: Request, owner: string, tier: Tier, a: Args, quoteOnly = false) {
+async function generateAudio(req: Request, owner: string, a: Args, quoteOnly = false) {
   const until = Date.now() + waitMs(), use = a.use ?? 'speech'
   if (use !== 'speech' && use !== 'reading' && use !== 'dubbing') throw new RequestFault('use 只能是 speech、reading 或 dubbing')
   const model = a.model ?? (use === 'speech' ? DEFAULT_SPEECH : DEFAULT_AUDIO)
@@ -230,7 +229,7 @@ async function generateAudio(req: Request, owner: string, tier: Tier, a: Args, q
   const print = hash(JSON.stringify(['audio', body]))
   const same = quoteOnly || a.new_copy === true ? null : duplicate(owner, print)
   if (same) return follow(req, same, until)
-  const price = (await unitPricesFor({ ...m, costs: m.costs ?? null }, tier))[p.variant]
+  const price = m.prices[p.variant]
   const stop = gate(unitAmount(price, p.units), a, label, '完成后按实际用量结算，每' + (m.unit === 'kchar' ? '千字符' : '秒') + ' ¥' + yuan(unitAmount(price, 1)) + '，' + (m.unit === 'kchar' ? '不足一千按一千算，' : '不足一秒按一秒算，') + '多冻结的马上退回。')
   if (stop) return stop
   const again = a.new_copy === true ? null : duplicate(owner, print)
@@ -252,13 +251,13 @@ async function getTask(req: Request, owner: string, a: Args) {
   return id.startsWith('submit_') ? follow(req, t) : settle(t)
 }
 
-async function listModels(tier: Tier) {
-  const rows = await listUnitPrices(tier)
+async function listModels() {
+  const rows = await listUnitPrices()
   const line = (r: (typeof rows)[number]) => '- ' + r.modelId + '：' + Object.entries(r.prices).map(([k, v]) => (k === '标准' ? '' : k + ' ') + '¥' + v.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + '/' + (r.unit === 'image' ? '张' : r.unit === 'second' ? '秒' : r.unit === 'kchar' ? '千字符' : '条')).join('，') + (r.minSeconds || r.maxSeconds ? '（' + (r.minSeconds ?? 1) + '–' + (r.maxSeconds ?? 60) + ' 秒）' : '')
   return say('图片：\n' + rows.filter(r => r.kind === 'image').map(line).join('\n') + '\n视频（「有参考」指带参考视频）：\n' + rows.filter(r => r.kind === 'video' && r.apiFormat === 'seedance').map(line).join('\n') + '\n音频（「有参考」指带参考视频）：\n' + rows.filter(r => r.kind === 'audio').map(line).join('\n'))
 }
 
-async function callTool(req: Request, owner: string, tier: Tier, params: Args) {
+async function callTool(req: Request, owner: string, params: Args) {
   const a = (params.arguments ?? {}) as Args
   if (!a || typeof a !== 'object' || Array.isArray(a)) return say('参数必须是对象', true)
   const tool = TOOLS.find(t => t.name === params.name)
@@ -266,13 +265,13 @@ async function callTool(req: Request, owner: string, tier: Tier, params: Args) {
   const extra = Object.keys(a).find(k => !(k in tool.inputSchema.properties))
   if (extra) return say('不支持的参数：' + extra.slice(0, 40), true)
   try {
-    if (tool.name === 'list_models') return await listModels(tier)
-    if (tool.name === 'quote_image') return await generateImage(req, owner, tier, a, true)
-    if (tool.name === 'quote_video') return await generateVideo(req, owner, tier, a, true)
-    if (tool.name === 'quote_audio') return await generateAudio(req, owner, tier, a, true)
-    if (tool.name === 'generate_audio') return await generateAudio(req, owner, tier, a)
-    if (tool.name === 'generate_image') return await generateImage(req, owner, tier, a)
-    if (tool.name === 'generate_video') return await generateVideo(req, owner, tier, a)
+    if (tool.name === 'list_models') return await listModels()
+    if (tool.name === 'quote_image') return await generateImage(req, owner, a, true)
+    if (tool.name === 'quote_video') return await generateVideo(req, owner, a, true)
+    if (tool.name === 'quote_audio') return await generateAudio(req, owner, a, true)
+    if (tool.name === 'generate_audio') return await generateAudio(req, owner, a)
+    if (tool.name === 'generate_image') return await generateImage(req, owner, a)
+    if (tool.name === 'generate_video') return await generateVideo(req, owner, a)
     return await getTask(req, owner, a)
   } catch (e) {
     if (e instanceof RequestFault) return say(e.message + '（没有扣费）', true)
@@ -307,7 +306,7 @@ export async function handleMcp(req: Request): Promise<Response> {
   }
   if (msg.method === 'tools/call') {
     const owner = hash(extractKey(req.headers) ?? '')
-    const result = await callTool(req, owner, effectiveTier(auth.user), params)
+    const result = await callTool(req, owner, params)
     return result ? reply(msg.id, { result }) : reply(msg.id, { error: { code: -32602, message: '没有这个工具' } })
   }
   return reply(msg.id, { error: { code: -32601, message: '不支持的方法' } })

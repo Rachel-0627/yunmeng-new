@@ -1,9 +1,10 @@
 /**
- * 会员价格、佣金结算与补退。金额单位微元，价格为元的十进制字符串，比例单位万分之一。
- * 价格与比例由后台「会员价格」导入，规则见 lib/pricing/tiers.ts、lib/partner/。
+ * 改价记录与补退。金额单位微元，价格为元的十进制字符串。
+ * 2027-01-01 起取消会员等级和邀请返佣：member_prices、member_settings、commission_settlements、settlement_runs
+ * 和 schema-partner.ts 里的表都不再读写，只保留历史数据。
  */
 import { pgTable, uuid, text, bigint, integer, jsonb, numeric, timestamp, index, primaryKey, uniqueIndex } from 'drizzle-orm/pg-core'
-import type { MemberPriceRow } from '../pricing/member-types'
+import type { PriceRow } from '../pricing/price-types'
 
 const money = (name: string) => bigint(name, { mode: 'number' })
 const at = (name: string) => timestamp(name, { withTimezone: true })
@@ -23,12 +24,12 @@ export const memberPrices = pgTable('member_prices', {
   updatedAt: at('updated_at').notNull().defaultNow(),
 }, t => [primaryKey({ columns: [t.modelId, t.variant] })])
 
-/** 每次导入的预览与结果，保留导入前的价格，可撤回最近一次。 */
+/** 每次改价（导入或手动）的预览与结果，保留改之前的价格，可撤回最近一次。见 lib/pricing/price-import.ts。 */
 export const memberPriceBatches = pgTable('member_price_batches', {
   id: uuid('id').primaryKey().defaultRandom(),
   actorId: uuid('actor_id').notNull(),
   fileName: text('file_name').notNull(),
-  rows: jsonb('rows').$type<MemberPriceRow[]>().notNull(),
+  rows: jsonb('rows').$type<PriceRow[]>().notNull(),
   status: text('status').notNull().default('preview'), // preview | committed | reverted
   createdAt: at('created_at').notNull().defaultNow(),
   expiresAt: at('expires_at').notNull(),
@@ -66,7 +67,7 @@ export const settlementRuns = pgTable('settlement_runs', {
   finishedAt: at('finished_at').notNull().defaultNow(),
 })
 
-/** 补退：把一笔已结算的消费退给客户，并收回对应佣金。 */
+/** 补退：把一笔已结算的消费退给客户。clawback 开头的列是以前收回佣金用的，不再写。 */
 export const chargeRefunds = pgTable('charge_refunds', {
   id: uuid('id').primaryKey().defaultRandom(),
   requestId: uuid('request_id').notNull(),

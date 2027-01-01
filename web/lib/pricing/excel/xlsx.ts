@@ -32,7 +32,7 @@ function allText(n:Node):string {
 }
 export type SheetRow = { row: number; cells: string[] }
 /**
- * 默认只收单工作表、纯数值的表。firstSheet 用于多工作表、带公式的价格表（会员价格导入）：
+ * 默认只收单工作表、纯数值的表。firstSheet 用于多工作表、带公式的价格表（售价导入）：
  * 只读第一张可见工作表，公式取文件里存好的计算结果（不执行公式），算不出来的格子当作空。
  */
 export function readXlsx(data: Uint8Array, { firstSheet = false } = {}): SheetRow[] {

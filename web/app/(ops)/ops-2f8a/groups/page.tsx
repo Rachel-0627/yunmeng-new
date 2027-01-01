@@ -26,7 +26,7 @@ export default async function OpsGroups() {
   }))
   const upstreams = ups.map(u => ({ id: u.id, displayName: u.displayName }))
   return <main className={page}>
-    <PageHead title="产品分组">客户建密钥时选一个分组，只能用这个分组里的模型。哪些模型在哪个分组，在「路由绑定」页配置；售价在「会员价格」页改。</PageHead>
+    <PageHead title="产品分组">客户建密钥时选一个分组，只能用这个分组里的模型。哪些模型在哪个分组，在「路由绑定」页配置；售价在「模型售价」页改。</PageHead>
     <div className="mt-6 flex flex-wrap items-center justify-between gap-3"><p className="text-[15px] text-[var(--muted)]">共 {views.length} 个分组，{views.filter(v => v.status === 'live').length} 个在售</p><DrawerButton label="新建分组" title="新建分组" className={button}><GroupForm isNew upstreams={upstreams} /></DrawerButton></div>
     <Table head={['分组', '状态', '接口格式', '>能用的模型', '>没在用的路由', '>有效密钥', '>客户', '操作']} empty="还没有分组。">{views.map(v => <tr key={v.id} className={tr}>
       <td className={td}><b className="font-medium">{v.displayName}</b><div className={small}>{v.id}</div></td>

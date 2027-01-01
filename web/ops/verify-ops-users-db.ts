@@ -43,7 +43,6 @@ async function main() {
     assert.deepEqual(pick(b.id), [2_000_000, 2_000_000, 0, 0, 0, null])
     assert.deepEqual(pick(c.id), [0, 0, 0, 0, 0, null])
 
-    assert.equal(all.find((r) => r.id === a.id)!.priceTier, 'standard')
     const detail = await getUserDetail(a.id)
     assert.equal(detail!.ledger.length, 50); assert.equal(detail!.balance, 7_000_000)
     // 会员编号：并发生成只有一个结果，再次调用不变；可带空格查找，通配符按普通字符处理

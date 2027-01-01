@@ -3,8 +3,7 @@ import { countUsersForOps, listUsersForOps, OPS_USERS_PAGE_SIZE } from '@/lib/db
 import { getCurrentUser } from '@/lib/auth'
 import Link from 'next/link'
 import { formatMemberNo } from '@/lib/auth/member-no'
-import { dateText } from '@/lib/partner/month'
-import { TierBadge } from '@/components/ops/ui'
+import { dateText } from '@/components/ops/ui'
 import { UserActions } from '@/components/ops/user-actions'
 
 export const metadata = { title: '用户' }
@@ -45,7 +44,6 @@ export default async function OpsUsers({ searchParams }: { searchParams: Promise
             <tr>
               <th className="px-4 py-3 font-medium">账号</th>
               <th className="px-4 py-3 font-medium">会员编号</th>
-              <th className="px-4 py-3 font-medium">等级</th>
               <th className="px-4 py-3 text-right font-medium">余额</th>
               <th className="px-4 py-3 text-right font-medium">充值/发放</th>
               <th className="px-4 py-3 text-right font-medium">已消费</th>
@@ -73,7 +71,6 @@ export default async function OpsUsers({ searchParams }: { searchParams: Promise
                   </div>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums">{u.memberNo ? formatMemberNo(u.memberNo) : '—'}</td>
-                <td className="px-4 py-3"><TierBadge tier={u.priceTier} /></td>
                 <td className={`px-4 py-3 text-right font-mono tabular-nums ${u.balanceMicroCny <= 0 ? 'text-[var(--muted)]' : ''}`}>
                   {usd(u.balanceMicroCny)}
                 </td>
@@ -90,7 +87,7 @@ export default async function OpsUsers({ searchParams }: { searchParams: Promise
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={11} className="px-4 py-8 text-center text-[var(--muted)]">没有找到。会员编号要填完整的 8 位，邮箱和用户名填一部分就行。</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={10} className="px-4 py-8 text-center text-[var(--muted)]">没有找到。会员编号要填完整的 8 位，邮箱和用户名填一部分就行。</td></tr>}
           </tbody>
         </table>
       </div>

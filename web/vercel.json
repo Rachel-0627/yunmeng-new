@@ -5,7 +5,6 @@
   "regions": ["hkg1"],
   "crons": [
     { "path": "/api/cron/poll-videos", "schedule": "* * * * *" },
-    { "path": "/api/cron/prune-rate", "schedule": "30 4 * * *" },
-    { "path": "/api/cron/settle-commissions", "schedule": "0 1 * * *" }
+    { "path": "/api/cron/prune-rate", "schedule": "30 4 * * *" }
   ]
 }

@@ -6,7 +6,6 @@ import { signOut } from '@/app/actions/auth'
 import { displayName } from '@/lib/auth/identity'
 import { SideNav, MobileNav, type NavGroup } from '@/components/dashboard/nav'
 import { SupportEmail } from '@/components/support-email'
-import { effectiveTier, MEMBER_LABEL, partnerEnabled } from '@/lib/pricing/tiers'
 import { Logo } from '@/components/logo'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -14,8 +13,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const user = await getCurrentUser()
   if (!user) redirect('/login')
 
-  // 企业合作不参加邀请；会员升级在「个人中心」里
-  const earn = partnerEnabled() && user.priceTier !== 'channel' ? [{ href: '/dashboard/referral', label: '邀请返佣' }] : []
   const groups: NavGroup[] = [
     {
       items: [
@@ -31,7 +28,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
         { href: '/docs', label: '接入说明' },
       ],
     },
-    ...(earn.length ? [{ title: '合作', items: earn }] : []),
     ...(user.role === 'admin' ? [{ title: '管理', items: [{ href: '/ops-2f8a', label: '运营后台' }] }] : []),
     { title: '账号', items: [{ href: '/dashboard/account', label: '个人中心' }] },
   ]
@@ -52,10 +48,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/10 text-sm font-semibold text-[var(--accent)]">
             {name.slice(0, 1).toUpperCase()}
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm text-[var(--fg)]" title={name}>{name}</span>
-            <span className="block text-[13px] text-[var(--muted)]">{MEMBER_LABEL[effectiveTier(user)]}</span>
-          </span>
+          <span className="min-w-0 flex-1 truncate text-sm text-[var(--fg)]" title={name}>{name}</span>
           <form action={signOut}>
             <button className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">退出</button>
           </form>
